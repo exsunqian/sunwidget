@@ -1,0 +1,148 @@
+# SunWidget 最新架构设计
+
+**维护基线：0.2.1 开发候选。** 本文描述真实的0.2.x源码结构，并单独列出尚未实现和需要真机证据的设计目标。不是所有功能已经完成的声明。
+
+## 一、模块及执行边界
+
+```mermaid
+flowchart TB
+  subgraph H["主 App：自己的私有沙箱"]
+    direction TB
+    LIB["组件库 / 工作台 / 文件导入导出"]
+    PARAM["三层参数 + 自定义 typed 字段"]
+    STATE["HostStore / HostRepository<br/>组件、实例、参数、暂存"]
+    COMPILE["SchemaValidator + WidgetCompiler<br/>RenderPlan v1 声明快照"]
+    PREVIEW["NativeRenderView<br/>App 内真实预览"]
+    HOSTACT["StageAndPublishIntent（主 App）<br/>用户明确动作"]
+    LIB --> STATE
+    PARAM --> STATE
+    STATE --> COMPILE
+    COMPILE --> PREVIEW
+    COMPILE --> HOSTACT
+  end
+  subgraph OS["iOS 公开 App Intents / WidgetKit"]
+    direction TB
+    SELECT["系统配置：组件 → 实例<br/>IntentParameterDependency"]
+    RELAY["系统 OpensIntent + IntentFile<br/>仅显式同步路径已验"]
+    SYSTEM["WidgetKit 归档 / 系统桌面渲染<br/>刷新由系统控制"]
+  end
+  subgraph W["Widget Extension：独立私有沙箱"]
+    direction TB
+    RECEIVER["ReceiveRenderPlanIntent<br/>身份、大小、SHA256、Schema 校验"]
+    CACHE["WidgetRepository / PlanCache<br/>按实例 UUID 原子提交、回退"]
+    BUNDLE["本机内置只读示例<br/>固定独立 UUID"]
+    TIMELINE["TimelineProvider<br/>只读已校验快照或内置"]
+    RENDER["NativeRenderView<br/>静态、系统材质、16相位雨场"]
+    RECEIVER --> CACHE
+    CACHE --> TIMELINE
+    BUNDLE --> TIMELINE
+    TIMELINE --> RENDER
+  end
+  STATE -. "仅建议合法实体身份；非数据通道" .-> SELECT
+  SELECT --> TIMELINE
+  HOSTACT --> RELAY
+  RELAY --> RECEIVER
+  RENDER --> SYSTEM
+  SELECT -. "新实例无缓存时：一次同步" .-> HOSTACT
+```
+
+主 App 和 Widget Extension **不共用任意可读写文件路径，也不共享代码执行进程**。当前架构不采用 App Group、服务器、越狱、私有接口或未经授权的沙箱路径。两目标复用同一模型、校验和渲染源码，独立打包固定示例资源。
+
+## 二、声明模型与渲染管线
+
+当前并非 ScriptWidget/SWT 完整兼容引擎。没有承诺运行任意 JS/JSX 或读写任意文件。
+
+| 层 | 源码 | 当前职责 |
+| --- | --- | --- |
+| 应用 | App/HostUI.swift、App/Workbench.swift | 组件库、视觉编辑、JSON源码、素材、参数及发布状态 |
+| 导入 | App/PackageImport.swift | 受限 .wpack/.json 文件选择、大小及结构校验、导出包定义 |
+| 声明与编译 | Shared/WidgetModels.swift | ComponentPackage、InstanceRecord、ParameterDefinition、RenderPlan、SchemaValidator |
+| 持久层 | Shared/HostPersistence.swift | 版本化宿主状态、原子写入、一份待处理发布 |
+| 配置与接力 | Shared/PublicationIntents.swift | 两级公开 EntityQuery、显式 StageAndPublish / Receive / Rollback |
+| 缓存 | Shared/WidgetCache.swift | 每实例快照摘要/修订、校验、原子缓存、上一版回退 |
+| 渲染 | Shared/NativeRenderer.swift、Widget/HostWidget.swift | 同源 App 预览和 WidgetKit 渲染、完整雨帧 |
+| 隔离探针 | Shared/ConfigFileProbe.swift、Widget/ConfigFileProbeWidget.swift | Debug-only 合成17B文件配置试验 |
+
+`ComponentPackage v1` 是当前实际 WPACK JSON 声明：稳定组件 ID/版本、名称、typed 参数定义、绑定模板及可选的受限图像字节。它经过严格 SchemaValidator；不含可执行任意 JavaScript。组件的原始声明与保存的实例参数是宿主来源。
+
+`WidgetCompiler` 依据参数覆盖、绑定及模板编译出 `RenderPlan v1`。RenderPlan 可视为第一版精简 **Widget IR**：它含组件与实例身份、修订、已解析的标题/值/辅助文字/颜色、模板种类、静态素材、允许的雨强和显式帧数据。当前种类为 metric 与 rainWindow。不是完整的任意布局/脚本 IR。
+
+正式扩展只允许受验证的 RenderPlan；不会在 WidgetKit 内执行未知脚本。预览只读同一声明/编译结果，不能将 App 内预览帧率当桌面能力证明。
+
+## 三、参数三级作用域及兼容性
+
+- **通用共享**：只有 schema 明确允许共享的同 typed 字段，才可在多组件共用（如颜色）。没有宿主全局值时，各组件使用自己的声明默认。
+- **组件共享**：该组件所有实例继承，修改不会越界到其他组件。
+- **实例独立**：可继承或覆盖已声明字段，也可新增唯一的 typed 参数（文字、数字、开关、选项、日期、颜色）；仅模板或后续受控 API 主动引用才会影响渲染。
+- 优先级只适用于同一合法字段：实例覆盖 > 组件共享 > 明确可继承的通用值 > 定义默认。恢复继承表示删除本层覆盖，不是把字段改为空字符串。
+- 标题绑定禁止全局继承。旧版合法数据经过原子迁移：已有实例/组件覆盖保持，旧全局标题迁入缺省组件层；仍被其他合法非标题定义使用的全局字段保留。
+- 不将不同组件同名字段无条件合并。组件、实例 UUID 与序列化结构稳定；更名、更新及本地品牌变更不重建已有身份。
+- 编辑校验拒绝无效值、超限输出、孤立覆盖与保存版本冲突；错误不悄悄截断金额或替换雨强。
+
+## 四、桌面配置和真实跨进程发布
+
+```mermaid
+sequenceDiagram
+    actor User as 用户
+    participant OS as 系统配置/App Intents
+    participant Host as 主 App
+    participant Ext as Widget Extension
+    User->>OS: 选组件，再选实例
+    OS->>Ext: 配置中合法实例 UUID
+    alt 固定内置示例或已缓存实例
+        Ext->>Ext: 本地编译只读示例/验证已有缓存
+        Ext-->>User: 渲染
+    else 首次未同步的真实用户实例
+        Ext-->>User: 显示“同步一次”
+        User->>OS: 主动点击同步
+        OS->>Host: StageAndPublishIntent
+        Host->>Host: 当前已保存状态 → RenderPlan + SHA
+        Host-->>OS: OpensIntent + IntentFile
+        OS->>Ext: ReceiveRenderPlanIntent
+        Ext->>Ext: 目标身份/大小/内容/SHA/修订校验+原子提交
+        Ext->>OS: 请求 reload timeline
+        OS-->>User: 新内容及已接收修订摘要
+    end
+```
+
+实际同一设备已经证明：合成文件4KiB、128KiB、1MiB及4MiB可经一次用户主动 App Intent 接力；真正本地组件计划也成功送达并渲染。当前产品故意采用更保守的 1MiB 发布限制，不把4MiB合成试验当生产内存预算。
+
+0.2实际物理设备观察：普通尚未同步用户实例选中后仍提示首次同步，用户点击一次后出现组件；因此**不能宣称完全免同步**。App 按钮起点已由模拟器原生按钮测试证明宿主发起，但是否经系统实际送达扩展尚未证实。公开 WidgetConfigurationIntent 配置不是执行任意 AppIntent 的业务回调；普通 AppEntity 查询可传/重解析身份，但不是跨沙箱任意数据传输。
+
+四个固定只读内置实例分别使用独立身份，使扩展在无需宿主状态或缓存时拥有直接渲染路径；物理设备完整选取此分支待独立验证。实际用户实例从自己已校验数据渲染，绝不以示例冒充当前用户设置。
+
+Debug-only “实验·配置文件接力”尝试通过公开 IntentFile 动态选择携带17B合成文件。已通过 SDK 编译及元数据检查，实际系统下拉与长效传输**尚未通过真机验证**，不是生产方案。
+
+## 五、数据完整性与安全
+
+- 只接受受限声明文件/JSON。拒绝未知顶层字段、非法类型、重复键和过深结构；不执行任意脚本，不导入 ZIP/SWT 作为可运行源。
+- 明确文件与资源大小、像素、帧数、实例/组件数量及缓存限制；先验后写。临时文件有界读取后不保留系统临时 URL，不请求原地打开。
+- 双方使用同一 build-time 配置校验各自真实 bundle 身份。数据接力仅接受系统指定目标，并对摘要、字节数、声明结构、身份和修订再校验。
+- 每一成功收据对应实际验证并持久提交的快照；失败保留已校验上一版。不把宿主“已发起”当接收。
+- 普通导出是项目定义、默认值和必要素材，而非全局/实例实际私有参数。公开示例的城市、天气、金额都是示例，不是已授权用户私有数据。
+- 删除宿主实例不保证扩展旧快照立即清除，系统可能继续显示原缓存；当前尚无完整扩展清除流程，明确提示边界。
+- 真实实例路径、Team、设备身份、签名配置、日志和个人数据不进入公共源码。
+
+## 六、渲染及平台能力
+
+| 能力 | 现状 |
+| --- | --- |
+| 原生 App 玻璃控件、声明式预览 | 已实现；真实模拟器 UI 已验 |
+| 原生 WidgetKit 全彩/系统着色适配 | 有渲染路径；不同壁纸、clear和tinted、独立折射效果待真机验证 |
+| 16相位原生雨窗 | 通过公开动态 Text 字体遮罩的短时实机观察，约8fps；长期稳定、系统降频、电量、辅助功能与多个实例仍待测 |
+| 任意逐帧/GIF/Canvas 桌面循环 | 常规公开动画方法曾出现静态画面；不保证连续实时 |
+| 刷新 | Timeline 和 reload 请求由系统调度，不保证每秒更新 |
+| 猪、企鹅、水獭角色 | 现有静态示例，非成品实时角色动作 |
+| 系统天气/工资/日历/健康 | 设计需求，未实现真实数据接入 |
+| JS/SWT 兼容 | 后续候选，不能将当前 WPACK 声明能力称作任意脚本执行 |
+
+参考 Apple [WidgetKit 更新机制](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date)、[App Intent 可配置小组件](https://developer.apple.com/documentation/widgetkit/making-a-configurable-widget)、[IntentParameterDependency](https://developer.apple.com/documentation/appintents/intentparameterdependency) 与 [OpensIntent](https://developer.apple.com/documentation/appintents/opensintent)。动画算法参考及许可另见 ANIMATION-ATTRIBUTION.txt。
+
+## 七、后续规划
+
+1. 完成普通实例和内置示例的真实系统配置回归；优先尝试合并进现有保存/同步动作、验证公开配置文件路径。没有证据不声称全自动。
+2. 完整扩展快照清除、失败/中断恢复、缓存容量与真实双实例验证；长时雨场与材质系统模式验收。
+3. 扩充版本化 IR：受控布局/完整姿态帧/数据状态，不通过随意移动裁剪图层模拟动物动作；可移植、离线安全。
+4. 真实工作时间与节假日、天气与数据时效等能力逐项引入；按需申请系统权限、默认不上传用户数据，网络失败时明确缓存是否过期。
+5. 在安全审查后有选择地研究已有 SWT/JSX 和可复用运行时的许可、受限执行与兼容范围。来源不明脚本不默认执行。先做可靠数据/渲染接口，不假设 JavaScriptCore 自动成为强安全沙箱。
+6. 锁屏、StandBy、Live Activity、健康、快捷操作等作为后续独立版本及能力验证，不向首版承诺。

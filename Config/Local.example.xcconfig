@@ -1,0 +1,7 @@
+// Copy to Local.xcconfig (gitignored) and fill your own identifiers.
+// For an installed development build, reuse that build's exact identities.
+SUNWIDGET_HOST_BUNDLE_ID = com.example.yourname.sunwidget
+SUNWIDGET_WIDGET_KIND = com.example.yourname.sunwidget.render
+SUNWIDGET_PACKAGE_UTI = com.example.yourname.sunwidget.wpack
+SUNWIDGET_CONFIG_PROBE_KIND = com.example.yourname.sunwidget.debug.configFile
+DEVELOPMENT_TEAM = YOUR_TEAM

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>SunWidgetHostBundleID</key>
+	<string>$(SUNWIDGET_HOST_BUNDLE_ID)</string>
+	<key>SunWidgetWidgetKind</key>
+	<string>$(SUNWIDGET_WIDGET_KIND)</string>
+	<key>SunWidgetPackageUTI</key>
+	<string>$(SUNWIDGET_PACKAGE_UTI)</string>
+	<key>SunWidgetConfigProbeKind</key>
+	<string>$(SUNWIDGET_CONFIG_PROBE_KIND)</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>$(SUNWIDGET_PACKAGE_UTI)</string>
+			<key>UTTypeDescription</key>
+			<string>SunWidget declarative package</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>wpack</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>UIAppFonts</key>
+	<array>
+		<string>RainBlink-Regular.ttf</string>
+	</array>
+</dict>
+</plist>

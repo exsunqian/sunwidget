@@ -1,0 +1,38 @@
+# Local signing/identity overrides
+Config/Local.xcconfig
+*.local.xcconfig
+*.mobileprovision
+*.provisionprofile
+*.p12
+*.p8
+*.pem
+*.cer
+*.key
+.env
+.env.*
+# Xcode/Swift generated files, machine state
+build/
+Build/
+DerivedData/
+Derived*/
+Evidence/
+*.app
+*.appex
+*.ipa
+*.xcarchive
+*.xcresult
+*.xcuserstate
+xcuserdata/
+*.log
+.DS_Store
+.swiftpm/
+.build/
+# Private local state, backups and exported snapshots
+*.sqlite
+*.sqlite3
+*.db
+host-state.json
+cache-index.json
+Published/
+Private/
+Backups/

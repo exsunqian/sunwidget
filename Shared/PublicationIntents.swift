@@ -1,0 +1,202 @@
+import Foundation
+import AppIntents
+import UniformTypeIdentifiers
+import WidgetKit
+
+// A public two-stage chooser, modeled after Apple's dependent BusStop/
+// Route query. IDs contain only UUIDs. Host and extension use their own
+// lawful catalog storage; no arbitrary data is encoded in an entity.
+private enum ConfigurationCatalog {
+    static func records()throws->[CatalogRecord] {
+        let builtin=(try? BuiltinCatalog.examples().map(\.catalog)) ?? []
+        if ProcessIdentity.isHost{
+            let host=try HostRepository.load()
+            let actual=host.instances.compactMap{i->CatalogRecord? in
+                guard let p=host.package(i.packageID) else{return nil}
+                return .init(packageID:p.id,packageName:p.name,instanceID:i.id,instanceName:i.name)
+            }
+            return actual+builtin
+        }
+        if ProcessIdentity.isWidget {
+            return ((try? WidgetRepository.catalog()) ?? [])+builtin
+        }
+        return builtin
+    }
+    static func components(_ records:[CatalogRecord])->[HostComponentEntity] {
+        var seen=Set<UUID>()
+        return records.filter{seen.insert($0.packageID).inserted}.map{
+            .init(id:$0.packageID.uuidString,title:$0.packageName)
+        }
+    }
+}
+struct HostComponentEntity:AppEntity {
+    let id:String
+    let title:String
+    static let typeDisplayRepresentation:TypeDisplayRepresentation="组件"
+    static let defaultQuery=HostComponentQuery()
+    var displayRepresentation:DisplayRepresentation{.init(title:"\(title)")}
+}
+struct HostComponentQuery:EntityQuery {
+    static var allowedExecutionTargets:IntentExecutionTargets{.main}
+    func suggestedEntities() async throws->[HostComponentEntity] {
+        ConfigurationCatalog.components(try ConfigurationCatalog.records())
+    }
+    func entities(for identifiers:[String]) async throws->[HostComponentEntity] {
+        let available=ConfigurationCatalog.components(try ConfigurationCatalog.records())
+        return identifiers.compactMap{s in
+            guard let id=UUID(uuidString:s) else{return nil}
+            return available.first{$0.id==id.uuidString} ?? .init(id:id.uuidString,title:"未同步组件")
+        }
+    }
+    func defaultResult() async->HostComponentEntity?{nil}
+}
+struct HostInstanceEntity:AppEntity {
+    let id:String
+    let title:String
+    static let typeDisplayRepresentation:TypeDisplayRepresentation="小组件实例"
+    static let defaultQuery=HostInstanceQuery()
+    var displayRepresentation:DisplayRepresentation{.init(title:"\(title)")}
+}
+struct HostInstanceQuery:EntityQuery {
+    static var allowedExecutionTargets:IntentExecutionTargets{.main}
+    @IntentParameterDependency<HostWidgetConfiguration>(\.$component) var configuration
+    func suggestedEntities() async throws->[HostInstanceEntity] {
+        // No flat list when the upstream component has not been chosen.
+        guard let parent=configuration?.component.id,let packageID=UUID(uuidString:parent) else{return []}
+        return try ConfigurationCatalog.records().filter{$0.packageID==packageID}.map{
+            .init(id:$0.instanceID.uuidString,title:$0.instanceName)
+        }
+    }
+    func entities(for identifiers:[String]) async throws->[HostInstanceEntity] {
+        let available=try ConfigurationCatalog.records()
+        return identifiers.compactMap{s in
+            guard let id=UUID(uuidString:s) else{return nil}
+            // Keep old configured UUIDs even if their host data has not been
+            // handed off. The provider independently validates group identity.
+            let title=available.first{$0.instanceID==id}?.instanceName ?? "未同步实例"
+            return .init(id:id.uuidString,title:title)
+        }
+    }
+    func defaultResult() async->HostInstanceEntity?{nil}
+}
+struct HostWidgetConfiguration:WidgetConfigurationIntent {
+    static let title:LocalizedStringResource="组件实例"
+    static let description=IntentDescription("先选组件，再选实例。内置示例与已同步实例直接显示。")
+    // Preserve existing parameter names and types for 0.1.0 widgets.
+    @Parameter(title:"组件") var component:HostComponentEntity?
+    @Parameter(title:"实例") var instance:HostInstanceEntity?
+    @Parameter(title:"备用实例ID（选不到时）") var fallbackID:String?
+    static var parameterSummary:some ParameterSummary {
+        Summary("显示 \(\.$component) 的 \(\.$instance)") {
+            \.$fallbackID
+        }
+    }
+    init(){}
+}
+
+extension Notification.Name {
+    static let widgetHostPublicationChanged=Notification.Name("WidgetHostMVP.publicationChanged")
+}
+
+struct ReceiveRenderPlanIntent:AppIntent {
+    static let title:LocalizedStringResource="接收已审核组件快照"
+    static var allowedExecutionTargets:IntentExecutionTargets{.widgetKitExtension}
+    static let openAppWhenRun=false
+    static var isDiscoverable:Bool{false}
+    @Parameter(title:"RenderPlan",supportedContentTypes:[.data]) var file:IntentFile
+    @Parameter(title:"字节数") var byteCount:Int
+    @Parameter(title:"SHA256") var sha256:String
+    @Parameter(title:"实例") var instanceID:String
+    @Parameter(title:"修订号") var revision:Int
+    @Parameter(title:"发布ID") var publicationID:String
+    init(){}
+    init(file:IntentFile,request:PublicationRequest){
+        self.file=file;byteCount=request.byteCount;sha256=request.sha256;instanceID=request.instanceID.uuidString
+        revision=request.revision;publicationID=request.publicationID.uuidString
+    }
+    func perform() async throws->some IntentResult {
+        guard ProcessIdentity.isWidget else{throw HostError.unavailable("系统未路由至本组件扩展")}
+        guard let id=UUID(uuidString:instanceID),let publication=UUID(uuidString:publicationID),
+              (1...HostLimits.publicationBytes).contains(byteCount),WidgetCodec.validSHA(sha256)
+        else{throw HostError.invalid("发布参数")}
+        do{
+            try await file.withFile(contentType:.data,allowOpenInPlace:false){url,openedInPlace in
+                guard !openedInPlace else{throw HostError.invalid("拒绝原地文件访问")}
+                let data=try AtomicFiles.read(url,maxBytes:HostLimits.publicationBytes,exact:byteCount)
+                try WidgetRepository.commit(data,sha:sha256,instance:id,revision:revision,publication:publication)
+            }
+            WidgetCenter.shared.reloadTimelines(ofKind:ProcessIdentity.widgetKind)
+            return .result()
+        }catch{
+            let safe=(error as? HostError)?.errorDescription ?? "文件接力或写入失败"
+            WidgetRepository.noteError(id,safe)
+            WidgetCenter.shared.reloadTimelines(ofKind:ProcessIdentity.widgetKind)
+            throw HostError.io("接收失败，保留已验证版本")
+        }
+    }
+}
+
+struct PublishPendingIntent:AppIntent {
+    static let title:LocalizedStringResource="发布该实例的待处理快照"
+    static var allowedExecutionTargets:IntentExecutionTargets{.main}
+    static let openAppWhenRun=false
+    static var isDiscoverable:Bool{false}
+    @Parameter(title:"实例ID") var instanceID:String
+    init(){}
+    init(instanceID:UUID){self.instanceID=instanceID.uuidString}
+    func perform() async throws->some IntentResult & OpensIntent{
+        guard ProcessIdentity.isHost,let id=UUID(uuidString:instanceID) else{throw HostError.unavailable("主应用身份或实例")}
+        let pending=try HostRepository.requestPublication(instanceID:id)
+        guard pending.data.count<=HostLimits.publicationBytes,
+              WidgetCodec.sha256(pending.data)==pending.request.sha256 else{throw HostError.invalid("宿主暂存快照")}
+        let file=IntentFile(data:pending.data,filename:"widgethost-renderplan.json",type:.data)
+        // Real system continuation: never call receiver.perform() ourselves.
+        // Same data-backed public handoff as successful P4/P6.
+        return .result(opensIntent:ReceiveRenderPlanIntent(file:file,request:pending.request))
+    }
+}
+// One intentional action is sufficient to stage AND request the proved
+// file relay. The same public app intent can be attached to a SwiftUI Button
+// in the App or the widget; only the system may perform the continuation.
+// The App-button origin remains subject to actual device verification.
+struct StageAndPublishIntent:AppIntent {
+    static let title:LocalizedStringResource="同步选中的实例"
+    static var allowedExecutionTargets:IntentExecutionTargets{.main}
+    static let openAppWhenRun=false
+    static var isDiscoverable:Bool{false}
+    @Parameter(title:"实例ID") var instanceID:String
+    @Parameter(title:"组件ID") var componentID:String?
+    init(){}
+    init(instanceID:UUID,componentID:UUID?=nil){
+        self.instanceID=instanceID.uuidString;self.componentID=componentID?.uuidString
+    }
+    func perform() async throws->some IntentResult & OpensIntent {
+        guard ProcessIdentity.isHost,let id=UUID(uuidString:instanceID),
+              !BuiltinCatalog.isReservedInstance(id) else{throw HostError.unavailable("主应用身份或实例")}
+        let expected:UUID?
+        if let componentID {
+            guard let parsed=UUID(uuidString:componentID) else{throw HostError.invalid("组件ID")}
+            expected=parsed
+        }else{expected=nil}
+        let pending=try HostRepository.stageAndRequest(instanceID:id,expectedPackageID:expected)
+        NotificationCenter.default.post(name:.widgetHostPublicationChanged,object:nil)
+        guard pending.data.count<=HostLimits.publicationBytes,WidgetCodec.sha256(pending.data)==pending.request.sha256 else{throw HostError.invalid("宿主暂存快照")}
+        let file=IntentFile(data:pending.data,filename:"widgethost-renderplan.json",type:.data)
+        return .result(opensIntent:ReceiveRenderPlanIntent(file:file,request:pending.request))
+    }
+}
+struct RollbackPublishedIntent:AppIntent {
+    static let title:LocalizedStringResource="回退此实例的上个已验证版本"
+    static var allowedExecutionTargets:IntentExecutionTargets{.widgetKitExtension}
+    static let openAppWhenRun=false
+    static var isDiscoverable:Bool{false}
+    @Parameter(title:"实例ID") var instanceID:String
+    init(){}
+    init(instanceID:UUID){self.instanceID=instanceID.uuidString}
+    func perform() async throws->some IntentResult{
+        guard ProcessIdentity.isWidget,let id=UUID(uuidString:instanceID) else{throw HostError.unavailable("扩展身份或实例")}
+        try WidgetRepository.rollback(id)
+        WidgetCenter.shared.reloadTimelines(ofKind:ProcessIdentity.widgetKind)
+        return .result()
+    }
+}

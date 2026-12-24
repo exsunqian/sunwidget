@@ -161,3 +161,7 @@ Debug-only “实验·配置文件接力”尝试通过公开 IntentFile 动态�
 - 新工作台模板可编辑/重命名/调整顺序；当前模板是本地手动参数例子，不代表工资、健康、天气、日程等数据已自动接入。
 
 研究及优先级详见 [MODULE-RESEARCH.md](MODULE-RESEARCH.md)。脚本/URL、任意系统接口、真正动态天气/健康、长时动画与其它未验证能力继续保留为规划，不计这次功能交付。
+
+## 分支实验：官方桌面系统玻璃 A（待验，非生产能力）
+
+宿主不读取壁纸。Debug WidgetBundle → 独立 StaticConfiguration → 透明前景及可移除的系统容器背景 → 桌面自行决定普通色、Clear 或 Tinted。数据为静态对照样本，不影响现有组件或实例发布链。没有独立强制打开 Clear 的开关。[测试矩阵、公开 API 和边界](experiments/GLASS-PUBLIC-A.md)。

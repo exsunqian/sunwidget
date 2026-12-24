@@ -135,6 +135,7 @@ struct HostRenderWidget:Widget{
         HostRenderWidget()
         #if DEBUG
         ConfigFileProbeWidget()
+        PublicGlassProbeWidget()
         #endif
     }
 }

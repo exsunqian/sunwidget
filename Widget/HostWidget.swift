@@ -53,7 +53,12 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
     func snapshot(for configuration:HostWidgetConfiguration,in context:Context) async->HostEntry{entry(configuration)}
     func timeline(for configuration:HostWidgetConfiguration,in context:Context) async->Timeline<HostEntry>{
         // No polling, no private API, no unauthorized host container access.
-        Timeline(entries:[entry(configuration)],policy:.never)
+        let current=entry(configuration)
+        if let c=current.plan?.composition,let refresh=CompositionClock.nextRefresh(c,after:current.date){
+            // A public request, not an entitlement to exact-time reloads.
+            return Timeline(entries:[current],policy:.after(refresh))
+        }
+        return Timeline(entries:[current],policy:.never)
     }
 }
 struct HostEntryView:View {
@@ -67,7 +72,7 @@ struct HostEntryView:View {
     var body:some View{
         VStack(alignment:.leading,spacing:2){
             if let plan=entry.plan {
-                NativeRenderView(plan:plan,mode:.widget)
+                NativeRenderView(plan:plan,mode:.widget,renderedAt:entry.date)
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
                 if let msg=entry.message {
                     Text(msg).font(.system(size:8)).foregroundStyle(.red).lineLimit(1).minimumScaleFactor(0.6)

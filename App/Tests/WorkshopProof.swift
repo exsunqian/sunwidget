@@ -38,6 +38,27 @@ import SwiftUI
                 let d=WorkshopCodec.surface("ink",symbol:name);try SchemaValidator.image(d)
                 try expect(UIImage(systemName:name) != nil && d != nil,"local logo "+name)
             }
+            let oldDraft=try WorkshopCodec.encode(initial)
+            var oldDraftObject:[String:Any]=["text":oldDraft.text]
+            if let image=oldDraft.attachment{oldDraftObject["attachment"]=image.base64EncodedString()}
+            let oldDraftBytes=try JSONSerialization.data(withJSONObject:oldDraftObject)
+            let compatibleOld=try JSONDecoder().decode(WorkshopCodec.Snapshot.self,from:oldDraftBytes)
+            try expect(compatibleOld.moduleImages==nil && (try WorkshopCodec.decode(compatibleOld))==initial,"legacy JSON draft missing moduleImages loads")
+            let blank=PackageImport.blank(name:"组合测试")
+            for recipe in WorkshopRecipe.allCases{
+                let composed=try recipe.applying(to:blank,photo:try PackageImport.loadSample("Penguin").poster)
+                let snapshot=try WorkshopCodec.encode(composed)
+                try expect((try WorkshopCodec.decode(snapshot))==composed,"recipe \(recipe.rawValue) JSON/workbench parity")
+                try expect((try WorkshopCodec.preview(composed)).composition != nil,"recipe \(recipe.rawValue) actual render plan")
+            }
+            var photos=try WorkshopRecipe.photo.applying(to:blank,photo:try PackageImport.loadSample("Penguin").poster)
+            let extra=ModuleSpec(kind:.image,image:try PackageImport.loadSample("Otter").poster)
+            photos.template.composition?.modules.append(extra)
+            let fold=try WorkshopCodec.encode(photos)
+            try expect(fold.moduleImages?.count==2 && fold.text.contains("@attached/module/") && (try WorkshopCodec.decode(fold))==photos,"independent folded module photos round trip")
+            var missing=fold;missing.moduleImages?.removeValue(forKey:extra.id.uuidString)
+            var rejectedMissing=false;do{_=try WorkshopCodec.decode(missing)}catch{rejectedMissing=true}
+            try expect(rejectedMissing,"missing module photo marker rejected")
             let bad=WorkshopCodec.Snapshot(text:"{\n \"name\": 4,\n }\n xyz",attachment:nil)
             do{_=try WorkshopCodec.decode(bad);throw NSError(domain:"test accepted malformed",code:1)}catch{if (error as NSError).domain=="test accepted malformed"{throw error};let issue=WorkshopCodec.issue(error,bad.text);try expect(!issue.message.isEmpty,"syntax diagnostic")}
             var obj=try JSONSerialization.jsonObject(with:PackageImport.encoded(initial)) as! [String:Any]

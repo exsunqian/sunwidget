@@ -145,17 +145,37 @@ enum PackageImport {
             } else { throw PackageImportError.badJSON }
         }
         let slots = ["title","metric","subtitle","footer","accent","background","intensity","animated"]
-        try keys(template, Set(slots + ["kind"]), "template")
+        try keys(template, Set(slots + ["kind","composition"]), "template")
         for slot in slots {
             guard let bind = template[slot] as? [String:Any] else { throw PackageImportError.badJSON }
             try keys(bind, ["parameterID","fallback"], "template." + slot)
             try valueKeys(bind["fallback"], "template." + slot + ".fallback")
+        }
+        if let composition = template["composition"], !(composition is NSNull) {
+            guard let object=composition as? [String:Any], let modules=object["modules"] as? [[String:Any]], (1...12).contains(modules.count) else {throw PackageImportError.badJSON}
+            try keys(object, ["layout","spacing","appearance","modules"], "template.composition")
+            if let raw=object["appearance"], !(raw is NSNull) {
+                guard let appearance=raw as? [String:Any] else {throw PackageImportError.badJSON}
+                try keys(appearance, ["gradient","cornerRadius"], "template.composition.appearance")
+                if let gradient=appearance["gradient"], !(gradient is NSNull) {
+                    guard let colors=gradient as? [[String:Any]], (2...3).contains(colors.count) else {throw PackageImportError.badJSON}
+                    for (i,b) in colors.enumerated(){try bindingKeys(b,"template.composition.appearance.gradient[\(i)]")}
+                }
+            }
+            for (i,m) in modules.enumerated(){
+                let path="template.composition.modules[\(i)]"
+                try keys(m,["id","kind","value","caption","tint","image","scale"],path)
+                for key in ["value","caption","tint"]{
+                    if let b=m[key], !(b is NSNull){try bindingKeys(b,path+"."+key)}
+                }
+            }
         }
         let package = try JSONDecoder().decode(ComponentPackage.self, from: data)
         guard package.schemaVersion == 1, package.version >= 1,
               !package.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               package.name.count <= 48, package.summary.count <= 160 else { throw PackageImportError.invalidPackage }
         if let poster = package.poster { try checkPoster(poster) }
+        for m in package.template.composition?.modules ?? []{if let image=m.image {try checkPoster(image)}}
         try SchemaValidator.package(package)
         return package
     }
@@ -164,6 +184,11 @@ enum PackageImport {
         if let unexpected = object.keys.sorted().first(where: { !allowed.contains($0) }) {
             throw PackageImportError.unknownField(path + "." + unexpected)
         }
+    }
+    private static func bindingKeys(_ value:Any,_ path:String)throws {
+        guard let binding=value as? [String:Any] else {throw PackageImportError.badJSON}
+        try keys(binding,["parameterID","fallback"],path)
+        try valueKeys(binding["fallback"],path+".fallback")
     }
     private static func valueKeys(_ object: Any?, _ path: String) throws {
         guard let def = object as? [String:Any] else { throw PackageImportError.badJSON }
@@ -224,5 +249,73 @@ struct WidgetPackageDocument: FileDocument {
     }
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: data)
+    }
+}
+
+/// Built-in, local, declarative compositions. Every label states its actual
+/// data source. No API calls, automation, reminders delivery, or tracking.
+enum WorkshopRecipe: String, CaseIterable, Identifiable {
+    case note, reminderText, counter, savings, habit, focus, event, card, photo, weather
+    var id:String{rawValue}
+    var group:String{
+        switch self{case .note,.reminderText,.focus,.habit:return "日常与专注"
+        case .counter,.savings,.event:return "目标与时间"
+        case .card,.photo,.weather:return "展示与生活"}
+    }
+    var label:String{
+        switch self{case .note:return "便签";case .reminderText:return "提醒文案";case .counter:return "数字计数";case .savings:return "存钱目标";case .habit:return "手填习惯";case .focus:return "今日重点";case .event:return "活动倒计时";case .card:return "个人名片";case .photo:return "照片";case .weather:return "手填天气"}
+    }
+    var detail:String{
+        switch self{case .note:return "手填 · 一句话备忘"
+        case .reminderText:return "手填 · 不发送系统提醒"
+        case .counter:return "手填 · 不自动递增"
+        case .savings:return "手填比例 · 无银行数据"
+        case .habit:return "手填比例 · 不读健康数据"
+        case .focus:return "手填 · 今日两件事"
+        case .event:return "填写目标日期 · 系统计时"
+        case .card:return "手填 · 本地联系方式"
+        case .photo:return "内置示例图 · 点图像模块更换本机PNG/JPEG"
+        case .weather:return "手填 · 不调用天气服务"}
+    }
+    var icon:String{
+        switch self{case .note:return "text.alignleft";case .reminderText:return "bell.fill";case .counter:return "number";case .savings:return "chart.bar.fill";case .habit:return "checkmark.circle.fill";case .focus:return "star.fill";case .event:return "calendar";case .card:return "person.crop.rectangle";case .photo:return "photo";case .weather:return "cloud.sun.fill"}
+    }
+    var colors:(String,String){
+        switch self{case .note:return("#FFF2DD","#6E482F");case .reminderText:return("#E0EBF3","#28566D");case .counter:return("#26374D","#CDEBFF");case .savings:return("#F6E3E8","#743851");case .habit:return("#E5EEE2","#325642");case .focus:return("#EDE7FA","#574477");case .event:return("#303449","#DCCAFB");case .card:return("#E1EBEB","#375960");case .photo:return("#F8EAE1","#784731");case .weather:return("#E3EDF6","#305E82")}
+    }
+    func applying(to original:ComponentPackage, photo:Data?=nil, now:Date=Date())throws->ComponentPackage{
+        func binding(_ value:ParameterValue)->BindingSpec{.init(parameterID:nil,fallback:value)}
+        func text(_ kind:ModuleKind,_ value:String,_ scale:ModuleScale = .medium)->ModuleSpec{.init(kind:kind,value:binding(.string(value)),scale:scale)}
+        func bar(_ kind:ModuleKind,_ ratio:Double,_ caption:String)->ModuleSpec{.init(kind:kind,value:binding(.numeric(ratio)),caption:binding(.string(caption)))}
+        let modules:[ModuleSpec]
+        var layout:CompositionLayout = .vertical
+        switch self{
+        case .note:modules=[text(.title,"今日便签"),text(.text,"慢一点，也没关系。"),.init(kind:.divider),text(.text,"记下一件小事",.small)]
+        case .reminderText:modules=[text(.symbol,"bell.fill",.large),text(.title,"别忘了"),text(.text,"喝一杯水 · 手填文案",.small)]
+        case .counter:modules=[text(.title,"我的计数"),text(.text,"12",.large),text(.text,"次 · 请手动更新",.small)]
+        case .savings:modules=[text(.title,"存钱目标"),bar(.linearProgress,0.60,"已完成 60% · 手填"),text(.text,"目标 ¥1,000",.small)]
+        case .habit:modules=[text(.title,"习惯打卡"),bar(.ringProgress,0.40,"2/5 · 手填")]
+        case .focus:modules=[text(.title,"今日重点"),text(.text,"01  完成项目计划"),.init(kind:.divider),text(.text,"02  回顾今日进度")]
+        case .event:
+            let target=now.addingTimeInterval(86400*7)
+            modules=[text(.title,"下一场活动"),.init(kind:.countdown,value:binding(.string(CompositionClock.utcString(target))),caption:binding(.string("距开始还有")),scale:.large)]
+        case .card:modules=[text(.symbol,"leaf.fill",.large),text(.title,"你好，我是"),text(.text,"填写昵称"),text(.text,"填写联系方式",.small)]
+        case .photo:
+            guard let photo else{throw HostError.invalid("请选择本地照片")}
+            try SchemaValidator.image(photo)
+            modules=[.init(kind:.image,image:photo,scale:.large),text(.text,"今日留影",.small)]
+        case .weather:
+            layout = .grid
+            modules=[text(.symbol,"cloud.sun.fill",.large),text(.text,"20°",.large),text(.text,"多云"),text(.text,"手填天气",.small)]
+        }
+        var p=original
+        p.poster=nil
+        p.template.kind = .composition
+        p.template.animated=binding(.flag(false))
+        p.template.background=binding(.hexColor(colors.0))
+        p.template.accent=binding(.hexColor(colors.1))
+        p.template.composition = CompositionSpec(layout:layout,spacing:6,appearance:nil,modules:modules)
+        try SchemaValidator.package(p)
+        return p
     }
 }

@@ -145,9 +145,185 @@ private struct WidgetRainSequence:View {
     }
 }
 
+
+// The composition renderer only sees resolved, typed module data. Widget
+// clocks use the Timeline entry time; the countdown uses system timer text.
+private struct NativeModuleView:View {
+    let module:ResolvedModule
+    let date:Date
+    let foreground:Color
+    let accent:Color
+    let width:CGFloat
+    let height:CGFloat
+    private var scale:CGFloat{module.scale == .small ? 0.83:module.scale == .large ? 1.15:1}
+    private var textColor:Color{accent}
+    private var textSize:CGFloat{max(9,min(16*scale,height*0.82,width*0.32))}
+    private var titleSize:CGFloat{max(11,min(23*scale,height*0.86,width*0.45))}
+    private var fraction:Double{module.value?.number ?? 0}
+    private var percent:String{String(format:"%.0f%%",fraction*100)}
+    private var timerFont:Font{.system(size:max(10,min(18*scale,width*0.19,height*0.55)),weight:.semibold,design:.rounded)}
+    private func label(_ value:String)->some View{
+        Text(value).font(.system(size:max(8,min(11*scale,width*0.21)),weight:.medium,design:.rounded))
+            .foregroundStyle(foreground.opacity(0.86)).lineLimit(1).minimumScaleFactor(0.72)
+    }
+    private func progressBar()->some View{
+        VStack(alignment:.leading,spacing:3){
+            if let caption=module.caption,!caption.isEmpty {label(caption)}
+            HStack(spacing:4){
+                GeometryReader{g in
+                    ZStack(alignment:.leading){
+                        Capsule().fill(accent.opacity(0.16))
+                        Capsule().fill(accent).frame(width:g.size.width*CGFloat(fraction))
+                    }
+                }.frame(height:max(3,min(7,height*0.18)))
+                Text(percent).font(.system(size:max(9,min(12*scale,width*0.19)),weight:.medium,design:.rounded))
+                    .foregroundStyle(foreground).lineLimit(1).minimumScaleFactor(0.65).monospacedDigit()
+            }
+        }.accessibilityElement(children:.ignore)
+         .accessibilityLabel(module.caption ?? "进度").accessibilityValue(percent)
+    }
+    private func progressRing()->some View{
+        let hasCaption = !(module.caption ?? "").isEmpty
+        let diameter=max(18,min(width-4,height-(hasCaption ? 13:0),72*scale))
+        let stroke=max(2,diameter*0.095)
+        return VStack(spacing:2){
+            ZStack{
+                Circle().stroke(accent.opacity(0.16),lineWidth:stroke)
+                Circle().trim(from:0,to:CGFloat(fraction))
+                    .stroke(accent,style:StrokeStyle(lineWidth:stroke,lineCap:.round))
+                    .rotationEffect(.degrees(-90))
+                Text(percent).font(.system(size:max(8,diameter*0.20),weight:.semibold,design:.rounded))
+                    .foregroundStyle(foreground).lineLimit(1).minimumScaleFactor(0.7).monospacedDigit()
+            }.padding(stroke/2).frame(width:diameter,height:diameter)
+            if let caption=module.caption,!caption.isEmpty{label(caption)}
+        }.accessibilityElement(children:.ignore)
+         .accessibilityLabel(module.caption ?? "进度").accessibilityValue(percent)
+    }
+    @ViewBuilder private func timer()->some View{
+        if let raw=module.value?.text,let target=CompositionClock.target(raw){
+            VStack(spacing:2){
+                if let caption=module.caption,!caption.isEmpty{label(caption)}
+                if target>date{
+                    // Public system timer with explicit end and pause; never
+                    // switch to counting upwards once the target is reached.
+                    Text(timerInterval:date...target,pauseTime:target,countsDown:true,showsHours:true)
+                        .font(timerFont).foregroundStyle(textColor).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.52)
+                        .accessibilityHint("目标倒计时")
+                }else{
+                    Text("已到期").font(timerFont).foregroundStyle(textColor).lineLimit(1).minimumScaleFactor(0.72)
+                }
+            }
+        }else{label("目标不可用")}
+    }
+    @ViewBuilder var body:some View{
+        switch module.kind{
+        case .title:
+            Text(module.value?.text ?? "").font(.system(size:titleSize,weight:.semibold,design:.rounded))
+                .foregroundStyle(textColor).lineLimit(1).minimumScaleFactor(0.64)
+                .frame(maxWidth:.infinity,alignment:.leading)
+        case .text:
+            Text(module.value?.text ?? "").font(.system(size:textSize,weight:.regular,design:.rounded))
+                .foregroundStyle(textColor).lineLimit(height>30 ? 2:1).minimumScaleFactor(0.68)
+                .frame(maxWidth:.infinity,alignment:.leading)
+        case .symbol:
+            if let name=module.value?.text,ModuleSpec.allowedSymbols.contains(name){
+                Image(systemName:name).font(.system(size:max(11,min(30*scale,height*0.78,width*0.65)),weight:.medium))
+                    .foregroundStyle(textColor).accessibilityLabel("图标 "+name)
+            }
+        case .image:
+            if let image=module.image.flatMap({PosterCache.thumbnail($0)}){
+                Image(uiImage:image).resizable().widgetAccentedRenderingMode(.desaturated).scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius:min(9,height/5))).accessibilityLabel("本地图像")
+            }else{label("图像不可用")}
+        case .divider:
+            Rectangle().fill(accent.opacity(0.32)).frame(height:1).accessibilityHidden(true)
+        case .space:
+            Color.clear.accessibilityHidden(true)
+        case .linearProgress:progressBar()
+        case .ringProgress:progressRing()
+        case .date,.weekday,.clock:
+            VStack(spacing:1){
+                if module.kind == .clock{label("刷新时刻")}
+                Text(CompositionClock.display(module.kind,at:date))
+                    .font(.system(size:titleSize,weight:.medium,design:.rounded))
+                    .foregroundStyle(textColor).lineLimit(1).minimumScaleFactor(0.64)
+                    .monospacedDigit()
+            }
+        case .countdown:timer()
+        }
+    }
+}
+
+private struct CompositionNativeView:View {
+    let plan:RenderPlan
+    let composition:ResolvedComposition
+    let renderedAt:Date
+    let mode:RenderMode
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    private var fullColor:Bool{mode == .appPreview || renderingMode == .fullColor}
+    private var foreground:Color{
+        fullColor ? ThemeColor.foreground(plan.background):.primary
+    }
+    private func ink(_ m:ResolvedModule)->Color{
+        if !fullColor{return .primary}
+        if let color=m.tint{return ThemeColor.accent(color,on:plan.background)}
+        return m.kind == .title || m.kind == .text || m.kind == .date || m.kind == .weekday || m.kind == .clock
+            ? foreground:ThemeColor.accent(plan.accent,on:plan.background)
+    }
+    @ViewBuilder private var surface:some View{
+        if fullColor{
+            ZStack{
+                ThemeColor.color(plan.background)
+                if let gradient=composition.gradient{
+                    // A real local SwiftUI gradient; not a claim of sampling
+                    // wallpaper or reproducing the system's material shader.
+                    LinearGradient(colors:gradient.map{ThemeColor.color($0)},startPoint:.topLeading,endPoint:.bottomTrailing)
+                    // Maintain legibility of arbitrary user color choices.
+                    ThemeColor.color(plan.background).opacity(0.42)
+                }
+            }
+        }else{Color.clear}
+    }
+    var body:some View{
+        GeometryReader{g in
+            let inset:CGFloat=mode == .appPreview ? 10:4
+            let w=max(1,g.size.width-2*inset)
+            let h=max(1,g.size.height-2*inset)
+            if let metrics=CompositionGeometry.fit(composition,width:Double(w),height:Double(h)){
+                VStack(spacing:CGFloat(composition.spacing)){
+                    ForEach(metrics.rows.indices,id:\.self){row in
+                        let height=CGFloat(metrics.rowHeights[row])
+                        HStack(spacing:CGFloat(composition.spacing)){
+                            ForEach(metrics.rows[row].map{composition.modules[$0]}){m in
+                                NativeModuleView(module:m,date:renderedAt,foreground:foreground,
+                                                 accent:ink(m),width:CGFloat(metrics.cellWidth),height:height)
+                                    .frame(width:CGFloat(metrics.cellWidth),height:height)
+                                    .clipped()
+                            }
+                        }.frame(width:w,alignment:.leading)
+                    }
+                }.frame(width:w,height:h,alignment:.topLeading)
+                 .padding(inset)
+            }else{
+                // Do not silently discard trailing modules in a small widget.
+                VStack(spacing:4){
+                    Image(systemName:"rectangle.expand.vertical").font(.system(size:16,weight:.medium))
+                    Text("这个尺寸放不下全部模块").font(.system(size:12,weight:.medium,design:.rounded))
+                    Text("请选择较大尺寸或减少模块").font(.system(size:10,design:.rounded))
+                }.foregroundStyle(foreground)
+                 .multilineTextAlignment(.center).frame(maxWidth:.infinity,maxHeight:.infinity).padding(8)
+            }
+        }
+        .background{surface}
+        .clipShape(RoundedRectangle(cornerRadius:CGFloat(composition.cornerRadius)))
+    }
+}
+
 struct NativeRenderView:View {
     let plan:RenderPlan
     let mode:RenderMode
+    var renderedAt:Date?=nil
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.widgetRenderingMode) private var renderingMode
     private let anchor=Date(timeIntervalSinceReferenceDate:floor(Date().timeIntervalSinceReferenceDate)-60)
@@ -267,7 +443,15 @@ struct NativeRenderView:View {
     }
     var body:some View{
         GeometryReader{g in
-            if let bytes=plan.poster,let image=PosterCache.thumbnail(bytes),
+            if plan.kind == .composition,let composition=plan.composition{
+                if mode == .appPreview{
+                    TimelineView(.periodic(from:Date(),by:30)){context in
+                        CompositionNativeView(plan:plan,composition:composition,renderedAt:context.date,mode:mode)
+                    }
+                }else{
+                    CompositionNativeView(plan:plan,composition:composition,renderedAt:renderedAt ?? Date(),mode:mode)
+                }
+            }else if let bytes=plan.poster,let image=PosterCache.thumbnail(bytes),
                mode == .appPreview || renderingMode == .fullColor {
                 posterScene(image,width:max(1,g.size.width),height:max(1,g.size.height))
                     .clipShape(RoundedRectangle(cornerRadius:mode == .appPreview ? 20:8))

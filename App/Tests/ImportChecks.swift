@@ -87,6 +87,49 @@ struct ImportChecks {
         let blank=PackageImport.blank(name:"空白组件")
         let decodedBlank=try PackageImport.decode(PackageImport.encoded(blank))
         try check(decodedBlank==blank,"blank component encodes and imports")
+        // Real catalog recipes: every declared card must compile and survive
+        // export/import; identity, versions and legacy parameters stay intact.
+        let date=Date(timeIntervalSince1970:1_800_000_000)
+        for recipe in WorkshopRecipe.allCases{
+            let composed=try recipe.applying(to:blank,photo:packages[1].poster,now:date)
+            try check(composed.id==blank.id && composed.version==blank.version && composed.parameters==blank.parameters && composed.poster==nil,"recipe "+recipe.rawValue+" preserves identity")
+            let output=try PackageImport.decode(PackageImport.encoded(composed))
+            try check(composed==output,"recipe "+recipe.rawValue+" strict JSON roundtrip")
+            let i=InstanceRecord(id:UUID(),packageID:composed.id,name:"测试",overrides:[:],customDefinitions:[],revision:1)
+            let render=try WidgetCompiler.compile(package:output,instance:i,globals:[:],component:[:],revision:1,publicationID:UUID(),createdAt:date)
+            try SchemaValidator.plan(render)
+            try check(render.kind == .composition && render.composition != nil,"recipe "+recipe.rawValue+" native composition plan")
+        }
+        let note=try WorkshopRecipe.note.applying(to:blank,now:date)
+        func malformedComposition(_ alter:(inout [String:Any])->Void)throws->Data {
+            var o=try JSONSerialization.jsonObject(with:PackageImport.encoded(note)) as! [String:Any]
+            var t=o["template"] as! [String:Any];var c=t["composition"] as! [String:Any]
+            alter(&c);t["composition"]=c;o["template"]=t
+            return try JSONSerialization.data(withJSONObject:o)
+        }
+        try rejected("composition rejects arbitrary executable field") {
+            _=try PackageImport.decode(malformedComposition{$0["rawScript"]="return 1"})
+        }
+        try rejected("module rejects unknown nested network key") {
+            _=try PackageImport.decode(malformedComposition{c in var modules=c["modules"] as! [[String:Any]];modules[0]["url"]="https://example.invalid";c["modules"]=modules})
+        }
+        try rejected("module binding rejects hidden nested key") {
+            _=try PackageImport.decode(malformedComposition{c in var modules=c["modules"] as! [[String:Any]];var b=modules[0]["value"] as! [String:Any];var f=b["fallback"] as! [String:Any];f["execute"]="evil";b["fallback"]=f;modules[0]["value"]=b;c["modules"]=modules})
+        }
+        try rejected("module IDs duplicate") {
+            _=try PackageImport.decode(malformedComposition{c in var modules=c["modules"] as! [[String:Any]];modules.append(modules[0]);c["modules"]=modules})
+        }
+        try rejected("module list size 13") {
+            _=try PackageImport.decode(malformedComposition{c in let m=(c["modules"] as! [[String:Any]])[0];c["modules"]=Array(repeating:m,count:13)})
+        }
+        try rejected("appearance gradient unknown field") {
+            _=try PackageImport.decode(malformedComposition{c in c["appearance"]=["cornerRadius":20,"gradient": [["fallback":["type":"color","text":"#112233","privateURL":"https://example.invalid"]],["fallback":["type":"color","text":"#334455"]]]]})
+        }
+        try rejected("photo recipe must use a real image") {_=try WorkshopRecipe.photo.applying(to:blank,now:date)}
+        var sorted=note
+        sorted.template.composition!.modules.swapAt(0,1)
+        let decodedSorted=try PackageImport.decode(PackageImport.encoded(sorted))
+        try check(decodedSorted.template.composition?.modules.map(\.id)==sorted.template.composition?.modules.map(\.id),"module sort survives encoded JSON order")
         print("TOTAL",count,"PASSED")
     }
 }

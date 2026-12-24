@@ -1,17 +1,32 @@
 import SwiftUI
 import UIKit
 import ImageIO
+import UniformTypeIdentifiers
 
 /// A folded poster is an editing convenience, not an external URL or an executable reference.
 enum WorkshopCodec {
     static let marker = "@attached/local-poster"
-    struct Snapshot: Codable, Equatable { var text:String; var attachment:Data? }
+    struct Snapshot: Codable, Equatable { var text:String; var attachment:Data?; var moduleImages:[String:Data]?=nil }
     static func encode(_ package:ComponentPackage)throws->Snapshot {
         var p=package
         let image=p.poster; p.poster=nil
+        var images=[String:Data]()
+        if let composition=p.template.composition {
+            for i in composition.modules.indices {
+                if let bytes=composition.modules[i].image {
+                    images[composition.modules[i].id.uuidString]=bytes
+                }
+            }
+        }
         var object=try JSONSerialization.jsonObject(with:PackageImport.encoded(p)) as! [String:Any]
         if image != nil {object["poster"]=marker}
-        return .init(text:try json(object),attachment:image)
+        if var template=object["template"] as? [String:Any],var composition=template["composition"] as? [String:Any],var modules=composition["modules"] as? [[String:Any]]{
+            for i in modules.indices {
+                if let id=modules[i]["id"] as? String,images[id] != nil{modules[i]["image"]="@attached/module/"+id}
+            }
+            composition["modules"]=modules;template["composition"]=composition;object["template"]=template
+        }
+        return .init(text:try json(object),attachment:image,moduleImages:images.isEmpty ? nil:images)
     }
     static func json(_ object:Any)throws->String {
         String(decoding:try JSONSerialization.data(withJSONObject:object,options:[.prettyPrinted,.sortedKeys,.withoutEscapingSlashes]),as:UTF8.self)
@@ -20,12 +35,22 @@ enum WorkshopCodec {
         let bytes=Data(snap.text.utf8)
         guard bytes.count<=HostLimits.packageBytes else{throw PackageImportError.tooLarge}
         try WidgetCodec.inspectJSON(bytes,maxNodes:8192) // reject duplicate keys before any normalization
-        if snap.text.contains(marker),var obj=try JSONSerialization.jsonObject(with:bytes) as? [String:Any],obj["poster"] as? String == marker {
+        guard var obj=try JSONSerialization.jsonObject(with:bytes) as? [String:Any] else{throw PackageImportError.badJSON}
+        if obj["poster"] as? String == marker {
             guard let image=snap.attachment else{throw HostError.invalid("找不到关联的本机图片；请选择素材或移除 poster。")}
             obj["poster"]=image.base64EncodedString()
-            return try PackageImport.decode(JSONSerialization.data(withJSONObject:obj,options:[.withoutEscapingSlashes]))
         }
-        return try PackageImport.decode(bytes)
+        if var template=obj["template"] as? [String:Any],var composition=template["composition"] as? [String:Any],var modules=composition["modules"] as? [[String:Any]]{
+            for i in modules.indices{
+                if let token=modules[i]["image"] as? String,token.hasPrefix("@attached/module/"){
+                    guard let id=modules[i]["id"] as? String,token=="@attached/module/"+id,
+                          let image=snap.moduleImages?[id] else{throw HostError.invalid("找不到关联的模块图片；请重新选择本地图片。")}
+                    modules[i]["image"]=image.base64EncodedString()
+                }
+            }
+            composition["modules"]=modules;template["composition"]=composition;obj["template"]=template
+        }
+        return try PackageImport.decode(JSONSerialization.data(withJSONObject:obj,options:[.withoutEscapingSlashes]))
     }
     struct Issue { let message:String; let line:Int? }
     static func issue(_ e:Error,_ text:String)->Issue {
@@ -103,8 +128,13 @@ private enum WorkshopFile {
         return dir.appendingPathComponent(id.uuidString+".json")
     }
     static func save(_ snap:WorkshopCodec.Snapshot,version:Int,id:UUID)throws{
-        guard snap.text.utf8.count<=HostLimits.packageBytes,(snap.attachment?.count ?? 0)<=HostLimits.imageBytes else{throw PackageImportError.tooLarge}
-        try JSONEncoder().encode(WorkshopDraft(baseVersion:version,snapshot:snap)).write(to:url(id),options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
+        let images=snap.moduleImages ?? [:]
+        guard snap.text.utf8.count<=HostLimits.packageBytes,(snap.attachment?.count ?? 0)<=HostLimits.imageBytes,
+              images.count<=12,images.values.allSatisfy({$0.count<=HostLimits.imageBytes}),
+              images.values.reduce(0,{$0+$1.count})<=HostLimits.packageBytes else{throw PackageImportError.tooLarge}
+        let bytes=try JSONEncoder().encode(WorkshopDraft(baseVersion:version,snapshot:snap))
+        guard bytes.count<=2*HostLimits.packageBytes else{throw PackageImportError.tooLarge}
+        try bytes.write(to:url(id),options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
     }
     static func retrieve(_ id:UUID)->WorkshopDraft?{
         guard let u=try? url(id),let n=try? u.resourceValues(forKeys:[.fileSizeKey]).fileSize,n<=2*HostLimits.packageBytes,let d=try? Data(contentsOf:u) else{return nil}
@@ -174,6 +204,12 @@ extension HostStore {
     @State private var lineInput=""
     @State private var compact=false
     @State private var saved=false
+    @State private var moduleLibrary=false
+    @State private var libraryTab=0
+    @State private var moduleEdit:ModuleSpec?
+    @State private var recipeSelection:WorkshopRecipe?
+    @State private var pendingRecipe:WorkshopRecipe?
+    @State private var samplePhoto:Data?
     enum Slot:String,CaseIterable,Identifiable {
         case title="标题",metric="主数值",subtitle="副标题",footer="附注"
         var id:String{rawValue}
@@ -203,7 +239,7 @@ extension HostStore {
                         }.foregroundStyle(.orange)
                     }
                     if mode==0{
-                        if problem==nil,let p=package{assembly(p)}
+                        if problem==nil,let p=package{if let composition=p.template.composition{compositionEditor(p,composition)}else{assembly(p)}}
                         else{Button("返回代码修正草稿"){mode=1}.buttonStyle(.glass)}
                     }else{sourceEditor}
                     if !action.isEmpty{Text(action).foregroundStyle(.secondary).font(.footnote)}
@@ -225,6 +261,23 @@ extension HostStore {
                 Button("取消",role:.cancel){}
             }message:{Text("保留同一组件及其所有实例。实例自己的参数设置仍然优先。")}
             .sheet(isPresented:$library){assets}
+            .sheet(isPresented:$moduleLibrary,onDismiss:{if let pendingRecipe{recipeSelection=pendingRecipe;self.pendingRecipe=nil}}){moduleCatalog}
+            .sheet(item:$moduleEdit){m in
+                WorkshopModuleEditor(module:m,parameters:package?.parameters ?? []){updated in
+                    let applied=change{p in
+                        guard var c=p.template.composition,let i=c.modules.firstIndex(where:{$0.id==updated.id}) else{throw HostError.conflict("模块不存在，请返回重新选择")}
+                        c.modules[i]=updated;p.template.composition=c
+                    }
+                    if applied{moduleEdit=nil;return nil}
+                    return action
+                }
+            }
+            .confirmationDialog("使用完整模板？",isPresented:Binding(get:{recipeSelection != nil},set:{if !$0{recipeSelection=nil}}),titleVisibility:.visible){
+                if let recipe=recipeSelection {
+                    Button("替换当前布局"){applyRecipe(recipe);recipeSelection=nil}
+                }
+                Button("取消",role:.cancel){recipeSelection=nil}
+            }message:{Text("这会替换布局与图形。组件、实例标识及原参数数据会保留，但新布局可能不再引用原绑定。可以撤销。模板先使用示例值，之后可手填或绑定现有参数。照片模板是内置示例图，点图像模块即可更换本地图片。")}
             .sheet(item:$field){s in fieldEditor(s)}
             .alert("跳到第几行？",isPresented:$lineBox){TextField("行号",text:$lineInput).keyboardType(.numberPad);Button("定位"){jump=max(1,Int(lineInput) ?? 1);jumpID+=1};Button("取消",role:.cancel){}}
             .alert("已保存到组件",isPresented:$saved){Button("完成"){dismiss()};Button("继续编辑",role:.cancel){}}message:{Text("原来的实例和独立设置均已保留。此提示不代表桌面已完成刷新。")}
@@ -247,9 +300,9 @@ extension HostStore {
     private func assembly(_ p:ComponentPackage)->some View {
         VStack(alignment:.leading,spacing:12){
             HStack{
-                Text("内容结构").font(.headline)
-                Spacer()
-                Button{library=true}label:{Label("素材库",systemImage:"square.grid.2x2")}.buttonStyle(.glass)
+                Text("内容结构").font(.headline);Spacer()
+                Button{libraryTab=1;openModules()}label:{Label("模块库",systemImage:"square.grid.2x2")}.buttonStyle(.glass)
+                Button{library=true}label:{Image(systemName:"photo.on.rectangle")}.buttonStyle(.glass).accessibilityLabel("素材库")
             }
             VStack(spacing:0){
                 ForEach(Slot.allCases){s in
@@ -280,39 +333,164 @@ extension HostStore {
             Text("配色改变底色和强调色。画面中的海报使用原图颜色。").font(.caption2).foregroundStyle(.secondary)
         }
     }
+    private func compositionEditor(_ p:ComponentPackage,_ composition:CompositionSpec)->some View{
+        VStack(alignment:.leading,spacing:14){
+            HStack{Text("内容模块").font(.headline);Text("\(composition.modules.count)/12").font(.caption).foregroundStyle(.secondary);Spacer();Button{libraryTab=0;openModules()}label:{Label("模块库",systemImage:"square.grid.2x2")}.buttonStyle(.glass)}
+            Text("按顺序布局，非自由浮层。点模块编辑；用箭头排序。").font(.caption).foregroundStyle(.secondary)
+            VStack(spacing:0){
+                ForEach(Array(composition.modules.enumerated()),id:\.element.id){i,m in
+                    HStack(spacing:6){
+                        Button{moduleEdit=m}label:{
+                            HStack(spacing:9){
+                                Image(systemName:moduleIcon(m.kind)).foregroundStyle(.teal).frame(width:24)
+                                VStack(alignment:.leading,spacing:3){Text(m.kind.label).font(.subheadline);Text(m.value?.fallback.display ?? (m.image != nil ? "本地图片":m.kind.label)).lineLimit(1).font(.caption).foregroundStyle(.secondary)}
+                                Spacer(minLength:1);Image(systemName:"chevron.right").font(.caption2).foregroundStyle(.secondary)
+                            }.frame(minHeight:44).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        Button{reorder(m.id,-1)}label:{Image(systemName:"chevron.up").frame(width:44,height:44)}.disabled(i==0).accessibilityLabel("上移第\(i+1)项")
+                        Button{reorder(m.id,1)}label:{Image(systemName:"chevron.down").frame(width:44,height:44)}.disabled(i==composition.modules.count-1).accessibilityLabel("下移第\(i+1)项")
+                        Button(role:.destructive){_ = change{p in p.template.composition?.modules.removeAll{$0.id==m.id}}}label:{Image(systemName:"trash").frame(width:44,height:44)}.disabled(composition.modules.count<=1).accessibilityLabel("删除第\(i+1)项")
+                    }.buttonStyle(.plain).padding(.horizontal,8)
+                    if i<composition.modules.count-1 {Divider().padding(.leading,42)}
+                }
+            }.background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:18))
+            Text("排列与外观").font(.headline)
+            Picker("排列",selection:Binding(get:{composition.layout},set:{v in _ = change{$0.template.composition?.layout=v}})){
+                ForEach([CompositionLayout.vertical,.horizontal,.grid],id:\.rawValue){Text($0.label).tag($0)}
+            }.pickerStyle(.segmented)
+            Stepper("间距 \(Int(composition.spacing))",value:Binding(get:{composition.spacing},set:{v in _ = change{$0.template.composition?.spacing=v}}),in:2...16,step:1).font(.subheadline)
+            Stepper("圆角 \(Int(composition.appearance?.cornerRadius ?? 20))",value:Binding(get:{composition.appearance?.cornerRadius ?? 20},set:{v in _ = change{p in var a=p.template.composition?.appearance ?? CompositionAppearance();a.cornerRadius=v;p.template.composition?.appearance=a}}),in:0...32,step:2).font(.subheadline)
+            HStack{Text("背景材质").font(.subheadline);Spacer();Button("纯色"){_ = change{p in p.template.composition?.appearance?.gradient=nil}}.buttonStyle(.glass).controlSize(.small)}
+            HStack(spacing:12){
+                ForEach(Array(gradients.enumerated()),id:\.offset){_,g in
+                    Button{_ = change{p in var appearance=p.template.composition?.appearance ?? CompositionAppearance();appearance.gradient=[BindingSpec(parameterID:nil,fallback:.hexColor(g.1)),BindingSpec(parameterID:nil,fallback:.hexColor(g.2))];p.template.composition?.appearance=appearance}}label:{
+                        VStack(spacing:4){RoundedRectangle(cornerRadius:10).fill(LinearGradient(colors:[ThemeColor.color(g.1),ThemeColor.color(g.2)],startPoint:.topLeading,endPoint:.bottomTrailing)).frame(height:37);Text(g.0).font(.caption2)}
+                    }.buttonStyle(.plain)
+                }
+            }
+            Text("实际原生渐变，非桌面玻璃。可在 JSON 中进一步修改颜色。").font(.caption2).foregroundStyle(.secondary)
+            Text("主题搭配").font(.headline)
+            HStack(spacing:12){
+                ForEach(Array(themes.enumerated()),id:\.offset){_,t in
+                    Button{applyTheme(t)}label:{VStack(spacing:5){ZStack{Circle().fill(ThemeColor.color(t.1)).frame(width:36,height:36);Circle().fill(ThemeColor.color(t.2)).frame(width:12,height:12)};Text(t.0).font(.caption2)}}.buttonStyle(.plain)
+                }
+            }
+            Button{library=true}label:{Label("原有图文及雨窗素材",systemImage:"photo.on.rectangle")}.buttonStyle(.glass)
+        }
+    }
+    private var gradients:[(String,String,String)]{[("霜蓝","#E6F2FA","#C0D8EB"),("暮紫","#EDE2F8","#C7BEDF"),("焦糖","#FAE9D3","#E8C8A9"),("深海","#173542","#375667")]}
+    private func reorder(_ id:UUID,_ offset:Int){
+        _ = change{p in guard var c=p.template.composition,let i=c.modules.firstIndex(where:{$0.id==id}),c.modules.indices.contains(i+offset) else{return};c.modules.swapAt(i,i+offset);p.template.composition=c}
+    }
+    private func openModules(){
+        if samplePhoto==nil{samplePhoto=(try? PackageImport.loadSample("Penguin"))?.poster}
+        moduleLibrary=true
+    }
+    private func applyRecipe(_ recipe:WorkshopRecipe){
+        let image=samplePhoto
+        _ = change{p in p=try recipe.applying(to:p,photo:image)}
+    }
+    private func insertModule(_ kind:ModuleKind){
+        let applied=change{p in
+            var module=ModuleSpec.example(kind:kind)
+            if kind == .image,let samplePhoto{module.image=samplePhoto}
+            if p.template.kind != .composition{
+                // A deliberate module insertion enters composition mode. Preserve
+                // compatible existing title/text bindings, not old opaque artwork.
+                let candidates:[(ModuleKind,BindingSpec)]=[(.title,p.template.title),(.text,p.template.metric),(.text,p.template.subtitle),(.text,p.template.footer)]
+                var modules=candidates.compactMap{kind,binding -> ModuleSpec? in
+                    guard binding.fallback.type == .text else{return nil}
+                    return .init(kind:kind,value:binding)
+                }
+                if let old=p.poster{modules.append(.init(kind:.image,image:old,scale:.large))}
+                modules.append(module)
+                p.poster=nil;p.template.kind = .composition;p.template.animated=BindingSpec(parameterID:nil,fallback:.flag(false))
+                p.template.composition = CompositionSpec(modules:modules)
+            }else{
+                guard var c=p.template.composition,c.modules.count<12 else{throw HostError.invalid("最多12个模块")}
+                c.modules.append(module);p.template.composition=c
+            }
+        }
+        if applied{moduleLibrary=false}
+    }
+    private func moduleThumbnail(_ recipe:WorkshopRecipe)->some View{
+        Group{
+            if let p=package,let new=try? recipe.applying(to:p,photo:samplePhoto),let render=try? WorkshopCodec.preview(new){
+                NativeRenderView(plan:render,mode:.appPreview).frame(width:148,height:148).scaleEffect(0.50).frame(width:74,height:74).clipped().allowsHitTesting(false)
+            }else{
+                Image(systemName:recipe.icon).font(.title2).foregroundStyle(ThemeColor.color(recipe.colors.1)).frame(width:74,height:74).background(ThemeColor.color(recipe.colors.0),in:RoundedRectangle(cornerRadius:14))
+            }
+        }.accessibilityHidden(true)
+    }
+    private var moduleCatalog:some View{
+        NavigationStack{
+            List{
+                Picker("资源类别",selection:$libraryTab){Text("基础模块").tag(0);Text("完整模板").tag(1)}.pickerStyle(.segmented)
+                if action.hasPrefix("未应用修改"){Section{Label(action,systemImage:"exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)}}
+                if libraryTab == 0{
+                    if package?.template.kind != .composition{Section{Text("插入模块会转为组合布局，保留兼容的文字及本地图片。雨窗动效不能与组合布局叠加，可撤销。").font(.footnote).foregroundStyle(.secondary)}}
+                    ForEach(["文本与图形","进度与日期时间","布局辅助"],id:\.self){section in
+                        Section(section){
+                            ForEach(moduleKinds(section),id:\.rawValue){kind in
+                                asset(moduleIcon(kind),kind.label,moduleDescription(kind)){insertModule(kind)}
+                                    .disabled((package?.template.composition?.modules.count ?? 0)>=12 || problem != nil)
+                            }
+                        }
+                    }
+                }else{
+                    ForEach(["日常与专注","目标与时间","展示与生活"],id:\.self){section in
+                        Section(section){
+                            ForEach(WorkshopRecipe.allCases.filter{$0.group==section}){recipe in
+                                Button{pendingRecipe=recipe;moduleLibrary=false}label:{
+                                    HStack(spacing:12){moduleThumbnail(recipe);VStack(alignment:.leading,spacing:3){Text(recipe.label).font(.subheadline.weight(.medium));Text(recipe.detail).font(.caption).foregroundStyle(.secondary)};Spacer();Image(systemName:"plus.circle").foregroundStyle(.teal)}
+                                }.buttonStyle(.plain).disabled(problem != nil || (recipe == .photo && samplePhoto == nil))
+                            }
+                        }
+                    }
+                }
+                Section{Text("内置模块使用受限声明，代码与可视模式共用同一份内容；不运行任意脚本。日期、星期和刷新时刻采用设备当地时间，倒计时采用系统时间，其余内容为手填，不连接银行、健康或天气服务。").font(.footnote).foregroundStyle(.secondary)}
+            }.navigationTitle("模块库").navigationBarTitleDisplayMode(.inline)
+            .toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){moduleLibrary=false}}}
+        }
+    }
+    private func moduleKinds(_ section:String)->[ModuleKind]{
+        switch section{case "文本与图形":return [.title,.text,.symbol,.image];case "进度与日期时间":return [.linearProgress,.ringProgress,.date,.weekday,.clock,.countdown];default:return [.divider,.space]}
+    }
     var themes:[(String,String,String)]{[("潮汐","#183A47","#A2E1DA"),("纸杏","#FFF0D7","#79442B"),("松露","#E5EEE2","#325642"),("薄暮","#302847","#D9C9FC"),("玫瑰","#F9E2E9","#783853")]}
-    private func applyTheme(_ t:(String,String,String)){change{WorkshopCodec.set(&$0,\.background,.hexColor(t.1));WorkshopCodec.set(&$0,\.accent,.hexColor(t.2))}}
+    private func applyTheme(_ t:(String,String,String)){_ = change{WorkshopCodec.set(&$0,\.background,.hexColor(t.1));WorkshopCodec.set(&$0,\.accent,.hexColor(t.2))}}
     func slotText(_ p:ComponentPackage,_ s:Slot)->String{let b=p.template[keyPath:s.path];return b.parameterID.flatMap{id in p.parameters.first(where:{$0.id==id})?.defaultValue.display} ?? b.fallback.display}
     func fieldEditor(_ s:Slot)->some View{
         NavigationStack{
             Form{
                 Section("显示内容"){TextField("输入"+s.rawValue,text:$textValue,axis:.vertical).lineLimit(1...4)}
                 if let p=package,let id=p.template[keyPath:s.path].parameterID{Section("参数绑定"){Text(id).font(.caption.monospaced());Text("编辑文本参数会修改它的默认值；非文本参数如需改为固定文本，将解除此显示槽的绑定。").font(.footnote).foregroundStyle(.secondary)}}
+                if action.hasPrefix("未应用修改"){Section{Label(action,systemImage:"exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)}}
             }.navigationTitle(s.rawValue).navigationBarTitleDisplayMode(.inline)
-            .toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){field=nil}};ToolbarItem(placement:.confirmationAction){Button("应用"){let text=textValue;change{WorkshopCodec.set(&$0,s.path,.string(text))};field=nil}}}
+            .toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){field=nil}};ToolbarItem(placement:.confirmationAction){Button("应用"){let text=textValue;if change({WorkshopCodec.set(&$0,s.path,.string(text))}){field=nil}}}}
         }.presentationDetents([.medium,.large])
     }
     var sourceEditor:some View{
         VStack(alignment:.leading,spacing:9){
-            HStack{Text("声明源文件").font(.headline);Spacer();Button("片段"){library=true}.buttonStyle(.glass).controlSize(.small);Button("格式化"){format()}.buttonStyle(.glass).controlSize(.small)}
+            HStack{Text("声明源文件").font(.headline);Spacer();Button("模块"){libraryTab=0;openModules()}.buttonStyle(.glass).controlSize(.small);Button("片段"){library=true}.buttonStyle(.glass).controlSize(.small);Button("格式化"){format()}.buttonStyle(.glass).controlSize(.small)}
             WorkshopTextView(text:Binding(get:{doc.text},set:{doc.text=$0}),position:$position,jump:jump,jumpID:jumpID)
                 .frame(height:330).clipShape(RoundedRectangle(cornerRadius:14))
             HStack{Text("JSON · 行:列 "+position).font(.caption.monospaced());Spacer();Button("跳行"){lineInput="";lineBox=true};Button("校验"){check();if problem==nil{action="语法、字段、类型和原生渲染计划均已通过。"}}}.font(.caption)
-            if doc.attachment != nil{Text("图片折叠为 @attached/local-poster；保存、导出时恢复完整字节。").font(.caption2).foregroundStyle(.secondary)}
+            if doc.attachment != nil || doc.moduleImages != nil{Text("本地图片在代码中折叠为 @attached 标记；保存、导出时恢复原图字节。不要手工修改标记或模块ID。").font(.caption2).foregroundStyle(.secondary)}
             Text("本地声明，不执行 JavaScript，不访问网络。草稿在本机保留。").font(.caption2).foregroundStyle(.secondary)
         }
     }
     private var assets:some View {
         NavigationStack{
             List{
+                if package?.template.kind == .composition{Section{Text("以下是整体图文卡/雨窗场景，应用会替换现有组合布局；可撤销。").font(.footnote).foregroundStyle(.secondary)}}
                 Section("效果与动画"){
                     asset("rainbow","连续雨窗","完整雨帧 · 小 / 中 / 大雨"){ self.rain("medium") }
                     HStack { ForEach(["小雨","中雨","大雨"],id:\.self){ t in Button(t){rain(t=="小雨" ? "light":t=="大雨" ? "heavy":"medium")}.buttonStyle(.glass).controlSize(.small) } }
-                    asset("rectangle","静态指标卡","去掉场景图，保留文字和主题"){ change{$0.poster=nil;$0.template.kind = .metric;WorkshopCodec.set(&$0,\.animated,.flag(false))} }
+                    asset("rectangle","静态指标卡","去掉场景图，保留文字和主题"){ _ = change{$0.poster=nil;$0.template.kind = .metric;$0.template.composition=nil;WorkshopCodec.set(&$0,\.animated,.flag(false))} }
                 }
                 Section("本地插画 · 静态"){
                     ForEach([["Piggy","存钱小猪","banknote"],["Penguin","回家企鹅","snowflake"],["Otter","水獭日记","cloud.rain"]],id:\.first){item in
-                        asset(item[2],item[1],"替换场景图，不覆盖标题和参数",thumbnail:"art:"+item[0]){let p=try PackageImport.loadSample(item[0]);guard let data=p.poster else{throw HostError.invalid("内置包没有图片")};change{$0.poster=data;$0.template.kind = .metric}}
+                        asset(item[2],item[1],"替换场景图，不覆盖标题和参数",thumbnail:"art:"+item[0]){let p=try PackageImport.loadSample(item[0]);guard let data=p.poster else{throw HostError.invalid("内置包没有图片")};_ = change{$0.poster=data;$0.template.kind = .metric;$0.template.composition=nil}}
                     }
                 }
                 Section("背景纹理 · 离线生成"){
@@ -343,12 +521,12 @@ extension HostStore {
         guard let art=WorkshopCodec.surface(type,symbol:symbol) else{throw HostError.invalid("无法生成本地素材")}
         try SchemaValidator.image(art)
         change{p in
-            p.poster=art;p.template.kind = .metric
+            p.poster=art;p.template.kind = .metric;p.template.composition=nil
             let palette=type=="paper" ? ("#F2EBD6","#70452D"):type=="bloom" ? ("#DDDBF0","#4D356D"):("#172E42","#CCEEE9")
             WorkshopCodec.set(&p,\.background,.hexColor(palette.0));WorkshopCodec.set(&p,\.accent,.hexColor(palette.1))
         }
     }
-    func rain(_ level:String){change{p in p.poster=nil;p.template.kind = .rainWindow;WorkshopCodec.set(&p,\.intensity,.choice(level));WorkshopCodec.set(&p,\.animated,.flag(true))};library=false}
+    func rain(_ level:String){change{p in p.poster=nil;p.template.kind = .rainWindow;p.template.composition=nil;WorkshopCodec.set(&p,\.intensity,.choice(level));WorkshopCodec.set(&p,\.animated,.flag(true))};library=false}
     func boot(){
         guard base==0,let p=store.package(for:componentID) else{return}
         do{initial=try WorkshopCodec.encode(p);base=p.version;doc=initial
@@ -372,15 +550,225 @@ extension HostStore {
     func format(){
         do{let p=try WorkshopCodec.decode(doc);let next=try WorkshopCodec.encode(p);checkpoint();doc=next;check();action="已格式化。"}catch{problem=WorkshopCodec.issue(error,doc.text)}
     }
-    func change(_ edit:(inout ComponentPackage)->Void){
-        do{var p=try WorkshopCodec.decode(doc);edit(&p);let newPlan=try WorkshopCodec.preview(p);let next=try WorkshopCodec.encode(p);checkpoint();doc=next;package=p;plan=newPlan;problem=nil;action="已更新预览，尚未保存。"}
-        catch{action="未应用修改："+error.localizedDescription}
+    @discardableResult func change(_ edit:(inout ComponentPackage)throws->Void)->Bool{
+        do{var p=try WorkshopCodec.decode(doc);try edit(&p);let newPlan=try WorkshopCodec.preview(p);let next=try WorkshopCodec.encode(p);checkpoint();doc=next;package=p;plan=newPlan;problem=nil;action="已更新预览，尚未保存。";return true}
+        catch{action="未应用修改："+error.localizedDescription;return false}
     }
     func commit(){
         do{let p=try WorkshopCodec.decode(doc);_=try WorkshopCodec.preview(p);try store.replaceWorkshopPackage(p,expectedVersion:base)
             guard let updated=store.package(for:componentID) else{throw HostError.unavailable("保存后未找到组件")}
             base=updated.version;initial=try WorkshopCodec.encode(updated);doc=initial;undo=[];WorkshopFile.clear(componentID);check();saved=true
         }catch{action=error.localizedDescription}
+    }
+}
+
+
+
+private func moduleIcon(_ kind:ModuleKind)->String{
+    switch kind {
+    case .title:return "textformat.size"
+    case .text:return "text.alignleft"
+    case .symbol:return "star.fill"
+    case .image:return "photo"
+    case .divider:return "minus"
+    case .space:return "arrow.up.and.down"
+    case .linearProgress:return "chart.bar.fill"
+    case .ringProgress:return "chart.pie"
+    case .date:return "calendar"
+    case .weekday:return "calendar.day.timeline.left"
+    case .clock:return "clock"
+    case .countdown:return "timer"
+    }
+}
+private func moduleDescription(_ kind:ModuleKind)->String{
+    switch kind{
+    case .title,.text:return "固定文字或声明参数"
+    case .symbol:return "内置精选 SF Symbols"
+    case .image:return "内置示例图；点图像模块更换本地PNG/JPEG"
+    case .divider:return "布局分隔线"
+    case .space:return "布局留白"
+    case .linearProgress,.ringProgress:return "输入 0–100% · 可绑定数字"
+    case .date,.weekday:return "设备本地日期，系统刷新"
+    case .clock:return "组件刷新时刻，非连续时钟"
+    case .countdown:return "设定目标日期 · 系统倒计时"
+    }
+}
+/// A photo is accepted only from the user's explicit Files picker. A bounded,
+/// decoded export omits metadata; never stores or follows the URL.
+private enum WorkshopLocalPhoto{
+    static func load(_ url:URL)throws->Data{
+        let permitted=url.startAccessingSecurityScopedResource()
+        defer{if permitted{url.stopAccessingSecurityScopedResource()}}
+        let values=try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
+        let maxInput=20*1_048_576
+        guard values.isRegularFile==true,values.isSymbolicLink != true,(values.fileSize ?? 0)<=maxInput else{throw HostError.invalid("请选择不超过20MiB的普通本地图片文件")}
+        let handle=try FileHandle(forReadingFrom:url);defer{try? handle.close()}
+        var input=Data()
+        while input.count<=maxInput{
+            guard let chunk=try handle.read(upToCount:min(65536,maxInput+1-input.count)),!chunk.isEmpty else{break}
+            input.append(chunk)
+        }
+        guard input.count<=maxInput,
+              let source=CGImageSourceCreateWithData(input as CFData,[kCGImageSourceShouldCache:false] as CFDictionary),
+              CGImageSourceGetCount(source)==1,
+              let type=CGImageSourceGetType(source) as String?,
+              [UTType.png.identifier,UTType.jpeg.identifier].contains(type),
+              let properties=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+              let w=(properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,let h=(properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+              w>0,h>0,w<=12000,h<=12000,Int64(w)*Int64(h)<=40_000_000,
+              let cg=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:600,kCGImageSourceShouldCacheImmediately:true] as CFDictionary) else{throw PackageImportError.badPoster}
+        // Encode decoded pixels rather than copying EXIF, GPS, or other metadata.
+        let png=NSMutableData()
+        if let dest=CGImageDestinationCreateWithData(png as CFMutableData,UTType.png.identifier as CFString,1,nil){
+            CGImageDestinationAddImage(dest,cg,nil)
+            if CGImageDestinationFinalize(dest), (try? SchemaValidator.image(png as Data)) != nil{return png as Data}
+        }
+        for quality in [0.85,0.70,0.55,0.35]{
+            let output=NSMutableData()
+            guard let dest=CGImageDestinationCreateWithData(output as CFMutableData,UTType.jpeg.identifier as CFString,1,nil) else{continue}
+            CGImageDestinationAddImage(dest,cg,[kCGImageDestinationLossyCompressionQuality:quality] as CFDictionary)
+            if CGImageDestinationFinalize(dest),(try? SchemaValidator.image(output as Data)) != nil{return output as Data}
+        }
+        throw HostError.invalid("图片压缩后仍超过256KiB")
+    }
+}
+private struct WorkshopModuleEditor:View{
+    @Environment(\.dismiss) private var dismiss
+    @State var module:ModuleSpec
+    let parameters:[ParameterDefinition]
+    // nil is success; an error keeps the sheet and draft intact.
+    let save:(ModuleSpec)->String?
+    @State private var pickImage=false
+    @State private var errorText:String?
+    private func suitableParameter(_ d:ParameterDefinition,_ path:WritableKeyPath<ModuleSpec,BindingSpec?>,_ type:ParameterType)->Bool{
+        guard d.type==type else{return false}
+        let value=d.defaultValue
+        if path == \.caption {return value.text.map{SchemaValidator.cleanText($0,max:48,bytes:256)} ?? false}
+        if path == \.tint {return value.text.map(SchemaValidator.hex) ?? false}
+        switch module.kind{
+        case .title:return !d.allowsGlobal && (value.text.map{SchemaValidator.cleanText($0,max:80)} ?? false)
+        case .text:return value.text.map{SchemaValidator.cleanText($0,max:120)} ?? false
+        case .linearProgress,.ringProgress:return value.number.map{(0...1).contains($0)} ?? false
+        case .countdown:return value.text.flatMap(CompositionClock.target) != nil
+        default:return true
+        }
+    }
+    private func valueString(_ path:WritableKeyPath<ModuleSpec,BindingSpec?>)->Binding<String>{
+        Binding(get:{module[keyPath:path]?.fallback.text ?? ""},set:{text in
+            var b=module[keyPath:path] ?? BindingSpec(parameterID:nil,fallback:.string(""))
+            b.fallback.text=text;module[keyPath:path]=b
+        })
+    }
+    private func bindID(_ path:WritableKeyPath<ModuleSpec,BindingSpec?>,_ type:ParameterType,_ label:String)->some View{
+        Picker(label,selection:Binding<String?>(get:{module[keyPath:path]?.parameterID},set:{id in
+            guard var b=module[keyPath:path] else{return}
+            b.parameterID=id
+            // On selecting a declared parameter, use its typed default as
+            // safe fallback too. Instance/component/global overrides still resolve.
+            if let id,let def=parameters.first(where:{$0.id==id}){b.fallback=def.defaultValue}
+            module[keyPath:path]=b
+        })){
+            Text("固定值").tag(String?.none)
+            ForEach(parameters.filter{suitableParameter($0,path,type)}){d in Text(d.label).tag(Optional(d.id))}
+        }
+    }
+    private var captionEditor:some View{
+        Section("可选说明"){
+            Toggle("显示说明",isOn:Binding(get:{module.caption != nil},set:{on in module.caption=on ? .init(parameterID:nil,fallback:.string("说明")):nil}))
+            if module.caption != nil{
+                bindID(\.caption,.text,"说明来源")
+                TextField("说明文字（手填）",text:valueString(\.caption)).disabled(module.caption?.parameterID != nil)
+            }
+        }
+    }
+    @ViewBuilder private var content:some View{
+        switch module.kind{
+        case .title,.text:
+            Section("显示文字"){
+                bindID(\.value,.text,"内容来源")
+                TextField("输入文字",text:valueString(\.value),axis:.vertical).lineLimit(1...3).disabled(module.value?.parameterID != nil)
+            }
+        case .symbol:
+            Section("系统符号"){
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:54))],spacing:10){
+                    ForEach(ModuleSpec.allowedSymbols,id:\.self){name in
+                        Button{
+                            module.value=BindingSpec(parameterID:nil,fallback:.string(name))
+                        }label:{
+                            Image(systemName:name).font(.title3).frame(width:48,height:48)
+                                .foregroundStyle(module.value?.fallback.text==name ? Color.teal:Color.primary)
+                                .background(module.value?.fallback.text==name ? Color.teal.opacity(0.14):Color.clear,in:RoundedRectangle(cornerRadius:12))
+                        }.buttonStyle(.plain).accessibilityLabel(name)
+                    }
+                }.padding(.vertical,4)
+            }
+        case .image:
+            Section("本地图片"){
+                if let bytes=module.image,let image=UIImage(data:bytes){Image(uiImage:image).resizable().scaledToFit().frame(maxHeight:164).frame(maxWidth:.infinity)}
+                Button{pickImage=true}label:{Label("选择 PNG/JPEG 图片",systemImage:"photo.badge.plus")}.buttonStyle(.glass)
+                Text("仅导入选中的单张图片，将缩短到600px及256KiB以内并去除元数据；大图可能转成JPEG。").font(.caption).foregroundStyle(.secondary)
+            }
+        case .linearProgress,.ringProgress:
+            Section("进度"){
+                bindID(\.value,.number,"进度来源")
+                let percent=Binding<Double>(get:{(module.value?.fallback.number ?? 0)*100},set:{n in
+                    var b=module.value ?? BindingSpec(parameterID:nil,fallback:.numeric(0));b.fallback = .numeric(n/100);module.value=b
+                })
+                Text("\(Int(max(0,min(100,percent.wrappedValue))))%").font(.title2.monospacedDigit())
+                Slider(value:percent,in:0...100,step:1).disabled(module.value?.parameterID != nil)
+                Text("手填完成比例，不读取消费、任务或健康记录。").font(.caption).foregroundStyle(.secondary)
+            }
+            captionEditor
+        case .countdown:
+            Section("目标日期"){
+                bindID(\.value,.text,"时间来源")
+                DatePicker("目标日期",selection:Binding(get:{CompositionClock.target(module.value?.fallback.text ?? "") ?? Date()},set:{date in var b=module.value ?? BindingSpec(parameterID:nil,fallback:.string(""));b.fallback = .string(CompositionClock.utcString(date));module.value=b}),displayedComponents:[.date,.hourAndMinute]).disabled(module.value?.parameterID != nil)
+                Text("系统时间计算倒计时。绑定的文本必须是UTC ISO8601时间；不读取系统日历。").font(.caption).foregroundStyle(.secondary)
+            }
+            captionEditor
+        case .date,.weekday,.clock:
+            Section("时间来源"){Text(module.kind == .clock ? "组件刷新时的本地时间":"设备本地日期").foregroundStyle(.secondary);Text("桌面实际更新由系统组件机制决定。").font(.caption)}
+        case .divider,.space:
+            Section("布局辅助"){Text("不包含数据或行为").foregroundStyle(.secondary)}
+        }
+    }
+    var body:some View{
+        NavigationStack{
+            Form{
+                content
+                Section("样式"){
+                    Picker("大小",selection:$module.scale){ForEach([ModuleScale.small,.medium,.large],id:\.rawValue){Text($0.label).tag($0)}}
+                    if module.kind != .image && module.kind != .space{
+                        Toggle("独立颜色",isOn:Binding(get:{module.tint != nil},set:{on in module.tint=on ? .init(parameterID:nil,fallback:.hexColor("#36746D")):nil}))
+                        if module.tint != nil{
+                            bindID(\.tint,.color,"颜色来源")
+                            HStack{
+                                ForEach(["#36746D","#365E82","#76446E","#AA673F","#F4F0EA"],id:\.self){hex in
+                                    Button{module.tint=BindingSpec(parameterID:nil,fallback:.hexColor(hex))}label:{Circle().fill(ThemeColor.color(hex)).frame(width:34,height:34).overlay{Circle().strokeBorder(.primary.opacity(0.18),lineWidth:1)}}.buttonStyle(.plain).accessibilityLabel(hex)
+                                }
+                            }.disabled(module.tint?.parameterID != nil)
+                            TextField("#RRGGBB",text:valueString(\.tint)).autocorrectionDisabled().textInputAutocapitalization(.characters).disabled(module.tint?.parameterID != nil)
+                        }
+                    }
+                }
+                if let errorText{Section{Label(errorText,systemImage:"exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)}}
+            }.navigationTitle(module.kind.label).navigationBarTitleDisplayMode(.inline)
+            .toolbar{
+                ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}
+                ToolbarItem(placement:.confirmationAction){Button("应用"){
+                    do{
+                        for binding in [module.value,module.caption,module.tint].compactMap({$0}){try SchemaValidator.value(binding.fallback)}
+                        try SchemaValidator.image(module.image)
+                        if [.linearProgress,.ringProgress].contains(module.kind),let n=module.value?.fallback.number,!(0...1).contains(n){throw HostError.invalid("进度必须在0至100%之间")}
+                        if module.kind == .countdown,CompositionClock.target(module.value?.fallback.text ?? "") == nil{throw HostError.invalid("目标日期必须为UTC ISO8601")}
+                        errorText=save(module)
+                    }catch{errorText=error.localizedDescription}
+                }}
+            }
+            .fileImporter(isPresented:$pickImage,allowedContentTypes:[.png,.jpeg]){result in
+                do{module.image=try WorkshopLocalPhoto.load(result.get());errorText=nil}catch{errorText=error.localizedDescription}
+            }
+        }
     }
 }
 

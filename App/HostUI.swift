@@ -70,6 +70,7 @@ private struct HostPageTitle: View {
 }
 private func isWidePackage(_ p:ComponentPackage)->Bool {
     if p.template.kind == .rainWindow {return true}
+    if let composition=p.template.composition {return composition.layout != .vertical}
     guard let data=p.poster,
           let src=CGImageSourceCreateWithData(data as CFData,[kCGImageSourceShouldCache:false] as CFDictionary),
           let props=CGImageSourceCopyPropertiesAtIndex(src,0,nil) as? [CFString:Any],
@@ -111,7 +112,7 @@ private struct PackageThumb: View {
         RenderPlan(schemaVersion:p.schemaVersion,instanceID:p.instanceID,packageID:p.packageID,packageVersion:p.packageVersion,
                    publicationID:p.publicationID,revision:p.revision,createdAt:p.createdAt,instanceName:p.instanceName,packageName:p.packageName,
                    title:p.title,metric:p.metric,subtitle:p.subtitle,footer:p.footer,accent:p.accent,background:p.background,
-                   kind:p.kind,intensity:p.intensity,animationRequested:false,frames:p.frames,poster:p.poster)
+                   kind:p.kind,intensity:p.intensity,animationRequested:false,frames:p.frames,poster:p.poster,composition:p.composition)
     }
 }
 @MainActor
@@ -375,7 +376,7 @@ private struct LibraryCard: View {
                 Spacer(minLength:2)
                 if wide { Text("中号").font(.caption).foregroundStyle(hostAccent).padding(.horizontal,10).padding(.vertical,5).background(hostAccent.opacity(0.10),in:Capsule()) }
             }
-            Text("\(instances.count) 个实例 · \(package.template.kind == .rainWindow && package.poster == nil ? "动画预览" : "静态组件")")
+            Text("\(instances.count) 个实例 · \(package.template.kind == .composition ? "模块组合" : (package.template.kind == .rainWindow && package.poster == nil ? "动画预览" : "静态组件"))")
                 .font(.caption).foregroundStyle(.secondary).lineLimit(2)
         }
     }
@@ -497,8 +498,9 @@ private struct ImportReviewSheet: View {
                         LabeledContent("包格式",value:"WPACK / JSON \(package.schemaVersion)")
                         LabeledContent("版本",value:String(package.version))
                         LabeledContent("参数定义",value:"\(package.parameters.count) 项")
-                        LabeledContent("渲染类型",value:package.template.kind == .metric ? "图文卡片" : "原生雨窗")
-                        LabeledContent("单帧素材",value:package.poster.map { "\($0.count) B" } ?? "无")
+                        LabeledContent("渲染类型",value:package.template.kind == .composition ? "模块组合" : (package.template.kind == .metric ? "图文卡片" : "原生雨窗"))
+                        let images=(package.template.composition?.modules.compactMap(\.image) ?? []) + (package.poster.map{[$0]} ?? [])
+                        LabeledContent("单帧素材",value:images.isEmpty ? "无":"\(images.count) 张 · \(images.reduce(0){$0+$1.count}) B")
                     }.hostPanel()
                     Text("此步骤只检查声明式结构及资源约束，不代表已发布到桌面。保存时会再次校验字段、引用与类型。")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -609,7 +611,7 @@ private struct PackageDetailPage: View {
                         catch{issue=error.localizedDescription}
                     }
                     Button("取消",role:.cancel){}
-                } message:{Text("导出包含名称、声明式结构、定义默认值及静态素材；不包含实例、组件或全局覆盖与日志。请确认默认值本身不含隐私。")}
+                } message:{Text("导出包含名称、声明式结构、定义默认值及静态素材；不包含实例、组件或全局覆盖与日志。请确认默认值、固定模块文字及图片本身不含隐私。")}
                 .fileExporter(isPresented:$exporting,document:document,contentType:.widgetPackage,defaultFilename:p.name.replacingOccurrences(of:"/",with:"_").replacingOccurrences(of:"\\",with:"_")+".wpack") { result in
                     if case .failure(let e)=result {issue=e.localizedDescription}
                 }
@@ -1288,7 +1290,7 @@ private struct CapabilityPage:View {
 private struct DataManagementPage:View {
     @ObservedObject var store:HostStore
     @State private var stateBytes:Int?
-    private var imageBytes:Int{store.packages.reduce(0){$0+($1.poster?.count ?? 0)}}
+    private var imageBytes:Int{store.packages.reduce(0){ total,p in total+(p.poster?.count ?? 0)+(p.template.composition?.modules.reduce(0){$0+($1.image?.count ?? 0)} ?? 0)}}
     private func sizeLabel(_ n:Int)->String{ByteCountFormatter.string(fromByteCount:Int64(n),countStyle:.file)}
     private func measure(){
         stateBytes=nil

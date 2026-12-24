@@ -1,0 +1,64 @@
+name: Apple SDK checks
+on:
+  push:
+    branches: ["main", "feature/**"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: macos-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect available Apple toolchains
+        shell: bash
+        run: |
+          set -euo pipefail
+          sw_vers
+          xcodebuild -version
+          xcrun swiftc --version
+          selected=""
+          for app in /Applications/Xcode*.app; do
+            test -d "$app/Contents/Developer" || continue
+            sdk="$(DEVELOPER_DIR="$app/Contents/Developer" xcrun --sdk iphonesimulator --show-sdk-version 2>/dev/null || true)"
+            echo "$app: iOS Simulator SDK ${sdk:-unavailable}"
+            major="${sdk%%.*}"
+            if [[ "$major" =~ ^[0-9]+$ ]] && [[ "$major" -ge 27 ]]; then selected="$app/Contents/Developer"; fi
+          done
+          if [[ -n "$selected" ]]; then
+            echo "DEVELOPER_DIR=$selected" >> "$GITHUB_ENV"
+          fi
+      - name: Domain, import, and composition checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./Scripts/check.sh
+      - name: Verify required iOS SDK; do not lower deployment target
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          for target in iphonesimulator iphoneos; do
+            sdk="$(xcrun --sdk "$target" --show-sdk-version)"
+            echo "$target SDK $sdk"
+            major="${sdk%%.*}"
+            if ! [[ "$major" =~ ^[0-9]+$ ]] || [[ "$major" -lt 27 ]]; then
+              echo "::error::iOS SDK 27 or newer is required; this runner cannot build this app. Device validation remains pending."
+              exit 1
+            fi
+          done
+      - name: Build simulator Debug
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -project WidgetHostMVP.xcodeproj -scheme WidgetHostMVP -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/CI-Simulator CODE_SIGNING_ALLOWED=NO build
+      - name: Build iPhoneOS unsigned Release
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -project WidgetHostMVP.xcodeproj -scheme WidgetHostMVP -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/CI-iOS CODE_SIGNING_ALLOWED=NO build

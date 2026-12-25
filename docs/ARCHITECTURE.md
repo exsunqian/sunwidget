@@ -170,3 +170,6 @@ Debug-only “实验·配置文件接力”尝试通过公开 IntentFile 动态�
 - **兼容**：旧 v1 包、快照与原有 每个作品最多 12 个模块的限制不变；旧宿主不识别新 kind 会拒绝，不承诺向旧客户端导入。工作日／薪资（见 [后续设计](SCHEDULE-MODULE-DESIGN.md)）及系统日历授权未实现。
 
 [选择/实现依据](ECOSYSTEM-RESEARCH-2026-12-25.md) · [配方与工作台](changes/ECOSYSTEM-EDITOR.md) · [例包](../Examples/Daybook/README.md)
+
+### 独立实验：班次/下班/工资领域层
+[WorkdayDomain](../Prototypes/WorkdayDomain/) 只依赖 Foundation，不进入 App 或 WidgetKit target，无 UI/实例模型迁移、无权限、无存储。公开入口 `WorkCalendarEngine.evaluate(at:pay:)` 返回日期依据、班次阶段、有效工时和可选下班倒计时/估算；调休数据来源及验收见[设计](SCHEDULE-MODULE-DESIGN.md)。

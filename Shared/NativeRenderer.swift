@@ -298,6 +298,9 @@ private struct SampleTile:View {
 private struct WorkdayTile:View {
     let kind:ModuleKind, date:Date, readout:WorkReadout?, foreground:Color,accent:Color
     let width:CGFloat,height:CGFloat,scale:CGFloat
+    var petStyle=false
+    private var showNote:Bool {width>=80 && height >= (petStyle ? 77:51)}
+    private var showHeading:Bool {petStyle || height>=39}
     private func clock(_ date:Date)->String{
         let t=CivilDay.calendar.dateComponents([.hour,.minute],from:date)
         return String(format:"%02d:%02d",t.hour ?? 0,t.minute ?? 0)
@@ -307,12 +310,26 @@ private struct WorkdayTile:View {
         f.numberStyle = .decimal;f.minimumFractionDigits=2;f.maximumFractionDigits=2
         return "¥"+(f.string(from:NSDecimalNumber(decimal:n)) ?? NSDecimalNumber(decimal:n).stringValue)
     }
-    private var typ:Font{.system(size:max(10,min(21*scale,height*0.46,width*0.21)),weight:.semibold,design:.rounded)}
+    private var typ:Font{
+        let pts=petStyle ? max(13,min(40,height*(showNote ? 0.39:0.48),width*0.24)) : max(10,min(21*scale,height*0.46,width*0.21))
+        return .system(size:pts,weight:petStyle ? .medium:.semibold,design:.rounded)
+    }
+    @ViewBuilder private func heading(_ title:String)->some View{
+        if petStyle {
+            HStack(spacing:4){
+                Image(systemName:kind == .earnedToday ? "circle.dotted.circle":"sun.horizon")
+                    .font(.system(size:10,weight:.semibold)).accessibilityHidden(true)
+                Text(verbatim:title).font(.system(size:width>=200 ? 13:10.5,weight:.semibold,design:.rounded))
+            }.foregroundStyle(foreground)
+        }else{
+            Text(verbatim:title).font(.system(size:max(8,min(11*scale,width*0.16)),weight:.medium,design:.rounded)).foregroundStyle(foreground)
+        }
+    }
     private func lines(_ heading:String,_ value:String,_ note:String)->some View{
         VStack(alignment:.leading,spacing:2){
-            if height>=39{Text(verbatim:heading).font(.system(size:max(8,min(11*scale,width*0.16)),weight:.medium,design:.rounded)).foregroundStyle(foreground)}
+            if showHeading{self.heading(heading)}
             Text(verbatim:value).font(typ).monospacedDigit().foregroundStyle(accent)
-            if height>=51 && width>=80{Text(verbatim:note).font(.system(size:9,weight:.regular,design:.rounded)).foregroundStyle(foreground)}
+            if showNote{Text(verbatim:note).font(.system(size:9,weight:.regular,design:.rounded)).foregroundStyle(foreground)}
         }.lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth:.infinity,alignment:.leading)
          .accessibilityElement(children:.ignore).accessibilityLabel(Text(verbatim:heading))
          .accessibilityValue(Text(verbatim:value+"，"+note))
@@ -327,10 +344,12 @@ private struct WorkdayTile:View {
                 }else{lines("今日工资估算","本月无有效工作日","无法按月薪估算")}
             }else if (r.phase == .working || r.phase == .onBreak),let stop=r.stops,stop>date{
                 VStack(alignment:.leading,spacing:2){
-                    Text(r.phase == .onBreak ? "休息中 · 距下班":"距离下班").font(.system(size:10,weight:.medium,design:.rounded)).foregroundStyle(foreground)
+                    if petStyle {
+                        heading(r.phase == .onBreak ? "休息中 · 距下班":"距离下班")
+                    }else{Text(r.phase == .onBreak ? "休息中 · 距下班":"距离下班").font(.system(size:10,weight:.medium,design:.rounded)).foregroundStyle(foreground)}
                     Text(timerInterval:date...stop,pauseTime:stop,countsDown:true,showsHours:true).font(typ).monospacedDigit().foregroundStyle(accent)
                         .accessibilityLabel("距离下班")
-                    if height>=54 && width>=80{Text(verbatim:"下班 "+clock(stop)+" · 北京时间").font(.system(size:9,design:.rounded)).foregroundStyle(foreground)}
+                    if (petStyle ? showNote:height>=54 && width>=80){Text(verbatim:"下班 "+clock(stop)+" · 北京时间").font(.system(size:9,design:.rounded)).foregroundStyle(foreground)}
                 }.lineLimit(1).minimumScaleFactor(0.60).frame(maxWidth:.infinity,alignment:.leading)
             }else if r.phase == .dayOff{lines("今日班次","休息日","今天不累计工时")}
             else if r.phase == .beforeWork,let next=r.nextBoundary{lines("今日班次",clock(next)+" 上班","北京时间 · 尚未开始")}
@@ -452,6 +471,57 @@ private struct NativeModuleView:View {
     }
 }
 
+// One native composition for the portable [work metric, illustration] contract.
+// A little paper landscape lives entirely in the illustration area. It is
+// knowingly static: only genuine work data and the system timer change.
+private struct PetSceneIllustration:View {
+    let module:ResolvedModule, kind:ModuleKind, ink:Color, night:Bool, animalLabel:String
+    let width:CGFloat,height:CGFloat
+    private func ridge(_ y:CGFloat,_ swell:CGFloat)->Path {
+        Path { p in
+            p.move(to:CGPoint(x:0,y:height*y))
+            p.addQuadCurve(to:CGPoint(x:width*0.57,y:height*(y-0.02)),control:CGPoint(x:width*0.24,y:height*(y-swell)))
+            p.addQuadCurve(to:CGPoint(x:width,y:height*(y-0.04)),control:CGPoint(x:width*0.80,y:height*(y+swell*0.30)))
+            p.addLine(to:CGPoint(x:width,y:height));p.addLine(to:CGPoint(x:0,y:height));p.closeSubpath()
+        }
+    }
+    var body:some View{
+        let square=max(1,min(width*0.89,height*0.99))
+        let x=width*0.49,y=height-square*0.48-height*0.045
+        ZStack(alignment:.topLeading){
+            if kind == .offDutyCountdown {
+                ridge(0.64,0.34).fill(ink.opacity(0.070))
+                ridge(0.80,0.22).fill(ink.opacity(0.12))
+                Image(systemName:night ? "moon.stars.fill":"sun.max")
+                    .font(.system(size:max(11,min(25,height*0.17)),weight:.light))
+                    .foregroundStyle(ink.opacity(0.52)).position(x:width*0.81,y:height*0.23)
+            }else{
+                // A handful of embossed, oblique coin edges. These never
+                // represent an amount or a transaction.
+                let diameter=min(height*0.28,width*0.23)
+                ForEach(0..<3,id:\.self){i in
+                    Ellipse().strokeBorder(ink.opacity(i==0 ? 0.17:0.095),lineWidth:1)
+                        .frame(width:diameter,height:diameter*0.42)
+                        .rotationEffect(.degrees(-17))
+                        .position(x:width*0.82,y:height*0.66+CGFloat(i)*2)
+                }
+                ridge(0.79,0.095).fill(ink.opacity(0.10))
+            }
+            Ellipse().fill(ink.opacity(0.13))
+                .frame(width:square*0.59,height:max(3,square*0.058))
+                .position(x:x,y:y+square*0.394)
+            if let bytes=module.image,let ui=PosterCache.thumbnail(bytes){
+                Image(uiImage:ui).resizable().widgetAccentedRenderingMode(.desaturated).scaledToFit()
+                    .frame(width:square,height:square).position(x:x,y:y)
+            }else {
+                Image(systemName:"photo").foregroundStyle(ink).position(x:x,y:y)
+            }
+        }
+        .frame(width:width,height:height,alignment:.topLeading).clipped()
+        .accessibilityElement(children:.ignore).accessibilityLabel(Text(verbatim:animalLabel))
+    }
+}
+
 private struct CompositionNativeView:View {
     let plan:RenderPlan
     let composition:ResolvedComposition
@@ -487,7 +557,20 @@ private struct CompositionNativeView:View {
             let inset:CGFloat=mode == .appPreview ? 10:4
             let w=max(1,g.size.width-2*inset)
             let h=max(1,g.size.height-2*inset)
-            if let metrics=CompositionGeometry.fit(composition,width:Double(w),height:Double(h)){
+            if composition.layout == .petScene,composition.modules.count==2,
+               let scene=PetSceneGeometry.fit(width:Double(g.size.width),height:Double(g.size.height)){
+                let data=scene.data,art=scene.illustration,work=composition.modules[0],picture=composition.modules[1]
+                let hour=CivilDay.calendar.component(.hour,from:renderedAt)
+                ZStack(alignment:.topLeading){
+                    PetSceneIllustration(module:picture,kind:work.kind,ink:ink(work),night:hour<6 || hour>=19,
+                                         animalLabel:plan.title.isEmpty ? "伙伴插画":plan.title,width:art.width,height:art.height)
+                        .offset(x:art.x,y:art.y)
+                    WorkdayTile(kind:work.kind,date:renderedAt,readout:composition.workReadout,foreground:foreground,
+                                accent:ink(work),width:data.width,height:data.height,scale:1,petStyle:true)
+                        .frame(width:data.width,height:data.height,alignment:scene.wide ? .leading:.topLeading)
+                        .clipped().offset(x:data.x,y:data.y)
+                }.frame(width:g.size.width,height:g.size.height,alignment:.topLeading)
+            }else if let metrics=CompositionGeometry.fit(composition,width:Double(w),height:Double(h)){
                 VStack(spacing:CGFloat(composition.spacing)){
                     ForEach(metrics.rows.indices,id:\.self){row in
                         let height=CGFloat(metrics.rowHeights[row])

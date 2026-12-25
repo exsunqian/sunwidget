@@ -230,6 +230,34 @@ enum PackageImport {
         guard data.count <= limit else { throw PackageImportError.tooLarge }
         return data
     }
+    /// A fresh portable template, never a migration or a saved-instance mutation.
+    /// Artwork is copied into the package; importing devices need no catalog lookup.
+    static func curatedPet(name:String,animal:WorkshopAnimal,finish:AnimalFinish,kind:ModuleKind,
+                           background:String,accent:String,in bundle:Bundle = .main)throws->ComponentPackage{
+        guard kind.isWork else{throw HostError.invalid("伙伴模板支持下班倒计时或今日工资估算。")}
+        return try petDefinition(name:name,animal:animal,finish:finish,kind:kind,background:background,
+                                 accent:accent,png:animal.imageData(finish,in:bundle))
+    }
+    private static func petDefinition(name:String,animal:WorkshopAnimal,finish:AnimalFinish,kind:ModuleKind,
+                                      background:String,accent:String,png:Data)throws->ComponentPackage{
+        let title=name.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard SchemaValidator.cleanName(title,max:48) else{throw HostError.invalid("名称需为 1–48 个字符。")}
+        guard SchemaValidator.hex(background),SchemaValidator.hex(accent) else{throw HostError.invalid("配色不是有效的十六进制色值。")}
+        func palette(_ key:String,_ label:String,_ color:String)->ParameterDefinition{
+            .init(id:"pet."+key,key:key,label:label,type:.color,defaultValue:.hexColor(color),allowsGlobal:false,constraint:.init())
+        }
+        let paper=palette("paper","场景底色",background),ink=palette("ink","场景强调色",accent)
+        var p=blank(name:title)
+        p.parameters=[paper,ink]
+        p.summary=animal.label+" · "+finish.label+" · "+kind.label+"；角色为本机静态插画。"
+        p.template.background = .init(parameterID:paper.id,fallback:paper.defaultValue)
+        p.template.accent = .init(parameterID:ink.id,fallback:ink.defaultValue)
+        p.template.title = .init(parameterID:nil,fallback:.string(animal.label+"伙伴"))
+        p.template.composition = .init(layout:.petScene,spacing:6,appearance:.init(cornerRadius:20),
+                                       modules:[.init(kind:kind,scale:.large),.init(kind:.image,image:png,scale:.large)])
+        try SchemaValidator.package(p)
+        return p
+    }
     // Stable UI-only seed. It is a valid invisible layout spacer, replaced by
     // the first inserted module rather than converting demo text into content.
     static let emptyStarterID=UUID(uuidString:"00000000-0000-4000-8000-000000000051")!
@@ -301,6 +329,7 @@ enum WorkshopAssembly {
         var p=original
         if p.template.kind == .composition {
             guard var c=p.template.composition else{throw HostError.invalid("组合缺少布局")}
+            guard c.layout != .petScene else{throw HostError.invalid("伙伴场景保留一个班表模块和一只动物；如需添加其他模块，请先在高级编辑切换纵向或双列布局。")}
             guard c.modules.count<12 else{throw HostError.invalid("最多12个模块；先删除不需要的模块")}
             if c.modules.count==1,c.modules.first?.id==PackageImport.emptyStarterID,c.modules.first?.kind == .space{
                 c.modules=[module]

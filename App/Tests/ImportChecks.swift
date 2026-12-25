@@ -146,6 +146,21 @@ struct ImportChecks {
         let plist=try PropertyListSerialization.data(fromPropertyList:info,format:.xml,options:0)
         try plist.write(to:contentsURL.appendingPathComponent("Info.plist"))
         guard let animalBundle=Bundle(url:bundleURL) else{throw CheckFailure.failed("cannot locate bundled test resources")}
+        // Command-line tests inject a directory bundle of the SAME resources
+        // the actual app loads from Bundle.main; no fake animal or mock PNG.
+        for (animal,finish,kind) in [(WorkshopAnimal.penguin,AnimalFinish.plush,ModuleKind.offDutyCountdown),(.pig,.pixel,.earnedToday),(.otter,.anime,.earnedToday)] {
+            let prepared=try PackageImport.curatedPet(name:"工作伙伴",animal:animal,finish:finish,kind:kind,
+                                                       background:"#F9F0E5",accent:"#72371C",in:animalBundle)
+            let copy=try PackageImport.decode(PackageImport.encoded(prepared)),mods=copy.template.composition?.modules ?? []
+            let image=try animal.imageData(finish,in:animalBundle)
+            try check(prepared==copy && mods.map(\.kind)==[kind,.image] && mods.last?.image==image,"catalog -> portable pet scene -> WPACK reimport")
+            try check(copy.parameters.count==2 && copy.parameters.allSatisfy{!$0.allowsGlobal},"pet colors do not inherit unrelated global palettes")
+            try rejected("locked scene does not silently append") {_=try WorkshopAssembly.appending(.init(kind:.space),to:copy)}
+            var unlocked=copy;unlocked.template.composition?.layout = .vertical
+            let appended=try WorkshopAssembly.appending(.init(kind:.space),to:unlocked)
+            try check(appended.template.composition?.modules.count==3 && copy.template.composition?.modules.count==2,"explicitly unlocking permits free composition without mutating original")
+        }
+        try rejected("not a work module"){_=try PackageImport.curatedPet(name:"测试",animal:.pig,finish:.plush,kind:.clock,background:"#FFFFFF",accent:"#101010",in:animalBundle)}
         // These installed-by-user samples carry only module declarations. The sensitive
         // inputs are intentionally not importable at package, template or module level.
         var editingTime=WorkSessionDraft()

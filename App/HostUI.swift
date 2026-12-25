@@ -24,6 +24,8 @@ private enum SimulatorPreviewSelection {
         if args.contains("--preview-parameters") {return "global"}
         if args.contains("--preview-instance") {return "detail"}
         if args.contains("--preview-import") {return "import"}
+        if args.contains("--preview-curated-template") {return "curated"}
+        if args.contains("--preview-theme-gallery") {return "themeGallery"}
         #endif
         return ""
     }
@@ -70,7 +72,7 @@ private struct HostPageTitle: View {
 }
 private func isWidePackage(_ p:ComponentPackage)->Bool {
     if p.template.kind == .rainWindow {return true}
-    if let composition=p.template.composition {return composition.layout != .vertical}
+    if let composition=p.template.composition {return composition.layout != .vertical && composition.layout != .petScene}
     guard let data=p.poster,
           let src=CGImageSourceCreateWithData(data as CFData,[kCGImageSourceShouldCache:false] as CFDictionary),
           let props=CGImageSourceCopyPropertiesAtIndex(src,0,nil) as? [CFString:Any],
@@ -90,7 +92,7 @@ struct HostCompositionSample:View {
                 VStack(alignment:.leading,spacing:2){
                     NativeRenderView(plan:plan,mode:.widget)
                         .frame(width:w-32,height:h-46)
-                    HStack{Text("桌面修订栏示意").font(.system(size:8));Spacer();Image(systemName:"arrow.trianglehead.clockwise").font(.system(size:10))}
+                    HStack{Spacer();Image(systemName:"arrow.trianglehead.clockwise").font(.system(size:9)).opacity(0.6)}
                         .foregroundStyle(ThemeColor.foreground(plan.background)).frame(height:12)
                 }.padding(16).frame(width:w,height:h)
                     .background(ThemeColor.color(plan.background))
@@ -197,7 +199,6 @@ struct HostUI: View {
     @ObservedObject var store: HostStore
     @State private var tab: HostTab = ["global","instance","component","custom","color"].contains(SimulatorPreviewSelection.page) ? .parameters : (["settings","capabilities","data"].contains(SimulatorPreviewSelection.page) ? .settings:.library)
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
-    @AppStorage("widgethost.bundledExamplesSeen.v1") private var bundledExamplesSeen = false
     var body: some View {
         TabView(selection:$tab) {
             NavigationStack { LibraryPage(store:store, onParameters: { withAnimation(reducedMotion ? nil:.smooth(duration:0.25)){tab = .parameters} }) }
@@ -209,19 +210,6 @@ struct HostUI: View {
         }
         .tint(hostAccent)
         .onReceive(NotificationCenter.default.publisher(for:.widgetHostPublicationChanged).receive(on:DispatchQueue.main)){_ in store.refresh()}
-        .task {
-            guard !bundledExamplesSeen else { return }
-            bundledExamplesSeen = true
-            // Installed examples are project definitions, not user data or executable scripts.
-            for file in ["Piggy","Penguin","Otter"] {
-                do {
-                    let p = try PackageImport.loadSample(file)
-                    if !store.packages.contains(where: {$0.name == p.name}) { try store.importPackage(p) }
-                } catch {
-                    store.error = "内置示例导入失败：\(error.localizedDescription)"
-                }
-            }
-        }
     }
 }
 
@@ -232,12 +220,13 @@ private struct LibraryPage: View {
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @State private var search = ""
     @State private var searchShown = false
-    @State private var showAdd = SimulatorPreviewSelection.page == "import"
+    @State private var showAdd = ["import","curated","themeGallery"].contains(SimulatorPreviewSelection.page)
     @State private var previewDetail = false
     @State private var filter:LibraryFilter = .all
     @State private var page=0
-    @State private var pendingEditor:UUID?
+    @State private var pendingCreation:(packageID:UUID,advanced:Bool)?
     @State private var newEditor:ComponentPackage?
+    @State private var createdInstanceID:UUID?
     @State private var notice:String?
     @Namespace private var transitions
     private var filtered: [ComponentPackage] {
@@ -295,6 +284,19 @@ private struct LibraryPage: View {
                         Button{self.notice=nil} label:{Image(systemName:"xmark").font(.caption)}.buttonStyle(.plain).accessibilityLabel("关闭创建提示")
                     }.hostPanel(16).accessibilityElement(children:.combine)
                 }
+                if !store.packages.isEmpty && !searchShown {
+                    Button{showAdd=true}label:{
+                        HStack(spacing:12){
+                            Image(systemName:"pawprint.fill").font(.title2).foregroundStyle(hostAccent).frame(width:36)
+                            VStack(alignment:.leading,spacing:5){
+                                Text("新建精品主题").font(.headline)
+                                Text("选择动物、画风、配色和真实数据").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength:4)
+                            Image(systemName:"chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                        }.frame(minHeight:52).hostPanel()
+                    }.buttonStyle(.plain)
+                }
                 HStack(spacing:8) {
                     ForEach(LibraryFilter.allCases){f in
                         Button{selectFilter(f)}label:{
@@ -306,7 +308,15 @@ private struct LibraryPage: View {
                     Spacer()
                     Text("\(filtered.count) 项").font(.caption).foregroundStyle(.secondary)
                 }
-                if filtered.isEmpty {
+                if store.packages.isEmpty && !searchShown {
+                    VStack(alignment:.center,spacing:13){
+                        if let image=CuratedPetArt.image(.penguin,finish:.plush){Image(uiImage:image).resizable().scaledToFit().frame(height:92)}
+                        Text("给桌面挑一位新伙伴").font(.title3.weight(.medium))
+                        Text("自定义动物和配色，把下班时间或今日工资估算放到桌面。").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        Button{showAdd=true}label:{Label("新建精品主题",systemImage:"plus").frame(maxWidth:.infinity)}
+                            .buttonStyle(.glassProminent).controlSize(.large)
+                    }.frame(maxWidth:.infinity).hostPanel()
+                }else if filtered.isEmpty {
                     ContentUnavailableView("没有匹配组件",systemImage:"square.dashed",description:Text("切换分类、搜索，或添加一个新组件。"))
                     Button { showAdd = true } label: { Label("添加组件",systemImage:"plus") }
                         .buttonStyle(.glassProminent).controlSize(.large).frame(maxWidth:.infinity)
@@ -349,17 +359,22 @@ private struct LibraryPage: View {
         .onChange(of:search){_,_ in page=0}
         .onChange(of:pageCount){_,n in page=min(page,n-1)}
         .sheet(isPresented:$showAdd,onDismiss:{
-            if let id=pendingEditor, let p=store.package(for:id) {
-                pendingEditor=nil;notice="已创建「"+p.name+"」，尚未发布到桌面。";newEditor=p
-                filter = .all;search="";page=0
+            guard let creation=pendingCreation else{return}
+            pendingCreation=nil
+            guard let p=store.package(for:creation.packageID) else{return}
+            notice="已创建「"+p.name+"」，尚未同步到桌面。"
+            filter = .all;search="";page=0
+            if creation.advanced{newEditor=p}
+            else if let instance=store.instances.first(where:{$0.packageID==p.id && $0.id==store.selectedInstanceID}) ?? store.instances.first(where:{$0.packageID==p.id}){
+                createdInstanceID=instance.id;previewDetail=true
             }
-        }) {AddPackageSheet(store:store,onCreated:{id in pendingEditor=id})}
+        }) {AddPackageSheet(store:store,onCreated:{id,advanced in pendingCreation=(id,advanced)})}
         .sheet(item:$newEditor){p in WorkshopEditorView(store:store,componentID:p.id)}
         .onAppear {
             if SimulatorPreviewSelection.page == "detail",!store.instances.isEmpty {previewDetail=true}
         }
         .navigationDestination(isPresented:$previewDetail) {
-            if let id=store.selectedInstanceID ?? store.instances.first?.id {InstanceDetailPage(store:store,instanceID:id)}
+            if let id=createdInstanceID ?? store.selectedInstanceID ?? store.instances.first?.id {InstanceDetailPage(store:store,instanceID:id)}
         }
     }
 
@@ -431,61 +446,350 @@ private struct ErrorBanner: View {
     }
 }
 
+/// Entry point for polished templates. All controls resolve to the native,
+/// validated package model; the gallery never publishes, migrates or executes code.
+private enum CuratedPetTheme:String,CaseIterable,Identifiable,Hashable{
+    case savings,clockOut
+    var id:Self{self}
+    var kind:ModuleKind{self == .savings ? .earnedToday:.offDutyCountdown}
+    var label:String{self == .savings ? "存钱小屋":"下班回家"}
+    var explanation:String{self == .savings ? "按实际工作日和班表累计收入":"按本机班表显示距离下班的时间"}
+    var animal:WorkshopAnimal{self == .savings ? .pig:.penguin}
+    var palette:CuratedPetPalette{self == .savings ? .peach:.mist}
+    var icon:String{self == .savings ? "yensign.circle":"clock"}
+}
+private enum CuratedPetPalette:String,CaseIterable,Identifiable,Hashable{
+    case peach,mist,fern,night
+    var id:Self{self}
+    var label:String{switch self{case .peach:"蜜桃";case .mist:"雾蓝";case .fern:"青苔";case .night:"深夜"}}
+    var colors:(background:String,accent:String){
+        switch self{
+        case .peach:return ("#F5E4EA","#753F51")
+        case .mist:return ("#E1EBF5","#344A76")
+        case .fern:return ("#E4EDE1","#355A47")
+        case .night:return ("#253348","#B5D9F3")
+        }
+    }
+}
+@MainActor
+private enum CuratedPetArt{
+    // Bound the real asset gallery to 128px thumbnails; load the complete
+    // selected image only through the validated package factory.
+    static let cache:NSCache<NSString,UIImage> = {
+        let c=NSCache<NSString,UIImage>();c.countLimit=42;c.totalCostLimit=4*1024*1024;return c
+    }()
+    static func image(_ animal:WorkshopAnimal,finish:AnimalFinish)->UIImage?{
+        let key=(finish.rawValue+"/"+animal.rawValue) as NSString
+        if let cached=cache.object(forKey:key){return cached}
+        guard let url=animal.url(finish),
+              let source=CGImageSourceCreateWithURL(url as CFURL,[kCGImageSourceShouldCache:false] as CFDictionary),
+              let cg=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:128,kCGImageSourceShouldCacheImmediately:true] as CFDictionary) else{return nil}
+        let image=UIImage(cgImage:cg);cache.setObject(image,forKey:key,cost:cg.bytesPerRow*cg.height);return image
+    }
+}
+@MainActor
+private enum CuratedPetPreview{
+    /// Use actual current shared settings and the same compiler as import.
+    /// Without a configured work schedule or salary the widget states that
+    /// explicitly; never invent data merely to fill a decorative sample.
+    static func build(theme:CuratedPetTheme,name:String,animal:WorkshopAnimal,finish:AnimalFinish,palette:CuratedPetPalette,store:HostStore)throws->(ComponentPackage,RenderPlan){
+        let colors=palette.colors
+        let package=try PackageImport.curatedPet(name:name,animal:animal,finish:finish,kind:theme.kind,background:colors.background,accent:colors.accent)
+        let instance=InstanceRecord(id:UUID(),packageID:package.id,name:package.name,overrides:[:],customDefinitions:[],revision:1)
+        let plan=try WidgetCompiler.compile(package:package,instance:instance,globals:store.globalValues,component:[:],revision:1,publicationID:instance.id,createdAt:Date(timeIntervalSince1970:0),workProfile:store.sharedWorkProfile(),monthlyPay:nil,workDate:Date())
+        guard let composition=plan.composition,CompositionGeometry.fit(composition,width:118,height:104) != nil else{
+            throw HostError.invalid("该模板在代表性小号桌面尺寸下放不下，请选择另一主题")
+        }
+        return (package,plan)
+    }
+}
+
+@MainActor
+private struct CuratedThemeCard:View{
+    @ObservedObject var store:HostStore
+    let theme:CuratedPetTheme
+    @State private var plan:RenderPlan?
+    @State private var failure:String?
+    var body:some View{
+        VStack(alignment:.leading,spacing:9){
+            if let plan{
+                HostCompositionSample(plan:plan,logicalSize:hostSampleSize(wide:false))
+                    .frame(maxWidth:.infinity).accessibilityHidden(true)
+            }else{
+                RoundedRectangle(cornerRadius:20).fill(ThemeColor.color(theme.palette.colors.background))
+                    .aspectRatio(1,contentMode:.fit)
+                    .overlay{
+                        if let image=CuratedPetArt.image(theme.animal,finish:.plush){
+                            Image(uiImage:image).resizable().scaledToFit().padding(18)
+                        }else{Text(failure ?? "正在读取本机素材").font(.caption).foregroundStyle(.secondary).padding(12)}
+                    }.accessibilityHidden(true)
+            }
+            HStack(spacing:5){
+                Text(theme.label).font(.headline).lineLimit(1)
+                Spacer(minLength:2)
+                Image(systemName:"chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            Text(theme.explanation).font(.caption).foregroundStyle(.secondary)
+                .lineLimit(2,reservesSpace:true).frame(maxWidth:.infinity,alignment:.topLeading)
+        }
+        .padding(10)
+        .frame(maxWidth:.infinity,alignment:.topLeading)
+        .background(.background,in:RoundedRectangle(cornerRadius:22))
+        .task(id:theme){
+            do{plan=try CuratedPetPreview.build(theme:theme,name:theme.label,animal:theme.animal,finish:.plush,palette:theme.palette,store:store).1;failure=nil}
+            catch{failure=error.localizedDescription}
+        }
+    }
+}
+
+@MainActor
+private struct CuratedPetWizard:View{
+    @ObservedObject var store:HostStore
+    let theme:CuratedPetTheme
+    let original:ComponentPackage?
+    let onCreated:(UUID)->Void
+    @State private var name:String
+    @State private var animal:WorkshopAnimal?
+    @State private var finish:AnimalFinish = .plush
+    @State private var palette:CuratedPetPalette?
+    @State private var plan:RenderPlan?
+    @State private var message:String?
+    private struct PreviewKey:Hashable{
+        let animal:WorkshopAnimal?
+        let finish:AnimalFinish
+        let palette:CuratedPetPalette?
+    }
+    init(store:HostStore,theme:CuratedPetTheme,original:ComponentPackage?=nil,onCreated:@escaping(UUID)->Void){
+        self.store=store;self.theme=theme;self.original=original;self.onCreated=onCreated
+        _name=State(initialValue:original?.name ?? theme.label)
+        // An imported, advanced-edited theme may contain custom art or colors.
+        // Do not guess their origin. Only an explicit choice replaces them.
+        _animal=State(initialValue:original==nil ? theme.animal:nil)
+        _palette=State(initialValue:original==nil ? theme.palette:nil)
+    }
+    private var trimmedName:String{name.trimmingCharacters(in:.whitespacesAndNewlines)}
+    private var key:PreviewKey{.init(animal:animal,finish:finish,palette:palette)}
+    private func build(_ name:String)throws->(ComponentPackage,RenderPlan){
+        if var package=original{
+            guard var composition=package.template.composition,composition.layout == .petScene,
+                  composition.modules.count==2,composition.modules[1].kind == .image else{throw HostError.invalid("该主题不再使用精品场景布局")}
+            package.name=name
+            if let animal{
+                composition.modules[1].image=try animal.imageData(finish)
+                package.summary=animal.label+" · "+finish.label+" · "+composition.modules[0].kind.label+"；角色为本机静态插画。"
+                package.template.title = .init(parameterID:nil,fallback:.string(animal.label+"伙伴"))
+                package.template.composition=composition
+            }
+            if let palette{
+                let colors=palette.colors
+                WorkshopCodec.set(&package,\.background,.hexColor(colors.background))
+                WorkshopCodec.set(&package,\.accent,.hexColor(colors.accent))
+            }
+            try SchemaValidator.package(package)
+            let instance=store.instances.first(where:{$0.packageID==package.id && $0.id==store.selectedInstanceID})
+                ?? store.instances.first(where:{$0.packageID==package.id})
+                ?? InstanceRecord(id:UUID(),packageID:package.id,name:package.name,overrides:[:],customDefinitions:[],revision:1)
+            let plan=try WidgetCompiler.compile(package:package,instance:instance,globals:store.globalValues,
+                component:store.componentOverrides(for:package.id),revision:max(1,instance.revision),publicationID:instance.id,
+                createdAt:Date(timeIntervalSince1970:0),
+                workProfile:store.instanceWorkProfile(instance.id) ?? store.sharedWorkProfile(),
+                monthlyPay:store.monthlyPayText(instance.id),workDate:Date())
+            guard let compiled=plan.composition,CompositionGeometry.fit(compiled,width:118,height:104) != nil else{throw HostError.invalid("当前布局不能在代表性小号桌面显示")}
+            return (package,plan)
+        }
+        guard let animal,let palette else{throw HostError.invalid("请选择动物和颜色")}
+        return try CuratedPetPreview.build(theme:theme,name:name,animal:animal,finish:finish,palette:palette,store:store)
+    }
+    private func create(){
+        do{
+            guard SchemaValidator.cleanName(trimmedName,max:48) else{throw HostError.invalid("名称应为 1 至 48 个字，不含控制字符")}
+            let (package,_)=try build(trimmedName)
+            if let original{try store.replaceWorkshopPackage(package,expectedVersion:original.version)}
+            else{try store.importPackage(package)}
+            onCreated(package.id)
+        }catch{message=error.localizedDescription}
+    }
+    private var preview:some View{
+        VStack(spacing:10){
+            if let plan{
+                HostCompositionSample(plan:plan,logicalSize:hostSampleSize(wide:false))
+                    .frame(maxWidth:.infinity)
+                    .accessibilityLabel("小号桌面尺寸预览")
+            }else{
+                if message==nil{ProgressView().frame(width:158,height:158)}
+                else{ContentUnavailableView("预览不可用",systemImage:"exclamationmark.triangle").frame(minHeight:158)}
+            }
+            Text("小号桌面预览 · 已预留系统边距与收据栏")
+                .font(.caption2).foregroundStyle(.secondary)
+            Label("真实本机数据 · 静态动物插画",systemImage:"checkmark.shield")
+                .font(.caption2).foregroundStyle(.secondary)
+        }.frame(maxWidth:.infinity)
+    }
+    private var animalPicker:some View{
+        VStack(alignment:.leading,spacing:13){
+            Text("动物和画风").font(.headline)
+            if original != nil{Text(animal==nil ? "保留当前插画。选择下方动物后才会替换所有实例共享的素材。":"保存后替换组件共享插画，现有实例与数据不变。").font(.caption).foregroundStyle(.secondary)}
+            Picker("画风",selection:$finish){
+                ForEach(AnimalFinish.allCases){Text($0.label).tag($0)}
+            }.pickerStyle(.segmented)
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:4),spacing:8){
+                ForEach(WorkshopAnimal.allCases){candidate in
+                    if let image=CuratedPetArt.image(candidate,finish:finish){
+                        Button{animal=candidate}label:{
+                            VStack(spacing:5){
+                                Image(uiImage:image).interpolation(finish == .pixel ? .none:.medium)
+                                    .resizable().scaledToFit().frame(height:56)
+                                Text(candidate.label).font(.caption2).lineLimit(1)
+                            }
+                            .frame(maxWidth:.infinity).padding(.vertical,8)
+                            .background(animal==candidate ? hostAccent.opacity(0.10):Color(uiColor:.secondarySystemGroupedBackground),
+                                        in:RoundedRectangle(cornerRadius:13))
+                            .overlay{RoundedRectangle(cornerRadius:13).strokeBorder(animal==candidate ? hostAccent:Color.clear,lineWidth:1.4)}
+                            .overlay(alignment:.topTrailing){
+                                if animal==candidate{Image(systemName:"checkmark.circle.fill").font(.caption2).foregroundStyle(hostAccent).padding(4)}
+                            }
+                        }.buttonStyle(.plain).accessibilityLabel(finish.label+" "+candidate.label)
+                            .accessibilityAddTraits(animal==candidate ? .isSelected:[])
+                    }
+                }
+            }
+        }.hostPanel()
+    }
+    private var palettePicker:some View{
+        VStack(alignment:.leading,spacing:13){
+            Text("颜色").font(.headline)
+            if original != nil{
+                Text("修改组件默认配色。已有组件或实例颜色覆盖保留原值；在参数页可恢复默认。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            HStack(spacing:10){
+                ForEach(CuratedPetPalette.allCases){choice in
+                    Button{palette=choice}label:{
+                        VStack(spacing:7){
+                            Circle().fill(ThemeColor.color(choice.colors.background)).frame(width:42,height:42)
+                                .overlay{Circle().fill(ThemeColor.color(choice.colors.accent)).frame(width:17,height:17)}
+                                .overlay{Circle().strokeBorder(palette==choice ? hostAccent:Color.primary.opacity(0.10),lineWidth:palette==choice ? 2:1)}
+                            Text(choice.label).font(.caption).lineLimit(1)
+                        }.frame(maxWidth:.infinity).frame(minHeight:64)
+                    }.buttonStyle(.plain).accessibilityAddTraits(palette==choice ? .isSelected:[])
+                }
+            }
+        }.hostPanel()
+    }
+    var body:some View{
+        ScrollView{
+            VStack(alignment:.leading,spacing:17){
+                HostPageTitle(title:original==nil ? theme.label:"主题设置",subtitle:original==nil ? theme.explanation:"修改名称、动物插画与默认配色。")
+                preview
+                VStack(alignment:.leading,spacing:8){
+                    Text("组件名称").font(.headline)
+                    TextField("输入你的组件名称",text:$name).textFieldStyle(.roundedBorder)
+                    Text("名称只用于组件库和实例选择，不替换画面上的数据文字。").font(.caption).foregroundStyle(.secondary)
+                }.hostPanel()
+                animalPicker
+                palettePicker
+                VStack(alignment:.leading,spacing:8){
+                    Label("数据与班表",systemImage:theme.icon).font(.headline)
+                    Text(original != nil ? "班表和月薪按实例单独设置。这里不会更改任何已有实例的私有数据。" : theme == .savings ? "创建后填写当前实例的月薪与班表。未设置的值不会用示例金额代替。":"创建后核对工作日与工作时段。本机班表之外的时刻不会继续累计。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Text("只保存在本机，无需访问银行、日历或网络。").font(.caption).foregroundStyle(.secondary)
+                }.hostPanel()
+                if let message{ErrorBanner(message:message,dismiss:{self.message=nil})}
+            }.padding(18)
+        }
+        .hostPageBackground()
+        .navigationTitle("设置主题").navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge:.bottom){
+            Button(action:create){Label(original==nil ? "创建并设置数据":"保存主题设置",systemImage:"checkmark").frame(maxWidth:.infinity)}
+                .buttonStyle(.glassProminent).controlSize(.large)
+                .disabled(!SchemaValidator.cleanName(trimmedName,max:48) || plan==nil)
+                .padding(.horizontal,18).padding(.vertical,8).background(.regularMaterial)
+        }
+        .task(id:key){
+            // Publish only from the exact currently selected options.
+            do{plan=try build(original?.name ?? theme.label).1;message=nil}
+            catch{plan=nil;message=error.localizedDescription}
+        }
+    }
+}
+
 @MainActor
 private struct AddPackageSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: HostStore
-    let onCreated:(UUID)->Void
+    let onCreated:(UUID,Bool)->Void
     @State private var picking = false
     @State private var review: ComponentPackage?
     @State private var name = "我的组件"
     @State private var message: String?
+    @State private var advanced=false
+    @State private var legacy=false
+    @State private var previewWizard=SimulatorPreviewSelection.page == "curated"
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment:.leading,spacing:20) {
-                    VStack(alignment:.leading,spacing:11) {
-                        Image(systemName:"folder.badge.plus").font(.system(size:34,weight:.light)).foregroundStyle(hostAccent)
-                        Text("导入声明式组件").font(.title2.weight(.semibold))
-                        Text("从「文件」选择 .wpack 或 .json。先检查结构，再由你确认导入。本版不会运行 SWT、JS 或 JSX。")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                        Button { picking = true } label: { Label("选择本地文件",systemImage:"folder").frame(maxWidth:.infinity) }
-                            .buttonStyle(.glassProminent).controlSize(.large)
-                    }.hostPanel()
+                    HostPageTitle(title:"精品主题",subtitle:"先选一个心仪主题，再换动物、颜色和自己的数据。")
+                    LazyVGrid(columns:[GridItem(.flexible(),spacing:12),GridItem(.flexible(),spacing:12)],alignment:.center,spacing:12){
+                        ForEach(CuratedPetTheme.allCases){theme in
+                            NavigationLink{
+                                CuratedPetWizard(store:store,theme:theme,onCreated:{onCreated($0,false);dismiss()})
+                            }label:{
+                                CuratedThemeCard(store:store,theme:theme)
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                    Label("14 种动物 · 3 种画风 · 本机渲染",systemImage:"pawprint")
+                        .font(.caption).foregroundStyle(.secondary)
                     if let message { ErrorBanner(message:message,dismiss:{self.message=nil}) }
-                    VStack(alignment:.leading,spacing:14) {
-                        Text("新建空白").font(.headline)
-                        TextField("组件名称",text:$name).textFieldStyle(.roundedBorder)
-                        Button {
-                            do {
-                                let p = PackageImport.blank(name:name.trimmingCharacters(in:.whitespacesAndNewlines))
-                                try store.importPackage(p); onCreated(p.id); dismiss()
-                            } catch { message = error.localizedDescription }
-                        } label: { Label("新建组件",systemImage:"plus.square").frame(maxWidth:.infinity) }
-                            .buttonStyle(.glass).controlSize(.large)
-                            .disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-                    }.hostPanel()
-                    VStack(alignment:.leading,spacing:8) {
-                        Text("从本地示例开始").font(.headline).padding(.bottom,5)
-                        sample("Piggy","小猪存钱罐","静态工资金额示意","yensign.circle")
-                        Divider()
-                        sample("Penguin","小企鹅回家","静态下班场景","house")
-                        Divider()
-                        sample("Otter","水獭天气日记","静态天气数据示例","cloud.rain")
-                        Divider()
-                        Button {
-                            do { try store.createExample(); if let id=store.selectedInstanceID,let r=store.instances.first(where:{$0.id==id}) {onCreated(r.packageID)}; dismiss() }
-                            catch { message = error.localizedDescription }
-                        } label: {
-                            HStack { Image(systemName:"cloud.drizzle").frame(width:35); VStack(alignment:.leading) { Text("原生雨窗");Text("声明式多相动画示例").font(.caption).foregroundStyle(.secondary) };Spacer();Image(systemName:"plus.circle") }
-                                .frame(minHeight:48)
-                        }.buttonStyle(.plain)
-                    }.hostPanel()
-                    Label("离线导入 · 不执行脚本 · 不请求权限",systemImage:"lock.shield")
+                    Button{picking=true}label:{
+                        HStack(spacing:12){
+                            Image(systemName:"folder.badge.plus").font(.title2).foregroundStyle(hostAccent)
+                            VStack(alignment:.leading,spacing:4){
+                                Text("导入已有组件").font(.headline)
+                                Text("从「文件」导入 .wpack 或 .json，先校验再保存").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength:4)
+                            Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)
+                        }.frame(minHeight:54).hostPanel()
+                    }.buttonStyle(.plain)
+                    DisclosureGroup("高级编辑 · 自由组装与代码",isExpanded:$advanced){
+                        VStack(alignment:.leading,spacing:12){
+                            Text("从空白布局开始，在工作台自由添加图像、数据模块，或编辑声明式 JSON。").font(.footnote).foregroundStyle(.secondary)
+                            TextField("组件名称",text:$name).textFieldStyle(.roundedBorder)
+                            Button{
+                                do{
+                                    let p=PackageImport.blank(name:name.trimmingCharacters(in:.whitespacesAndNewlines))
+                                    try store.importPackage(p);onCreated(p.id,true);dismiss()
+                                }catch{message=error.localizedDescription}
+                            }label:{Label("从空白进入工作台",systemImage:"hammer").frame(maxWidth:.infinity)}
+                                .buttonStyle(.glass).controlSize(.large)
+                                .disabled(!SchemaValidator.cleanName(name.trimmingCharacters(in:.whitespacesAndNewlines),max:48))
+                            Label("不支持运行 SWT、JS 或 JSX。",systemImage:"info.circle").font(.caption).foregroundStyle(.secondary)
+                        }.padding(.top,12)
+                    }.font(.headline).hostPanel()
+                    DisclosureGroup("旧版示例（可选）",isExpanded:$legacy){
+                        VStack(alignment:.leading,spacing:8){
+                            Text("旧版静态图卡及雨窗演示不会自动加入组件库。它们不是实时工资、班表或天气数据。").font(.caption).foregroundStyle(.secondary)
+                            legacySample("Piggy",label:"小猪存钱罐",description:"旧版静态插画",symbol:"yensign.circle")
+                            Divider()
+                            legacySample("Penguin",label:"小企鹅回家",description:"旧版静态插画",symbol:"house")
+                            Divider()
+                            legacySample("Otter",label:"水獭天气日记",description:"旧版静态插画",symbol:"cloud")
+                            Divider()
+                            Button{review=WidgetCompiler.example()}label:{
+                                Label("雨窗 · 原生动画演示",systemImage:"cloud.rain").frame(maxWidth:.infinity,alignment:.leading).frame(minHeight:44)
+                            }.buttonStyle(.plain)
+                        }.padding(.top,12)
+                    }.font(.headline).hostPanel()
+                    Label("离线主题 · 不执行脚本 · 不请求额外权限",systemImage:"lock.shield")
                         .font(.footnote).foregroundStyle(.secondary)
                 }.padding(18)
             }.hostPageBackground()
-            .navigationTitle("导入与新建").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("添加组件").navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(isPresented:$previewWizard){
+                CuratedPetWizard(store:store,theme:.savings,onCreated:{onCreated($0,false);dismiss()})
+            }
             .toolbar { ToolbarItem(placement:.cancellationAction) { Button("关闭") { dismiss() } } }
             .fileImporter(isPresented:$picking,allowedContentTypes:[.widgetPackage,.json,.data],allowsMultipleSelection:false) { result in
                 do {
@@ -494,22 +798,23 @@ private struct AddPackageSheet: View {
                 } catch { message = error.localizedDescription }
             }
             .sheet(item:$review) { package in
-                ImportReviewSheet(store:store,package:package,onAccepted:{id in onCreated(id);dismiss()})
+                ImportReviewSheet(store:store,package:package,onAccepted:{id in onCreated(id,false);dismiss()})
             }
         }
         .presentationDragIndicator(.visible)
     }
-    private func sample(_ filename:String,_ title:String,_ subtitle:String,_ icon:String) -> some View {
-        Button {
-            do { let p = try PackageImport.loadSample(filename); review=p }
-            catch { message=error.localizedDescription }
-        } label: {
-            HStack {
-                Image(systemName:icon).foregroundStyle(hostAccent).frame(width:35)
-                VStack(alignment:.leading,spacing:3) { Text(title);Text(subtitle).font(.caption).foregroundStyle(.secondary) }
-                Spacer()
-                Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-            }.frame(minHeight:48)
+    private func legacySample(_ filename:String,label:String,description:String,symbol:String)->some View{
+        Button{
+            do{review=try PackageImport.loadSample(filename)}catch{message=error.localizedDescription}
+        }label:{
+            HStack(spacing:12){
+                Image(systemName:symbol).foregroundStyle(hostAccent).frame(width:30)
+                VStack(alignment:.leading,spacing:4){
+                    Text(label).font(.subheadline.weight(.medium))
+                    Text(description).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer();Image(systemName:"chevron.right").foregroundStyle(.tertiary).font(.caption)
+            }.frame(minHeight:44)
         }.buttonStyle(.plain)
     }
 }
@@ -565,6 +870,7 @@ private struct PackageDetailPage: View {
     @ObservedObject var store: HostStore
     let packageID: UUID
     @State private var editSource = false
+    @State private var editTheme=false
     @State private var createInstance = false
     @State private var rename = false
     @State private var delete = false
@@ -580,6 +886,10 @@ private struct PackageDetailPage: View {
                     VStack(alignment:.leading,spacing:18) {
                         Button{rename=true}label:{Label("修改组件名称",systemImage:"pencil").frame(maxWidth:.infinity,alignment:.leading)}
                             .buttonStyle(.bordered).accessibilityLabel("修改组件名称：" + p.name)
+                        if p.template.composition?.layout == .petScene{
+                            Button{editTheme=true}label:{Label("主题设置",systemImage:"pawprint").frame(maxWidth:.infinity,alignment:.leading)}
+                                .buttonStyle(.glassProminent).controlSize(.large)
+                        }
                         Text(p.summary).font(.subheadline).foregroundStyle(.secondary)
                         if let instance=instances.first, let plan=store.renderPlan(for:instance.id) {
                             if plan.kind == .composition {
@@ -618,7 +928,7 @@ private struct PackageDetailPage: View {
                             }
                         }.hostPanel()
                         VStack(spacing:10) {
-                            Button {editSource=true} label:{Label("组件编辑工作台",systemImage:"hammer").frame(maxWidth:.infinity)}.buttonStyle(.glass)
+                            Button {editSource=true} label:{Label("高级编辑 · 自由组装与代码",systemImage:"hammer").frame(maxWidth:.infinity)}.buttonStyle(.glass)
                             Button {
                                 perform { try store.duplicatePackage(packageID) }
                             } label: {Label("复制为新项目",systemImage:"plus.square.on.square").frame(maxWidth:.infinity)}.buttonStyle(.glass)
@@ -635,6 +945,15 @@ private struct PackageDetailPage: View {
                     } label:{Image(systemName:"ellipsis.circle")}
                 }}
                 .sheet(isPresented:$editSource) { WorkshopEditorView(store:store,componentID:p.id) }
+                .sheet(isPresented:$editTheme){
+                    if let latest=store.package(for:packageID),
+                       let kind=latest.template.composition?.modules.first?.kind,kind.isWork{
+                        NavigationStack{
+                            CuratedPetWizard(store:store,theme:kind == .earnedToday ? .savings:.clockOut,original:latest,onCreated:{_ in editTheme=false})
+                                .toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){editTheme=false}}}
+                        }
+                    }
+                }
                 .sheet(isPresented:$createInstance) {
                     NameSheet(title:"新增实例",initial:p.name+" \(instances.count+1)") { n in
                         try store.createInstance(packageID:packageID,name:n)
@@ -1207,6 +1526,9 @@ private struct InstanceDetailPage:View {
                         }
                         Text("App 内预览 · 修订 \(r.revision)").font(.caption).foregroundStyle(.secondary)
                         if let message {ErrorBanner(message:message,dismiss:{self.message=nil})}
+                        if store.package(for:r.packageID)?.usesWorkSchedule == true || store.instanceWorkProfile(instanceID) != nil || store.monthlyPayText(instanceID) != nil {
+                            WorkSettingsLink(title:"设置班表与收入",subtitle:"先配置数据；保存后再同步到桌面",run:{workOpen=true})
+                        }
                         VStack(alignment:.leading,spacing:10) {
                             Text("桌面同步").font(.headline.weight(.medium))
                             Text("组件或实例编辑后，使用系统动作发送最新版本。桌面接收后，在编辑小组件时先选组件、再选实例，即可显示已缓存内容。")
@@ -1242,9 +1564,6 @@ private struct InstanceDetailPage:View {
                                 Label("宿主已发起 R\(p.revision) · 以桌面收据为准",systemImage:"arrow.up.circle").font(.caption).foregroundStyle(.secondary)
                             }
                         }.hostPanel()
-                        if store.package(for:r.packageID)?.usesWorkSchedule == true || store.instanceWorkProfile(instanceID) != nil || store.monthlyPayText(instanceID) != nil {
-                            WorkSettingsLink(title:"工作班表与收入",subtitle:"编辑此实例的私有设置",run:{workOpen=true})
-                        }
                         Text("实例独立参数").font(.title3.weight(.semibold))
                         let resolved=store.resolvedParameters(for:instanceID)
                         VStack(spacing:0) {

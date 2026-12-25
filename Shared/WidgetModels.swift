@@ -205,10 +205,10 @@ struct RenderPlan:Codable,Equatable,Identifiable {
 // A flat, ordered, bounded layout IR. Each module has a stable UUID and no
 // executable code, file path, URL, remote asset, or recursive child tree.
 enum CompositionLayout:String,Codable,CaseIterable,Identifiable {
-    case vertical,horizontal,grid
+    case vertical,horizontal,grid,petScene
     var id:String{rawValue}
     var label:String{
-        switch self{case .vertical:return "纵向";case .horizontal:return "横向（自动换行）";case .grid:return "双列"}
+        switch self{case .vertical:return "纵向";case .horizontal:return "横向（自动换行）";case .grid:return "双列";case .petScene:return "伙伴场景"}
     }
 }
 enum ModuleScale:String,Codable,CaseIterable,Identifiable {
@@ -445,8 +445,14 @@ enum CompositionValidator {
         guard spacing.isFinite,(2...16).contains(spacing),radius.isFinite,(0...32).contains(radius),
               (1...12).contains(count),Set(ids).count==count else{throw HostError.invalid("组合模块数量、重复ID、间距或圆角")}
     }
+    private static func checkPair(_ layout:CompositionLayout,_ kinds:[ModuleKind])throws{
+        guard layout != .petScene || (kinds.count==2 && kinds[0].isWork && kinds[1] == .image) else{
+            throw HostError.invalid("伙伴场景需要按顺序放置一个班表数据模块和一张本地角色图。需要自由排版时请先切换布局。")
+        }
+    }
     static func spec(_ c:CompositionSpec,definitions:[String:ParameterDefinition])throws{
         try layout(c.spacing,c.appearance?.cornerRadius ?? 20,c.modules.count,c.modules.map(\.id))
+        try checkPair(c.layout,c.modules.map(\.kind))
         if let colors=c.appearance?.gradient{
             guard (2...3).contains(colors.count) else{throw HostError.invalid("渐变只接受2–3个颜色")}
             for b in colors{try binding(b,definitions:definitions,type:.color){try tint($0.text ?? "")}}
@@ -477,6 +483,7 @@ enum CompositionValidator {
             try w.validate(needsPay:c.modules.contains(where:{$0.kind == .earnedToday}))
         }
         try layout(c.spacing,c.cornerRadius,c.modules.count,c.modules.map(\.id))
+        try checkPair(c.layout,c.modules.map(\.kind))
         if let colors=c.gradient{
             guard (2...3).contains(colors.count) else{throw HostError.invalid("渐变数量")}
             for color in colors{try tint(color)}
@@ -520,6 +527,24 @@ enum CompositionValidator {
         try resolved(out);return out
     }
 }
+// Coordinates are in the same local card space in app previews and on the Home Screen.
+struct PetSceneGeometry:Equatable {
+    struct Slot:Equatable{let x:Double,y:Double,width:Double,height:Double}
+    let wide:Bool,data:Slot,illustration:Slot
+    static func fit(width w:Double,height h:Double)->Self?{
+        guard w.isFinite,h.isFinite,(82...10_000).contains(w),(75...10_000).contains(h) else{return nil}
+        let wide=w>=h*1.38
+        let inset=min(21,max(6,min(w,h)*0.077))
+        if wide {
+            let split=min(w*0.57,max(w*0.50,w-h*1.02))
+            return .init(wide:true,data:.init(x:inset,y:inset,width:split-1.35*inset,height:h-2*inset),
+                         illustration:.init(x:split,y:0,width:w-split,height:h))
+        }
+        let split=min(h*0.47,max(47,min(h*0.40,106)))
+        return .init(wide:false,data:.init(x:inset,y:inset*0.76,width:w-2*inset,height:split-inset*0.76),
+                     illustration:.init(x:0,y:split,width:w,height:h-split))
+    }
+}
 // Size-specific layout with explicit overflow rather than hiding modules.
 struct CompositionGeometry:Equatable {
     let rows:[[Int]]
@@ -531,6 +556,13 @@ struct CompositionGeometry:Equatable {
         let spacing=c.spacing
         let columns:Int
         switch c.layout{
+        case .petScene:
+            // Geometry here conveys fit to workbench callers; the renderer uses the
+            // same data/art slots directly (they need not be the same width).
+            guard c.modules.count==2,c.modules[0].kind.isWork,c.modules[1].kind == .image,
+                  let scene=PetSceneGeometry.fit(width:width,height:height) else{return nil}
+            return .init(rows:scene.wide ? [[0,1]]:[[0],[1]],cellWidth:scene.wide ? width/2:width,
+                         rowHeights:scene.wide ? [height]:[scene.data.height,scene.illustration.height])
         case .vertical:columns=1
         case .grid:columns=2
         case .horizontal:columns=max(1,min(c.modules.count,Int((width+spacing)/(68+spacing))))

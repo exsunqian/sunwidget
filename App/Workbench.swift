@@ -325,7 +325,7 @@ extension HostStore {
                 let w:CGFloat=previewFamily==0 ? 158:338
                 let h:CGFloat=previewFamily==2 ? 354:158
                 HostCompositionSample(plan:p,logicalSize:CGSize(width:w,height:h)).frame(maxWidth:.infinity)
-                if let c=p.composition,CompositionGeometry.fit(c,width:Double(w-40),height:Double(h-54))==nil {
+                if let c=p.composition,c.layout != .petScene,CompositionGeometry.fit(c,width:Double(w-40),height:Double(h-54))==nil {
                     Label("当前尺寸容纳不了这些模块；可减少内容、调整间距或选择更大尺寸。",systemImage:"exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
                 }
             }else{Text("代码通过校验后显示预览").frame(maxWidth:.infinity,minHeight:100).foregroundStyle(.secondary)}
@@ -371,7 +371,7 @@ extension HostStore {
     private func compositionEditor(_ p:ComponentPackage,_ composition:CompositionSpec)->some View{
         VStack(alignment:.leading,spacing:14){
             HStack{Text("内容模块").font(.headline);Text("\(composition.modules.first?.id == PackageImport.emptyStarterID && composition.modules.count == 1 ? 0 : composition.modules.count)/12").font(.caption).foregroundStyle(.secondary);Spacer();Button{libraryTab=0;openModules()}label:{Label("模块库",systemImage:"square.grid.2x2")}.buttonStyle(.glass)}
-            Text("按顺序布局，非自由浮层。点模块编辑；用箭头排序。").font(.caption).foregroundStyle(.secondary)
+            Text(composition.layout == .petScene ? "精品动物场景锁定两个模块的排版。可更换内容；如需自由调整模块，请先切换下方通用布局。" : "按顺序布局，非自由浮层。点模块编辑；用箭头排序。").font(.caption).foregroundStyle(.secondary)
             if composition.modules.count==1,composition.modules.first?.id==PackageImport.emptyStarterID{
                 ContentUnavailableView("空白画布",systemImage:"square.dashed",description:Text("从模块库选择需要的内容，或选用完整模板。")).frame(maxHeight:150)
             }else{
@@ -385,9 +385,9 @@ extension HostStore {
                                 Spacer(minLength:1);Image(systemName:"chevron.right").font(.caption2).foregroundStyle(.secondary)
                             }.frame(minHeight:44).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityIdentifier("workshop.edit."+m.kind.rawValue+"."+String(i))
-                        Button{reorder(m.id,-1)}label:{Image(systemName:"chevron.up").frame(width:44,height:44)}.disabled(i==0).accessibilityLabel("上移第\(i+1)项")
-                        Button{reorder(m.id,1)}label:{Image(systemName:"chevron.down").frame(width:44,height:44)}.disabled(i==composition.modules.count-1).accessibilityLabel("下移第\(i+1)项")
-                        Button(role:.destructive){_ = change{p in p.template.composition?.modules.removeAll{$0.id==m.id}}}label:{Image(systemName:"trash").frame(width:44,height:44)}.disabled(composition.modules.count<=1).accessibilityLabel("删除第\(i+1)项")
+                        Button{reorder(m.id,-1)}label:{Image(systemName:"chevron.up").frame(width:44,height:44)}.disabled(i==0 || composition.layout == .petScene).accessibilityLabel("上移第\(i+1)项")
+                        Button{reorder(m.id,1)}label:{Image(systemName:"chevron.down").frame(width:44,height:44)}.disabled(i==composition.modules.count-1 || composition.layout == .petScene).accessibilityLabel("下移第\(i+1)项")
+                        Button(role:.destructive){_ = change{p in p.template.composition?.modules.removeAll{$0.id==m.id}}}label:{Image(systemName:"trash").frame(width:44,height:44)}.disabled(composition.modules.count<=1 || composition.layout == .petScene).accessibilityLabel("删除第\(i+1)项")
                     }.buttonStyle(.plain).padding(.horizontal,8)
                     if i<composition.modules.count-1 {Divider().padding(.leading,42)}
                 }
@@ -395,6 +395,7 @@ extension HostStore {
             }
             Text("排列与外观").font(.headline)
             Picker("排列",selection:Binding(get:{composition.layout},set:{v in _ = change{$0.template.composition?.layout=v}})){
+                if composition.layout == .petScene {Text("精品场景").tag(CompositionLayout.petScene)}
                 ForEach([CompositionLayout.vertical,.horizontal,.grid],id:\.rawValue){Text($0.label).tag($0)}
             }.pickerStyle(.segmented)
             Stepper("间距 \(Int(composition.spacing))",value:Binding(get:{composition.spacing},set:{v in _ = change{$0.template.composition?.spacing=v}}),in:2...16,step:1).font(.subheadline)

@@ -27,8 +27,12 @@ import Foundation
         try fm.createDirectory(at:root,withIntermediateDirectories:true)
         let disk=HostDiskStore(root:root.appendingPathComponent("host"))
         let cache=PlanCache(root:root.appendingPathComponent("cache"))
-        let state=try disk.load()
-        check("first-run seed persisted",try disk.load()==state)
+        let empty=try disk.load()
+        check("first-run has no unsolicited examples",empty.packages.isEmpty && empty.instances.isEmpty && empty.selected==nil)
+        check("empty first-run persisted",try disk.load()==empty)
+        let state=HostState.initial()
+        try disk.save(state)
+        check("existing seeded library remains unchanged",try disk.load()==state)
         let pkg=state.packages[0]
         var a=state.instances[0]
         var b=InstanceRecord(id:UUID(),packageID:pkg.id,name:"B",overrides:[:],customDefinitions:[],revision:0)

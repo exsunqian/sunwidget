@@ -270,7 +270,9 @@ struct HostDiskStore {
     func load()throws->HostState {
         try AtomicFiles.directory(root)
         if !FileManager.default.fileExists(atPath:file.path){
-            let initial=HostState.initial();try save(initial);return initial
+            // New installations start without user-created projects. Existing
+            // files (including all previously imported examples) are untouched.
+            let initial=HostState();try save(initial);return initial
         }
         let data=try AtomicFiles.read(file,maxBytes:HostLimits.maxHostStateBytes)
         try WidgetCodec.inspectJSON(data,maxNodes:150_000)

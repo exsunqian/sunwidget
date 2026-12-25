@@ -67,6 +67,47 @@ import Foundation
             check("legacy "+name+" metric plan unchanged",try make(p).composition==nil)
         }
 
+        // Curated scene is an opt-in wire value, never inferred from module
+        // shapes in pre-existing vertical/horizontal/grid packages.
+        let art=ModuleSpec.example(kind:.image)
+        for kind in [ModuleKind.offDutyCountdown,.earnedToday]{
+            var pet=fixture()
+            let pair=[ModuleSpec(kind:kind),art]
+            pet.template.composition = .init(layout:.petScene,modules:pair)
+            let bytes=try WidgetCodec.encodePackage(pet),decoded=try WidgetCodec.decodePackage(bytes)
+            check("curated "+kind.rawValue+" portable image and typed pair",decoded==pet)
+            let compiled=try make(decoded)
+            check("curated template without private settings has no fabricated schedule or amount",compiled.composition?.workReadout == nil && !compiled.animationRequested)
+            let profile=LocalWorkProfile(weekdays:[2,3,4,5,6],seasons:[.init(month:1,day:1,segments:[.init(start:510,end:690),.init(start:810,end:1020)])])
+            let instance=InstanceRecord(id:UUID(),packageID:decoded.id,name:"伙伴",overrides:[:],customDefinitions:[],revision:1)
+            let saved=try WidgetCompiler.compile(package:decoded,instance:instance,globals:[:],component:[:],
+                 revision:1,publicationID:UUID(),createdAt:at,workProfile:profile,monthlyPay:"10000",workDate:at)
+            check("curated real work readout appears only with locally supplied settings",saved.composition?.workReadout?.reading(at:at) != nil)
+            check("salary is not disclosed on the countdown widget",saved.composition?.workReadout?.salaryEnabled == (kind == .earnedToday))
+            check("curated RenderPlan round-trips",try WidgetCodec.decodePlan(WidgetCodec.encodePlan(compiled))==compiled)
+            for bad in [[art],Array(pair.reversed()),pair+[art],[ModuleSpec(kind:.clock),art],[pair[0],ModuleSpec(kind:.space)]]{
+                var invalid=decoded;invalid.template.composition?.modules=bad
+                reject("invalid curated pair "+bad.map(\.kind.rawValue).joined(separator:",")){try SchemaValidator.package(invalid)}
+            }
+            var generic=decoded;generic.template.composition?.layout = .vertical
+            let genericBytes=try WidgetCodec.encodePackage(generic)
+            check("legacy layout with same pair stays vertical",try WidgetCodec.decodePackage(genericBytes).template.composition?.layout == .vertical)
+            check("new scene never mutates old pair or module IDs",try WidgetCodec.encodePackage(decoded)==bytes && generic.template.composition?.modules==pair)
+            for size:(Double,Double) in [(102,102),(158,158),(320,158),(338,360)]{
+                let g=PetSceneGeometry.fit(width:size.0,height:size.1)!
+                let t=g.data,a=g.illustration
+                func fits(_ slot:PetSceneGeometry.Slot)->Bool{
+                    let insideX = slot.x>=0 && slot.x+slot.width<=size.0+0.01
+                    let insideY = slot.y>=0 && slot.y+slot.height<=size.1+0.01
+                    return insideX && insideY && slot.width>0 && slot.height>0
+                }
+                let separated:Bool = g.wide ? t.x+t.width<=a.x : t.y+t.height<=a.y+0.01
+                check("pet text and artwork have separate positive, in-bounds regions",fits(t) && fits(a) && separated)
+                check("wide homescreen only puts the animal to the right",g.wide==(size.0>size.1*1.38))
+            }
+            check("reject non-finite or too narrow pet preview",PetSceneGeometry.fit(width:.nan,height:158)==nil && PetSceneGeometry.fit(width:60,height:60)==nil)
+        }
+
         let p=fixture()
         let stored=try WidgetCodec.encodePackage(p)
         check("all twelve module kinds encode within 1MiB",stored.count<HostLimits.packageBytes && p.template.composition!.modules.count==12)

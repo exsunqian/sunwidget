@@ -217,7 +217,9 @@ extension HostStore {
     @State private var jumpID=0
     @State private var lineBox=false
     @State private var lineInput=""
-    @State private var compact=false
+    @State private var previewFamily=0
+    @State private var editName=false
+    @State private var newName=""
     @State private var saved=false
     @State private var moduleLibrary=false
     @State private var libraryTab=0
@@ -245,7 +247,11 @@ extension HostStore {
                         Spacer()
                         Text(dirty ? "草稿" : "已保存").font(.caption).foregroundStyle(.secondary)
                     }
-                    Text(package?.name ?? "本地项目").font(.subheadline).foregroundStyle(.secondary)
+                    Button {
+                        newName=package?.name ?? "";editName=true
+                    } label: {
+                        HStack{Text(package?.name ?? "本地项目").font(.subheadline.weight(.medium));Image(systemName:"pencil").font(.caption);Spacer();Text("修改组件名称").font(.caption)}
+                    }.buttonStyle(.plain).foregroundStyle(.secondary).disabled(package == nil || problem != nil)
                     Picker("工作模式",selection:$mode){Text("可视组装").tag(0);Text("JSON 代码").tag(1)}.pickerStyle(.segmented)
                     preview
                     if staleDraft {VStack(alignment:.leading){Text("另有基于旧版本的本机草稿，并未覆盖现有内容。").font(.caption);Button("查看旧草稿"){if let draft=WorkshopFile.retrieve(componentID){doc=draft.snapshot;mode=1;staleDraft=false;check()}};Button("以当前版本为准",role:.destructive){WorkshopFile.clear(componentID);staleDraft=false}}}
@@ -298,22 +304,32 @@ extension HostStore {
                 Button("取消",role:.cancel){recipeSelection=nil}
             }message:{Text("这会替换布局与图形。组件、实例标识及原参数数据会保留，但新布局可能不再引用原绑定。可以撤销。模板先使用示例值，之后可手填或绑定现有参数。照片模板是内置示例图，点图像模块即可更换本地图片。")}
             .sheet(item:$field){s in fieldEditor(s)}
+            .alert("修改组件名称",isPresented:$editName){
+                TextField("名称",text:$newName)
+                Button("确定"){let n=newName.trimmingCharacters(in:.whitespacesAndNewlines);_ = change{p in guard SchemaValidator.cleanName(n,max:48) else{throw HostError.invalid("组件名称须为1–48个字符")};p.name=n}}
+                Button("取消",role:.cancel){}
+            }message:{Text("这是组件库及桌面选择器中的名称，不会更改组件画面中的文字。点击保存后才生效。")}
             .alert("跳到第几行？",isPresented:$lineBox){TextField("行号",text:$lineInput).keyboardType(.numberPad);Button("定位"){jump=max(1,Int(lineInput) ?? 1);jumpID+=1};Button("取消",role:.cancel){}}
             .alert("已保存到组件",isPresented:$saved){Button("完成"){dismiss()};Button("继续编辑",role:.cancel){}}message:{Text(cleanupMessage == nil ? "原来的实例和独立设置均已保留。此提示不代表桌面已完成刷新。":"组件已保存，相关私有设置已按确认清除。请对已同步的实例重新同步；系统可能暂时显示旧画面。")}
         }
     }
     @ViewBuilder private var preview:some View{
         VStack(alignment:.leading,spacing:8){
-            HStack{
-                Label("组件预览",systemImage:"rectangle.on.rectangle").font(.subheadline.weight(.medium))
-                Spacer()
-                Button(compact ? "小号 ›" : "中号 ›"){withAnimation(reduce ? nil:.easeInOut(duration:0.18)){compact.toggle()}}.buttonStyle(.glass).controlSize(.small)
-            }
+            Label("桌面尺寸预览",systemImage:"rectangle.on.rectangle").font(.subheadline.weight(.medium))
+            Picker("预览尺寸",selection:$previewFamily){
+                Text("小号").tag(0);Text("中号").tag(1);Text("大号").tag(2)
+            }.pickerStyle(.segmented)
             if let p=plan{
-                NativeRenderView(plan:p,mode:.appPreview)
-                    .frame(width:compact ? 150:nil,height:compact ? 150:148).frame(maxWidth:.infinity).allowsHitTesting(false)
+                // Conservative representative iPhone sizes, allowing for
+                // WidgetKit content margins and the current receipt row.
+                let w:CGFloat=previewFamily==0 ? 158:338
+                let h:CGFloat=previewFamily==2 ? 354:158
+                HostCompositionSample(plan:p,logicalSize:CGSize(width:w,height:h)).frame(maxWidth:.infinity)
+                if let c=p.composition,CompositionGeometry.fit(c,width:Double(w-40),height:Double(h-54))==nil {
+                    Label("当前尺寸容纳不了这些模块；可减少内容、调整间距或选择更大尺寸。",systemImage:"exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                }
             }else{Text("代码通过校验后显示预览").frame(maxWidth:.infinity,minHeight:100).foregroundStyle(.secondary)}
-            Text(problem==nil ? "使用组件默认参数；实例覆盖以桌面选择为准。" : "草稿有误；预览保留上次有效版本。").font(.caption2).foregroundStyle(.secondary)
+            Text(problem==nil ? "按代表性桌面尺寸预览，实际设备会有少量差异；实例覆盖以桌面选择为准。" : "草稿有误；预览保留上次有效版本。").font(.caption2).foregroundStyle(.secondary)
         }
     }
     private func assembly(_ p:ComponentPackage)->some View {
@@ -354,8 +370,11 @@ extension HostStore {
     }
     private func compositionEditor(_ p:ComponentPackage,_ composition:CompositionSpec)->some View{
         VStack(alignment:.leading,spacing:14){
-            HStack{Text("内容模块").font(.headline);Text("\(composition.modules.count)/12").font(.caption).foregroundStyle(.secondary);Spacer();Button{libraryTab=0;openModules()}label:{Label("模块库",systemImage:"square.grid.2x2")}.buttonStyle(.glass)}
+            HStack{Text("内容模块").font(.headline);Text("\(composition.modules.first?.id == PackageImport.emptyStarterID && composition.modules.count == 1 ? 0 : composition.modules.count)/12").font(.caption).foregroundStyle(.secondary);Spacer();Button{libraryTab=0;openModules()}label:{Label("模块库",systemImage:"square.grid.2x2")}.buttonStyle(.glass)}
             Text("按顺序布局，非自由浮层。点模块编辑；用箭头排序。").font(.caption).foregroundStyle(.secondary)
+            if composition.modules.count==1,composition.modules.first?.id==PackageImport.emptyStarterID{
+                ContentUnavailableView("空白画布",systemImage:"square.dashed",description:Text("从模块库选择需要的内容，或选用完整模板。")).frame(maxHeight:150)
+            }else{
             VStack(spacing:0){
                 ForEach(Array(composition.modules.enumerated()),id:\.element.id){i,m in
                     HStack(spacing:6){
@@ -373,6 +392,7 @@ extension HostStore {
                     if i<composition.modules.count-1 {Divider().padding(.leading,42)}
                 }
             }.background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:18))
+            }
             Text("排列与外观").font(.headline)
             Picker("排列",selection:Binding(get:{composition.layout},set:{v in _ = change{$0.template.composition?.layout=v}})){
                 ForEach([CompositionLayout.vertical,.horizontal,.grid],id:\.rawValue){Text($0.label).tag($0)}

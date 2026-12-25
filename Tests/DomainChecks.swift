@@ -195,6 +195,40 @@ import Foundation
         check("edit then direct sync uses current title and next revision",try WidgetCodec.decodePlan(updated.data).title=="新标题" && updated.request.revision==2)
         reject("direct sync missing instance rejected"){_=try direct.stageAndRequest(instanceID:UUID())}
         check("direct staging state validates",{do{try direct.validate();return true}catch{return false}}())
+        // Reproduce the stale desktop case without real user data or OS
+        // routing: save a newly assembled component over a published R1.
+        // Until the explicit handoff, the extension must keep its valid R1.
+        var assembly=HostState.initial()
+        let assemblyID=assembly.instances[0].id
+        assembly.packages[0].template.kind = .metric
+        assembly.packages[0].template.title = .init(parameterID:nil,fallback:.string("Hello"))
+        assembly.packages[0].template.background = .init(parameterID:nil,fallback:.hexColor("#245BC5"))
+        assembly.packages[0].template.animated = .init(parameterID:nil,fallback:.flag(false))
+        let assemblyCache=PlanCache(root:root.appendingPathComponent("assembly-cache"))
+        let v1=try assembly.stageAndRequest(instanceID:assemblyID,now:date)
+        let r1=try assemblyCache.commit(v1.data,expectedSHA:v1.request.sha256,expectedInstance:assemblyID,expectedRevision:v1.request.revision,expectedPublication:v1.request.publicationID)
+        let animal=try Data(contentsOf:URL(fileURLWithPath:"App/Resources/AnimalAssets/Plush/Rabbit.png"))
+        let modules:[ModuleSpec] = [.init(kind:.image,image:animal,scale:.large)] + (0..<4).map{_ in ModuleSpec.example(kind:.text)} + [.init(kind:.offDutyCountdown)]
+        assembly.packages[0].template.kind = .composition
+        assembly.packages[0].template.background = .init(parameterID:nil,fallback:.hexColor("#F4E6D1"))
+        assembly.packages[0].template.composition = .init(layout:.vertical,spacing:6,modules:modules)
+        assembly.packages[0].version+=1
+        assembly.pending=nil
+        try assembly.validate()
+        check("saving assembly preserves old desktop receipt until explicitly synced",try assemblyCache.display(instanceID:assemblyID)?.receipt.sha256==r1.sha256 && assembly.instance(assemblyID)?.revision==1)
+        let v2=try assembly.stageAndRequest(instanceID:assemblyID,now:date.addingTimeInterval(1))
+        let newPlan=try WidgetCodec.decodePlan(v2.data)
+        check("next sync uses edited composition and revision 2",v2.request.revision==2 && newPlan.kind == .composition && newPlan.background=="#F4E6D1" && newPlan.composition?.modules.map(\.id)==modules.map(\.id))
+        check("rabbit pixels retained and unconfigured work schedule stays nil",newPlan.composition?.modules[0].image==animal && newPlan.composition?.workReadout==nil)
+        check("host request alone never constitutes extension receipt",try assemblyCache.display(instanceID:assemblyID)?.receipt.sha256==r1.sha256 && assembly.lastRequest?.revision==2 && v2.request.sha256 != r1.sha256)
+        let delivered=try assemblyCache.commit(v2.data,expectedSHA:v2.request.sha256,expectedInstance:assemblyID,expectedRevision:v2.request.revision,expectedPublication:v2.request.publicationID)
+        check("after verified handoff desktop cache renders new composition",try assemblyCache.display(instanceID:assemblyID)?.plan==newPlan && delivered.revision==2 && delivered.sha256==v2.request.sha256 && delivered.sha256 != r1.sha256)
+        // Diagnostic errors never persist associated payloads or parameter text.
+        let diagnostic=PublicationAttempt(attemptID:UUID(),instanceID:assemblyID,startedAt:date,updatedAt:date,phase:.failure(HostError.invalid("SYNTHETIC_PRIVATE_FIELD")))
+        let encodedDiagnostic=try WidgetCodec.encoder().encode(diagnostic)
+        check("host diagnostic contains only failure category, never error payload",diagnostic.phase == .invalidContent && !String(decoding:encodedDiagnostic,as:UTF8.self).contains("SYNTHETIC_PRIVATE_FIELD"))
+        check("host diagnostic roundtrip",try WidgetCodec.decoder().decode(PublicationAttempt.self,from:encodedDiagnostic)==diagnostic)
+        check("host distinguishes selection and capacity errors",PublicationAttempt.Phase.failure(HostError.invalid("所选实例不属于该组件，请重新选择")) == .invalidSelection && PublicationAttempt.Phase.failure(HostError.invalid("发布计划超过1MiB")) == .capacity)
         let hostFile=disk.root.appendingPathComponent("host-state.json")
         try Data("invalid".utf8).write(to:hostFile)
         reject("corrupted host state not silently reseeded"){_=try disk.load()}

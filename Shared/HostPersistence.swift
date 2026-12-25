@@ -53,6 +53,71 @@ struct StagedPublication:Codable,Equatable {
     let request:PublicationRequest
     let data:Data
 }
+
+// Host-side attempt status, not a delivery receipt. A missing attempt means
+// the host did not observe an invocation; it cannot diagnose why WidgetKit
+// did not route it. Only one small record, never raw error text or plan data.
+struct PublicationAttempt:Codable,Equatable {
+    enum Phase:String,Codable {
+        case preparing, relayRequested, invalidSelection, invalidContent, capacity, conflict, unavailable, storage
+
+        static func failure(_ error:Error)->Self {
+            guard let host=error as? HostError else{return .storage}
+            switch host {
+            case .invalid(let reason):
+                if ["组件ID","所选实例不属于该组件，请重新选择"].contains(reason){return .invalidSelection}
+                if ["发布计划超过1MiB","文件超限","实例版本上限"].contains(reason){return .capacity}
+                return .invalidContent
+            case .conflict:return .conflict
+            case .unavailable:return .unavailable
+            case .io:return .storage
+            }
+        }
+    }
+    let attemptID:UUID
+    let instanceID:UUID
+    let startedAt:Date
+    let updatedAt:Date
+    let phase:Phase
+    var revision:Int?=nil
+
+    var statusText:String {
+        switch phase{
+        case .preparing:return "宿主正在准备快照"
+        case .relayRequested:return revision.map{"宿主已请求 R\($0) 接力，待桌面收据"} ?? "宿主已请求接力，待桌面收据"
+        case .invalidSelection:return "所选组件与实例不匹配，请重新选择"
+        case .invalidContent:return "内容或参数未通过发布校验，请检查组件与实例设置"
+        case .capacity:return "快照或存储超限，请减少素材后同步"
+        case .conflict:return "快照或版本冲突，请重新打开实例再同步"
+        case .unavailable:return "实例不存在或宿主不可用，请重新选择"
+        case .storage:return "宿主准备或存储失败，请重试"
+        }
+    }
+}
+enum HostPublicationDiagnostics {
+    private static let key="sunwidget.host.lastPublicationAttempt"
+    private static let lock=NSLock()
+    static func latest(instanceID:UUID?=nil)->PublicationAttempt?{
+        guard ProcessIdentity.isHost else{return nil}
+        lock.lock();defer{lock.unlock()}
+        guard let data=UserDefaults.standard.data(forKey:key),data.count<=2048,
+              let value=try? WidgetCodec.decoder().decode(PublicationAttempt.self,from:data),
+              instanceID==nil || value.instanceID==instanceID else{return nil}
+        return value
+    }
+    static func record(_ attempt:PublicationAttempt){
+        guard ProcessIdentity.isHost else{return}
+        lock.lock();defer{lock.unlock()}
+        // Independent instance buttons can overlap. An older attempt must not
+        // overwrite the newest attempt when its relay finishes later.
+        if let data=UserDefaults.standard.data(forKey:key),data.count<=2048,
+           let current=try? WidgetCodec.decoder().decode(PublicationAttempt.self,from:data),
+           current.attemptID != attempt.attemptID,current.startedAt>=attempt.startedAt{return}
+        if let data=try? WidgetCodec.encoder().encode(attempt),data.count<=2048{
+            UserDefaults.standard.set(data,forKey:key)
+        }
+    }
+}
 struct HostState:Codable,Equatable {
     var schemaVersion:Int=1
     var packages:[ComponentPackage]=[]

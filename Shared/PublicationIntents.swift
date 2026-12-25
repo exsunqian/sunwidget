@@ -173,16 +173,26 @@ struct StageAndPublishIntent:AppIntent {
     func perform() async throws->some IntentResult & OpensIntent {
         guard ProcessIdentity.isHost,let id=UUID(uuidString:instanceID),
               !BuiltinCatalog.isReservedInstance(id) else{throw HostError.unavailable("主应用身份或实例")}
-        let expected:UUID?
-        if let componentID {
-            guard let parsed=UUID(uuidString:componentID) else{throw HostError.invalid("组件ID")}
-            expected=parsed
-        }else{expected=nil}
-        let pending=try HostRepository.stageAndRequest(instanceID:id,expectedPackageID:expected)
-        NotificationCenter.default.post(name:.widgetHostPublicationChanged,object:nil)
-        guard pending.data.count<=HostLimits.publicationBytes,WidgetCodec.sha256(pending.data)==pending.request.sha256 else{throw HostError.invalid("宿主暂存快照")}
-        let file=IntentFile(data:pending.data,filename:"widgethost-renderplan.json",type:.data)
-        return .result(opensIntent:ReceiveRenderPlanIntent(file:file,request:pending.request))
+        let startedAt=Date(),attemptID=UUID()
+        HostPublicationDiagnostics.record(.init(attemptID:attemptID,instanceID:id,startedAt:startedAt,updatedAt:startedAt,phase:.preparing))
+        // A host-side failure cannot write into the extension's sandbox. Keep
+        // an explicit local diagnostic even when preparing the file throws.
+        defer{NotificationCenter.default.post(name:.widgetHostPublicationChanged,object:nil)}
+        do{
+            let expected:UUID?
+            if let componentID {
+                guard let parsed=UUID(uuidString:componentID) else{throw HostError.invalid("组件ID")}
+                expected=parsed
+            }else{expected=nil}
+            let pending=try HostRepository.stageAndRequest(instanceID:id,expectedPackageID:expected)
+            guard pending.data.count<=HostLimits.publicationBytes,WidgetCodec.sha256(pending.data)==pending.request.sha256 else{throw HostError.invalid("宿主暂存快照")}
+            let file=IntentFile(data:pending.data,filename:"widgethost-renderplan.json",type:.data)
+            HostPublicationDiagnostics.record(.init(attemptID:attemptID,instanceID:id,startedAt:startedAt,updatedAt:Date(),phase:.relayRequested,revision:pending.request.revision))
+            return .result(opensIntent:ReceiveRenderPlanIntent(file:file,request:pending.request))
+        }catch{
+            HostPublicationDiagnostics.record(.init(attemptID:attemptID,instanceID:id,startedAt:startedAt,updatedAt:Date(),phase:.failure(error)))
+            throw error
+        }
     }
 }
 struct RollbackPublishedIntent:AppIntent {

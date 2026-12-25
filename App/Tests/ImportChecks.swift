@@ -87,6 +87,12 @@ struct ImportChecks {
         let blank=PackageImport.blank(name:"空白组件")
         let decodedBlank=try PackageImport.decode(PackageImport.encoded(blank))
         try check(decodedBlank==blank,"blank component encodes and imports")
+        try check(blank.template.kind == .composition && blank.template.composition?.modules.map(\.kind)==[.space],"fresh canvas contains no demo text")
+        let first=try WorkshopAssembly.appending(.init(kind:.offDutyCountdown),to:blank)
+        try check(first.template.composition?.modules.map(\.kind)==[.offDutyCountdown],"first insert replaces only the empty starter")
+        let second=try WorkshopAssembly.appending(.init(kind:.date),to:first)
+        try check(second.template.composition?.modules.map(\.kind)==[.offDutyCountdown,.date],"subsequent insert preserves chosen modules")
+
         // Real catalog recipes: every declared card must compile and survive
         // export/import; identity, versions and legacy parameters stay intact.
         let date=Date(timeIntervalSince1970:1_800_000_000)

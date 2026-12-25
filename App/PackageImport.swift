@@ -230,20 +230,20 @@ enum PackageImport {
         guard data.count <= limit else { throw PackageImportError.tooLarge }
         return data
     }
+    // Stable UI-only seed. It is a valid invisible layout spacer, replaced by
+    // the first inserted module rather than converting demo text into content.
+    static let emptyStarterID=UUID(uuidString:"00000000-0000-4000-8000-000000000051")!
     static func blank(name: String) -> ComponentPackage {
-        func definition(_ id: String,_ label: String,_ v: ParameterValue,_ global: Bool = false) -> ParameterDefinition {
-            ParameterDefinition(id:id,key:String(id.split(separator:".").last ?? "value"),label:label,type:v.type,defaultValue:v,allowsGlobal:global,constraint:ParameterConstraint(maxLength:id == "scene.metric" ? 36 : nil))
-        }
-        let definitions = [
-            definition("scene.title","顶部标题",.string("我的组件")),
-            definition("scene.metric","主要内容",.string("你好")),
-            definition("scene.subtitle","辅助信息",.string("本地声明式组件")),
-            definition("scene.footer","底部说明",.string("静态预览")),
-            definition("shared.accent","文字颜色",.hexColor("#EEF6FF"),true),
-            definition("shared.background","背景颜色",.hexColor("#30547D"),true)
-        ]
-        func binding(_ i: Int) -> BindingSpec { BindingSpec(parameterID: definitions[i].id, fallback: definitions[i].defaultValue) }
-        return ComponentPackage(schemaVersion:1,id:UUID(),version:1,name:name,summary:"用户新建 · 本地声明式包",parameters:definitions,template:RenderTemplate(kind:.metric,title:binding(0),metric:binding(1),subtitle:binding(2),footer:binding(3),accent:binding(4),background:binding(5),intensity:BindingSpec(parameterID:nil,fallback:.choice("medium")),animated:BindingSpec(parameterID:nil,fallback:.flag(false))),poster:nil)
+        let accent=ParameterDefinition(id:"shared.accent",key:"accent",label:"文字颜色",type:.color,defaultValue:.hexColor("#305642"),allowsGlobal:true,constraint:ParameterConstraint())
+        let background=ParameterDefinition(id:"shared.background",key:"background",label:"背景颜色",type:.color,defaultValue:.hexColor("#E5EEE2"),allowsGlobal:true,constraint:ParameterConstraint())
+        let empty=BindingSpec(parameterID:nil,fallback:.string(""))
+        let template=RenderTemplate(kind:.composition,title:empty,metric:empty,subtitle:empty,footer:empty,
+            accent:.init(parameterID:accent.id,fallback:accent.defaultValue),
+            background:.init(parameterID:background.id,fallback:background.defaultValue),
+            intensity:.init(parameterID:nil,fallback:.choice("medium")),
+            animated:.init(parameterID:nil,fallback:.flag(false)),
+            composition:CompositionSpec(modules:[ModuleSpec(id:emptyStarterID,kind:.space)]))
+        return .init(schemaVersion:1,id:UUID(),version:1,name:name,summary:"用户新建 · 空白组合",parameters:[accent,background],template:template,poster:nil)
     }
 }
 
@@ -302,7 +302,10 @@ enum WorkshopAssembly {
         if p.template.kind == .composition {
             guard var c=p.template.composition else{throw HostError.invalid("组合缺少布局")}
             guard c.modules.count<12 else{throw HostError.invalid("最多12个模块；先删除不需要的模块")}
-            c.modules.append(module);p.template.composition=c
+            if c.modules.count==1,c.modules.first?.id==PackageImport.emptyStarterID,c.modules.first?.kind == .space{
+                c.modules=[module]
+            }else{c.modules.append(module)}
+            p.template.composition=c
         }else{
             let fields:[(ModuleKind,BindingSpec)]=[(.title,p.template.title),(.text,p.template.metric),(.text,p.template.subtitle),(.text,p.template.footer)]
             var modules=fields.compactMap{kind,binding -> ModuleSpec? in

@@ -78,6 +78,30 @@ private func isWidePackage(_ p:ComponentPackage)->Bool {
           let h=(props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,h>0 else{return false}
     return w/h>=1.4
 }
+// Host-only sample: WidgetKit provides the real size and margins at runtime.
+struct HostCompositionSample:View {
+    let plan:RenderPlan
+    let logicalSize:CGSize
+    var body:some View{
+        let w=logicalSize.width,h=logicalSize.height
+        Color.clear.aspectRatio(w/h,contentMode:.fit)
+            .overlay{GeometryReader{g in
+                let scale=min(g.size.width/w,g.size.height/h)
+                VStack(alignment:.leading,spacing:2){
+                    NativeRenderView(plan:plan,mode:.widget)
+                        .frame(width:w-32,height:h-46)
+                    HStack{Text("桌面修订栏示意").font(.system(size:8));Spacer();Image(systemName:"arrow.trianglehead.clockwise").font(.system(size:10))}
+                        .foregroundStyle(ThemeColor.foreground(plan.background)).frame(height:12)
+                }.padding(16).frame(width:w,height:h)
+                    .background(ThemeColor.color(plan.background))
+                    .clipShape(RoundedRectangle(cornerRadius:24))
+                    .scaleEffect(scale,anchor:.topLeading)
+            }}
+            .frame(maxWidth:w)
+            .allowsHitTesting(false)
+    }
+}
+private func hostSampleSize(wide:Bool)->CGSize{CGSize(width:wide ? 338:158,height:158)}
 private enum LibraryFilter:String,CaseIterable,Identifiable {
     case all,small,medium
     var id:String{rawValue}
@@ -98,11 +122,16 @@ private struct PackageThumb: View {
                 // Lay out at the renderer's real logical widget dimensions,
                 // then downscale the entire resolved card. Text participates in
                 // the same scale, so a small preview cannot clip its layout.
+                if plan.kind == .composition {
+                    HostCompositionSample(plan:thumbnailPlan(plan),logicalSize:hostSampleSize(wide:wide))
+                        .frame(width:size)
+                } else {
                 NativeRenderView(plan:thumbnailPlan(plan),mode:.appPreview)
                     .frame(width:wide ? 316:158,height:158)
                     .scaleEffect(size/(wide ? 316:158))
                     .frame(width:size,height:wide ? size/2:size)
                     .clipShape(RoundedRectangle(cornerRadius:8))
+                }
             } else {Image(systemName:"square.dashed").foregroundStyle(.secondary)}
         }.frame(width:size,height:size).clipShape(RoundedRectangle(cornerRadius:12)).accessibilityHidden(true)
     }
@@ -360,11 +389,17 @@ private struct LibraryCard: View {
     var body: some View {
         VStack(alignment:.leading,spacing:9) {
             if let instance = instances.first, let plan = store.renderPlan(for:instance.id) {
+                if plan.kind == .composition {
+                    HostCompositionSample(plan:plan,logicalSize:hostSampleSize(wide:wide))
+                        .frame(maxWidth:.infinity)
+                        .accessibilityLabel(package.name + "，桌面尺寸示意")
+                } else {
                 NativeRenderView(plan:plan,mode:.appPreview)
                     .aspectRatio(wide ? 2.0 : 1.0,contentMode:.fit)
                     .frame(maxWidth:.infinity)
                     .clipShape(RoundedRectangle(cornerRadius:24))
                     .accessibilityLabel(package.name + "，应用内预览")
+                }
             } else {
                 RoundedRectangle(cornerRadius:24).fill(Color(uiColor:.secondarySystemGroupedBackground))
                     .aspectRatio(wide ? 2.0 : 1.0,contentMode:.fit)
@@ -543,12 +578,21 @@ private struct PackageDetailPage: View {
                 let instances=store.instances.filter{$0.packageID==packageID}
                 ScrollView {
                     VStack(alignment:.leading,spacing:18) {
+                        Button{rename=true}label:{Label("修改组件名称",systemImage:"pencil").frame(maxWidth:.infinity,alignment:.leading)}
+                            .buttonStyle(.bordered).accessibilityLabel("修改组件名称：" + p.name)
                         Text(p.summary).font(.subheadline).foregroundStyle(.secondary)
                         if let instance=instances.first, let plan=store.renderPlan(for:instance.id) {
+                            if plan.kind == .composition {
+                                let wide=isWidePackage(p)
+                                HostCompositionSample(plan:plan,logicalSize:hostSampleSize(wide:wide)).frame(maxWidth:.infinity)
+                                Label(wide ? "中号尺寸示意 · 已预留系统边距和收据栏":"小号尺寸示意 · 已预留系统边距和收据栏",systemImage:"iphone")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }else{
                             NativeRenderView(plan:plan,mode:.appPreview).aspectRatio(isWidePackage(p) ? 2.0:1.0,contentMode:.fit).frame(maxWidth:.infinity)
                                 .clipShape(RoundedRectangle(cornerRadius:26))
                             Label("App 内实际渲染预览 · 桌面效果待本次发布",systemImage:"iphone")
                                 .font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                         if let issue { ErrorBanner(message:issue,dismiss:{self.issue=nil}) }
                         HStack {
@@ -597,7 +641,7 @@ private struct PackageDetailPage: View {
                     }
                 }
                 .sheet(isPresented:$rename) {
-                    NameSheet(title:"重命名项目",initial:p.name) { n in try store.renamePackage(packageID,name:n) }
+                    NameSheet(title:"修改组件名称",initial:p.name,help:NameSheet.componentHelp) { n in try store.renamePackage(packageID,name:n) }
                 }
                 .confirmationDialog("删除项目？",isPresented:$delete,titleVisibility:.visible) {
                     Button("删除空项目",role:.destructive) {
@@ -624,29 +668,41 @@ private struct PackageDetailPage: View {
 }
 
 private struct NameSheet: View {
+    static let componentHelp="用于识别组件库中的项目。不会修改各实例的名称，也不会替换画面里的文字。"
+    static let instanceHelp="用于区分同一组件的不同实例。不会修改组件名称或画面里的文字；已添加的桌面实例需重新同步。"
     @Environment(\.dismiss) private var dismiss
-    let title:String
+    @FocusState private var fieldFocused:Bool
+    let title:String,help:String
     let onSave:(String)throws->Void
     @State private var name:String
     @State private var message:String?
-    init(title:String,initial:String,onSave:@escaping(String)throws->Void) {
-        self.title=title;self.onSave=onSave;_name=State(initialValue:initial)
+    private var trimmed:String{name.trimmingCharacters(in:.whitespacesAndNewlines)}
+    init(title:String,initial:String,help:String="用于在组件的实例列表中区分这个实例。",onSave:@escaping(String)throws->Void){
+        self.title=title;self.help=help;self.onSave=onSave;_name=State(initialValue:initial)
     }
-    var body: some View {
-        NavigationStack {
-            Form {
-                TextField("名称",text:$name)
-                if let message {Text(message).foregroundStyle(.orange).font(.footnote)}
+    private func save(){
+        guard SchemaValidator.cleanName(trimmed,max:48) else{message="请填写 1 至 48 个字，不能包含换行或控制字符。";return}
+        do{try onSave(trimmed);dismiss()}catch{message=error.localizedDescription}
+    }
+    var body:some View{
+        NavigationStack{
+            Form{
+                Section{
+                    HStack{
+                        TextField("请输入名称",text:$name).focused($fieldFocused).submitLabel(.done)
+                            .onSubmit{save()}.textInputAutocapitalization(.never).autocorrectionDisabled()
+                        if !name.isEmpty{Button{ name="";fieldFocused=true }label:{Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary)}.buttonStyle(.borderless).accessibilityLabel("清空名称")}
+                    }
+                }header:{Text("名称")}footer:{Text(help)}
+                if let message{Text(message).font(.footnote).foregroundStyle(.red)}
             }
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-            .toolbar {
+            .toolbar{
                 ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}
-                ToolbarItem(placement:.confirmationAction){Button("保存"){
-                    do {try onSave(name.trimmingCharacters(in:.whitespacesAndNewlines));dismiss()}
-                    catch{message=error.localizedDescription}
-                }.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}
+                ToolbarItem(placement:.confirmationAction){Button("保存",action:save).disabled(trimmed.isEmpty)}
             }
-        }.presentationDetents([.height(270),.medium])
+            .onAppear{fieldFocused=true}
+        }.presentationDetents([.medium,.large])
     }
 }
 
@@ -762,8 +818,8 @@ private struct ParameterCenterPage: View {
         .sheet(item:$edit){r in ParameterEditSheet(request:r,onSave:{v in try save(r,v)},onReset:r.hasOverride ? {try save(r,nil)}:nil)}
         .sheet(isPresented:$custom){if let id=chosenInstance {CustomParameterSheet{d in try store.addCustomParameter(instanceID:id,definition:d)}}}
         .sheet(item:$workTarget){WorkSettingsSheet(store:store,target:$0)}
-        .sheet(isPresented:$renamePackage){if let id=chosenPackage,let p=store.package(for:id){NameSheet(title:"组件名称",initial:p.name){n in try store.renamePackage(id,name:n)}}}
-        .sheet(isPresented:$renameInstance){if let id=chosenInstance,let r=store.instances.first(where:{$0.id==id}){NameSheet(title:"实例名称",initial:r.name){n in try store.renameInstance(id,name:n)}}}
+        .sheet(isPresented:$renamePackage){if let id=chosenPackage,let p=store.package(for:id){NameSheet(title:"修改组件名称",initial:p.name,help:NameSheet.componentHelp){n in try store.renamePackage(id,name:n)}}}
+        .sheet(isPresented:$renameInstance){if let id=chosenInstance,let r=store.instances.first(where:{$0.id==id}){NameSheet(title:"修改实例名称",initial:r.name,help:NameSheet.instanceHelp){n in try store.renameInstance(id,name:n)}}}
         .sheet(isPresented:$createInstance){if let id=chosenInstancePackage,let p=store.package(for:id){NameSheet(title:"新增独立实例",initial:p.name+" \(groupInstances.count+1)"){n in
             try store.createInstance(packageID:id,name:n);instanceID=store.selectedInstanceID
         }}}
@@ -1128,13 +1184,24 @@ private struct InstanceDetailPage:View {
     @State private var copiedID=false
     @State private var syncHelp=false
     @State private var workOpen=false
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var latestAttempt:PublicationAttempt?
+    private func readAttempt(){latestAttempt=HostPublicationDiagnostics.latest(instanceID:instanceID)}
     var body:some View {
         Group {
             if let r=store.instances.first(where:{$0.id==instanceID}) {
                 ScrollView {
                     VStack(alignment:.leading,spacing:18) {
+                        Button{rename=true}label:{Label("修改实例名称",systemImage:"pencil").frame(maxWidth:.infinity,alignment:.leading)}
+                            .buttonStyle(.bordered).accessibilityLabel("修改实例名称：" + r.name)
                         if let plan=store.renderPlan(for:instanceID) {
-                            NativeRenderView(plan:plan,mode:.appPreview).aspectRatio(store.package(for:r.packageID).map(isWidePackage) == true ? 2.0:1.0,contentMode:.fit).frame(maxWidth:.infinity).clipShape(RoundedRectangle(cornerRadius:25))
+                            let wide=store.package(for:r.packageID).map(isWidePackage) == true
+                            if plan.kind == .composition {
+                                HostCompositionSample(plan:plan,logicalSize:hostSampleSize(wide:wide)).frame(maxWidth:.infinity)
+                                Label(wide ? "中号尺寸示意 · 已预留系统边距和收据栏":"小号尺寸示意 · 已预留系统边距和收据栏",systemImage:"iphone").font(.caption).foregroundStyle(.secondary)
+                            }else{
+                                NativeRenderView(plan:plan,mode:.appPreview).aspectRatio(wide ? 2.0:1.0,contentMode:.fit).frame(maxWidth:.infinity).clipShape(RoundedRectangle(cornerRadius:25))
+                            }
                         } else {
                             Label("当前渲染配置无法生成预览，请检查参数或准备发布时查看具体错误。",systemImage:"exclamationmark.triangle").font(.footnote).foregroundStyle(.orange).hostPanel()
                         }
@@ -1147,6 +1214,11 @@ private struct InstanceDetailPage:View {
                             Button(intent:StageAndPublishIntent(instanceID:instanceID)){
                                 Label("同步到桌面",systemImage:"arrow.trianglehead.clockwise.rotate.90").frame(maxWidth:.infinity)
                             }.buttonStyle(.glassProminent).controlSize(.large)
+                            if let attempt=latestAttempt{
+                                LabeledContent("最近同步",value:attempt.statusText).font(.footnote)
+                                Text("更新于 "+attempt.updatedAt.formatted(date:.omitted,time:.standard))
+                                    .font(.caption2).foregroundStyle(.secondary)
+                            }
                             Text("请求已发起不代表桌面已收到；完成以桌面收据为准。无缓存时需首次同步；未验证的系统路由失败时可用下方备用方式。")
                                 .font(.caption).foregroundStyle(.secondary)
                             DisclosureGroup("首次添加或同步失败？",isExpanded:$syncHelp){
@@ -1187,6 +1259,9 @@ private struct InstanceDetailPage:View {
                             .buttonStyle(.glass).controlSize(.large)
                     }.padding(.horizontal,18).padding(.top,12).padding(.bottom,82)
                 }.hostPageBackground().navigationTitle(r.name)
+                    .onAppear{readAttempt()}
+                    .onChange(of:scenePhase){_,phase in if phase == .active{readAttempt()}}
+                    .onReceive(NotificationCenter.default.publisher(for:.widgetHostPublicationChanged).receive(on:DispatchQueue.main)){_ in readAttempt()}
                     .sheet(isPresented:$workOpen){WorkSettingsSheet(store:store,target:.instance(instanceID))}
                     .toolbar(.visible,for:.navigationBar)
                     .toolbar{ToolbarItem(placement:.primaryAction) {
@@ -1197,7 +1272,7 @@ private struct InstanceDetailPage:View {
                     }}
                     .sheet(item:$edit){req in ParameterEditSheet(request:req,onSave:{v in try store.setInstance(instanceID:instanceID,id:req.definition.id,value:v)},onReset:req.hasOverride ? {try store.setInstance(instanceID:instanceID,id:req.definition.id,value:nil)} : nil)}
                     .sheet(isPresented:$custom){CustomParameterSheet {d in try store.addCustomParameter(instanceID:instanceID,definition:d)}}
-                    .sheet(isPresented:$rename){NameSheet(title:"重命名实例",initial:r.name){name in try store.renameInstance(instanceID,name:name)}}
+                    .sheet(isPresented:$rename){NameSheet(title:"修改实例名称",initial:r.name,help:NameSheet.instanceHelp){name in try store.renameInstance(instanceID,name:name)}}
                     .confirmationDialog("删除独立实例？",isPresented:$delete,titleVisibility:.visible){
                         Button("删除实例",role:.destructive){do{try store.deleteInstance(instanceID);dismiss()}catch{message=error.localizedDescription}}
                         Button("取消",role:.cancel){}

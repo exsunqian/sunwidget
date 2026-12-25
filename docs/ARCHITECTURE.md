@@ -164,4 +164,6 @@ Debug-only “实验·配置文件接力”尝试通过公开 IntentFile 动态�
 
 ## 独立材质实验 B（不改变生产数据流）
 
+每个 B 探针用独立的泛型类型标记固定材质，满足 Widget 无参初始化要求；无论系统何时重新创建，三个 kind 与 B0/B1/B2 的映射均不变。
+
 手动编译条件 + Debug → 额外注册 B0/B1/B2 三个单独 kind → 同一透明前景 + 原生空/玻璃/模糊容器 → WidgetKit/桌面系统决定实际合成。没有壁纸数据桥。只读描述符可见性不参与渲染逻辑，Release 不包含该探针。详见[验收矩阵](experiments/GLASS-INDEPENDENT.md)。

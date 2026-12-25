@@ -13,7 +13,13 @@ cond = "DEBUG && SUNWIDGET_GLASS_B"
 
 assert probe.startswith("#if " + cond + "\n") and probe.rstrip().endswith("#endif")
 registered = re.search(r"#if " + cond + r"\n(.*?)#endif", bundle, re.S).group(1)
-assert re.findall(r"IndependentGlassProbeWidget\(\.(\w+)\)", registered) == ["control", "glass", "material"]
+variants = ["GlassControlVariant", "GlassEffectVariant", "GlassMaterialVariant"]
+assert re.findall(r"IndependentGlassProbeWidget<(\w+)>\(\)", registered) == variants
+for variant, surface in zip(variants, ("control", "glass", "material")):
+    assert f"enum {variant}: IndependentGlassVariant {{ static let surface = IndependentGlassSurface.{surface} }}" in probe
+assert "struct IndependentGlassProbeWidget<Variant: IndependentGlassVariant>: Widget" in probe
+assert "private var surface: IndependentGlassSurface { Variant.surface }" in probe
+assert "init() {}" in probe
 assert "case control = \"B0\", glass = \"B1\", material = \"B2\"" in probe
 assert probe.count("GlassProbeForeground(anchor:") == 1 and probe.count("StaticConfiguration(") == 1
 for token in ("case .control:\n            Color.clear", ".glassEffect(.regular,", ".fill(.ultraThinMaterial)", ".containerBackgroundRemovable(false)", ".contentMarginsDisabled()"):

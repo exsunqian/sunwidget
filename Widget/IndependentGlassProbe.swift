@@ -64,9 +64,17 @@ private struct IndependentGlassBackground: View {
     }
 }
 
-struct IndependentGlassProbeWidget: Widget {
-    let surface: IndependentGlassSurface
-    init(_ surface: IndependentGlassSurface) { self.surface = surface }
+// WidgetKit may create each Widget through its protocol-required init().
+protocol IndependentGlassVariant {
+    static var surface: IndependentGlassSurface { get }
+}
+enum GlassControlVariant: IndependentGlassVariant { static let surface = IndependentGlassSurface.control }
+enum GlassEffectVariant: IndependentGlassVariant { static let surface = IndependentGlassSurface.glass }
+enum GlassMaterialVariant: IndependentGlassVariant { static let surface = IndependentGlassSurface.material }
+
+struct IndependentGlassProbeWidget<Variant: IndependentGlassVariant>: Widget {
+    init() {}
+    private var surface: IndependentGlassSurface { Variant.surface }
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "sunwidget.debug.independentGlass." + surface.rawValue,

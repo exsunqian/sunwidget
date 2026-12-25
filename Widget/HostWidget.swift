@@ -137,9 +137,9 @@ struct HostRenderWidget:Widget{
         ConfigFileProbeWidget()
         #endif
         #if DEBUG && SUNWIDGET_GLASS_B
-        IndependentGlassProbeWidget(.control)
-        IndependentGlassProbeWidget(.glass)
-        IndependentGlassProbeWidget(.material)
+        IndependentGlassProbeWidget<GlassControlVariant>()
+        IndependentGlassProbeWidget<GlassEffectVariant>()
+        IndependentGlassProbeWidget<GlassMaterialVariant>()
         #endif
     }
 }

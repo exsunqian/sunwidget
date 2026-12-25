@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "id": "1EB02771-F2B0-5401-B0FE-C9F408C7E2B4",
+  "version": 1,
+  "name": "口袋月历",
+  "summary": "本机日期 · 不读取日程",
+  "parameters": [],
+  "template": {
+    "title": {
+      "fallback": {
+        "type": "text",
+        "text": "口袋月历"
+      }
+    },
+    "metric": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "subtitle": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "footer": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "accent": {
+      "fallback": {
+        "type": "color",
+        "text": "#744E30"
+      }
+    },
+    "background": {
+      "fallback": {
+        "type": "color",
+        "text": "#F2ECDD"
+      }
+    },
+    "animated": {
+      "fallback": {
+        "type": "boolean",
+        "bool": false
+      }
+    },
+    "intensity": {
+      "fallback": {
+        "type": "option",
+        "text": "medium"
+      }
+    },
+    "kind": "composition",
+    "composition": {
+      "layout": "vertical",
+      "spacing": 6,
+      "modules": [
+        {
+          "id": "D5D9FF4E-AE4C-5F38-9DE1-27357C787125",
+          "kind": "monthGrid",
+          "scale": "medium"
+        }
+      ]
+    }
+  }
+}

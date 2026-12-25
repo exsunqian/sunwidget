@@ -218,11 +218,14 @@ enum ModuleScale:String,Codable,CaseIterable,Identifiable {
 }
 enum ModuleKind:String,Codable,CaseIterable,Identifiable {
     case title,text,symbol,image,divider,space,linearProgress,ringProgress,date,weekday,clock,countdown
+    case monthGrid,weekStrip,monthDots,sparkline,barChart
     var id:String{rawValue}
     var label:String{
         switch self{
         case .title:return "标题";case .text:return "文本";case .symbol:return "系统图标";case .image:return "本地图像"
         case .divider:return "分隔";case .space:return "间距";case .linearProgress:return "线形进度";case .ringProgress:return "环形进度"
+        case .monthGrid:return "公历月历";case .weekStrip:return "本周日期";case .monthDots:return "月度日期点阵"
+        case .sparkline:return "手动趋势线";case .barChart:return "正负柱图"
         case .date:return "日期";case .weekday:return "星期";case .clock:return "刷新时刻";case .countdown:return "倒计时"
         }
     }
@@ -233,7 +236,9 @@ enum ModuleKind:String,Codable,CaseIterable,Identifiable {
         default:return nil
         }
     }
-    var supportsCaption:Bool{self == .linearProgress || self == .ringProgress || self == .countdown}
+    var isChart:Bool{self == .sparkline || self == .barChart}
+    var isCalendar:Bool{self == .monthGrid || self == .weekStrip || self == .monthDots}
+    var supportsCaption:Bool{self == .linearProgress || self == .ringProgress || self == .countdown || isChart}
     var supportsTint:Bool{self != .space && self != .image}
 }
 struct CompositionAppearance:Codable,Equatable {
@@ -248,6 +253,7 @@ struct ModuleSpec:Codable,Equatable,Identifiable {
     var tint:BindingSpec?=nil
     var image:Data?=nil
     var scale:ModuleScale = .medium
+    var samples:[Double]?=nil
     static let allowedSymbols:[String]=[
         "sun.max.fill","moon.stars.fill","cloud.rain.fill","cloud.sun.fill","heart.fill","star.fill",
         "leaf.fill","clock","calendar","timer","bolt.fill","checkmark.circle.fill","book.fill",
@@ -263,6 +269,8 @@ struct ModuleSpec:Codable,Equatable,Identifiable {
         case .symbol:return .init(kind:kind,value:b(.string("sun.max.fill")))
         case .image:return .init(kind:kind,image:sampleImage)
         case .linearProgress,.ringProgress:return .init(kind:kind,value:b(.numeric(0.65)),caption:b(.string("手动进度")))
+        case .sparkline:return .init(kind:kind,caption:b(.string("示例 · 手动趋势")),samples:[4,7,6,10,8,12,11])
+        case .barChart:return .init(kind:kind,caption:b(.string("示例 · 手动比较")),samples:[-3,4,-1,6,2])
         case .countdown:
             let target=CompositionClock.utcString(Date().addingTimeInterval(86_400))
             return .init(kind:kind,value:b(.string(target)),caption:b(.string("目标倒计时")))
@@ -284,6 +292,7 @@ struct ResolvedModule:Codable,Equatable,Identifiable {
     var tint:String?=nil
     var image:Data?=nil
     let scale:ModuleScale
+    var samples:[Double]?=nil
 }
 struct ResolvedComposition:Codable,Equatable {
     let layout:CompositionLayout
@@ -292,6 +301,54 @@ struct ResolvedComposition:Codable,Equatable {
     let cornerRadius:Double
     let modules:[ResolvedModule]
 }
+// Public, offline display math shared by previews and WidgetKit.
+// A civil day is not necessarily 86,400 seconds. Honor the user's preferred
+// first weekday and zone, while rendering the explicitly Gregorian grid.
+struct CivilMonth {
+    let year:Int, month:Int, today:Int, days:Int, leading:Int
+    let week:[Int], weekdays:[String]
+    var rowCount:Int{(leading+days+6)/7}
+    var currentColumn:Int{(leading+today-1)%7}
+    var title:String{"\(year)年\(month)月"}
+    static func make(_ instant:Date,calendar source:Calendar = .autoupdatingCurrent)->Self?{
+        var cal=Calendar(identifier:.gregorian)
+        cal.timeZone=source.timeZone;cal.firstWeekday=source.firstWeekday
+        let parts=cal.dateComponents([.year,.month,.day,.weekday],from:instant)
+        guard let y=parts.year,let m=parts.month,let d=parts.day,let w=parts.weekday,
+              let interval=cal.dateInterval(of:.month,for:instant),
+              let range=cal.range(of:.day,in:.month,for:instant) else{return nil}
+        let first=cal.firstWeekday
+        let leading=(cal.component(.weekday,from:interval.start)-first+7)%7
+        let offset=(w-first+7)%7
+        let week=(0..<7).compactMap{i in cal.date(byAdding:.day,value:i-offset,to:instant).map{cal.component(.day,from:$0)}}
+        guard week.count==7 else{return nil}
+        let names=["日","一","二","三","四","五","六"]
+        return .init(year:y,month:m,today:d,days:range.count,leading:leading,week:week,
+                     weekdays:(0..<7).map{names[(first-1+$0)%7]})
+    }
+}
+enum ChartSeries {
+    static let countLimit=31
+    static let magnitudeLimit=1_000_000_000_000.0
+    static func valid(_ values:[Double])->Bool{
+        (1...countLimit).contains(values.count) && values.allSatisfy{$0.isFinite && abs($0)<=magnitudeLimit}
+    }
+    struct Plot:Equatable {
+        // Unit interval, 0 at bottom and 1 at top. A single sample sits in the middle.
+        let levels:[Double]
+        let zero:Double?
+    }
+    static func plot(_ values:[Double],bars:Bool)->Plot?{
+        guard valid(values),let low=values.min(),let high=values.max() else{return nil}
+        let lo=bars ? min(low,0):low,hi=bars ? max(high,0):high
+        if lo==hi {return Plot(levels:values.map{_ in 0.5},zero:bars ? 0.5:nil)}
+        let span=hi-lo
+        func level(_ value:Double)->Double{min(1,max(0,(value-lo)/span))}
+        return .init(levels:values.map(level),zero:bars ? level(0):nil)
+    }
+}
+
+
 enum CompositionClock {
     // Canonical explicit UTC seconds; never interpret a user-local string as UTC.
     // Restrict to years 1900…2100, no arbitrary time zone, leap-second or fraction.
@@ -324,8 +381,8 @@ enum CompositionClock {
     static func nextRefresh(_ c:ResolvedComposition,after now:Date,calendar:Calendar = .autoupdatingCurrent)->Date?{
         var deadlines:[Date]=[]
         let kinds=Set(c.modules.map(\.kind))
-        if kinds.contains(.date) || kinds.contains(.weekday),
-           let midnight=calendar.date(byAdding:.day,value:1,to:calendar.startOfDay(for:now)),midnight>now{
+        if kinds.contains(.date) || kinds.contains(.weekday) || kinds.contains(where:{$0.isCalendar}),
+           let midnight=calendar.dateInterval(of:.day,for:now)?.end,midnight>now{
             deadlines.append(midnight)
         }
         if kinds.contains(.clock){
@@ -357,6 +414,11 @@ enum CompositionValidator {
         default:throw HostError.invalid("模块不接受值")
         }
     }
+    private static func samples(_ items:[Double]?,kind:ModuleKind)throws{
+        if kind.isChart{
+            guard let items,ChartSeries.valid(items) else{throw HostError.invalid("图表需要1–31个有限数值，每个绝对值最多1万亿")}
+        }else if items != nil{throw HostError.invalid("非图表模块不可含数列")}
+    }
     private static func caption(_ s:String)throws{
         guard SchemaValidator.cleanText(s,max:48,bytes:256) else{throw HostError.invalid("模块说明超限")}
     }
@@ -386,6 +448,7 @@ enum CompositionValidator {
             for b in colors{try binding(b,definitions:definitions,type:.color){try tint($0.text ?? "")}}
         }
         for m in c.modules{
+            try samples(m.samples,kind:m.kind)
             if let type=m.kind.valueType{
                 guard let b=m.value else{throw HostError.invalid("模块缺少值："+m.kind.label)}
                 try binding(b,definitions:definitions,type:type,title:m.kind == .title){try value($0,for:m.kind)}
@@ -411,6 +474,7 @@ enum CompositionValidator {
             for color in colors{try tint(color)}
         }
         for m in c.modules{
+            try samples(m.samples,kind:m.kind)
             if m.kind.valueType != nil{
                 guard let v=m.value else{throw HostError.invalid("模块缺少已解析值")}
                 try value(v,for:m.kind)
@@ -439,7 +503,7 @@ enum CompositionValidator {
             ResolvedModule(id:m.id,kind:m.kind,value:try m.value.map(resolve),
                            caption:try m.caption.map{try resolve($0).display},
                            tint:try m.tint.map{try resolve($0).display},
-                           image:m.image,scale:m.scale)
+                           image:m.image,scale:m.scale,samples:m.samples)
         }
         let colors:[String]?
         if let bindings=c.appearance?.gradient {colors=try bindings.map{try resolve($0).display}}
@@ -469,6 +533,10 @@ struct CompositionGeometry:Equatable {
         func minimum(_ m:ResolvedModule)->Double{
             let base:Double
             switch m.kind{
+            case .monthGrid:base=availableWidth<112 ? 31:106
+            case .weekStrip:base=availableWidth<90 ? 28:41
+            case .monthDots:base=34
+            case .sparkline,.barChart:base=m.caption == nil ? 36:51
             case .space:base=5
             case .divider:base=4
             case .image:base=36
@@ -749,7 +817,12 @@ enum WidgetCodec {
             }
         }
         for item in ms{
-            let m=try keys(item,["id","kind","value","caption","tint","image","scale"])
+            let m=try keys(item,["id","kind","value","caption","tint","image","scale","samples"])
+            if m.keys.contains("samples"){
+                guard let name=m["kind"] as? String,ModuleKind(rawValue:name)?.isChart==true,
+                      let list=m["samples"] as? [Any],(1...ChartSeries.countLimit).contains(list.count)
+                else{throw HostError.invalid("非法图表数列")}
+            }
             if resolved{
                 if let v=nonNull(m["value"]){try valueShape(v)}
             }else{

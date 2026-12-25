@@ -164,7 +164,16 @@ enum PackageImport {
             }
             for (i,m) in modules.enumerated(){
                 let path="template.composition.modules[\(i)]"
-                try keys(m,["id","kind","value","caption","tint","image","scale"],path)
+                let isSeries = ["sparkline","barChart"].contains(m["kind"] as? String ?? "")
+                var allowed: Set<String> = ["id","kind","value","caption","tint","image","scale"]
+                if isSeries { allowed.insert("samples") }
+                try keys(m,allowed,path)
+                if isSeries {
+                    guard let values=m["samples"] as? [Any], (1...31).contains(values.count) else {
+                        throw HostError.invalid("每张图需要 1 至 31 个手填数字")
+                    }
+                    // Codable checks number types (including booleans); Shared validates range.
+                }
                 for key in ["value","caption","tint"]{
                     if let b=m[key], !(b is NSNull){try bindingKeys(b,path+"."+key)}
                 }
@@ -252,18 +261,54 @@ struct WidgetPackageDocument: FileDocument {
     }
 }
 
+/// Pure text adapter shared by the visual editor and offline import checks.
+/// Hard separators delimit cells; a doubled comma means a missing value, not a zero.
+enum WorkshopSeriesInput {
+    static func display(_ values:[Double])->String {
+        values.map { value in
+            guard value.isFinite, abs(value) <= 1e12 else { return String(value) }
+            return value.rounded() == value ? String(Int64(value)) : String(value)
+        }.joined(separator:", ")
+    }
+
+    static func parse(_ raw:String)throws->[Double] {
+        guard raw.utf8.count <= 2048 else { throw HostError.invalid("数列过长，最多 31 项") }
+        let source=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !source.isEmpty else { throw HostError.invalid("请至少输入一个数字") }
+        var values=[Double]()
+        for cell in source.components(separatedBy:CharacterSet(charactersIn:",，;；")) {
+            let words=cell.split(whereSeparator: { $0.isWhitespace })
+            guard !words.isEmpty else { throw HostError.invalid("两个分隔符之间缺少数字") }
+            for word in words {
+                let index=values.count+1
+                guard index<=31 else { throw HostError.invalid("最多支持 31 个数据点") }
+                guard let value=Double(String(word)), value.isFinite, abs(value)<=1e12 else {
+                    throw HostError.invalid("第 \(index) 个数字无效，绝对值不可超过 1 万亿")
+                }
+                values.append(value)
+            }
+        }
+        return values
+    }
+}
+
 /// Built-in, local, declarative compositions. Every label states its actual
 /// data source. No API calls, automation, reminders delivery, or tracking.
 enum WorkshopRecipe: String, CaseIterable, Identifiable {
     case note, reminderText, counter, savings, habit, focus, event, card, photo, weather
+    case pocketMonth, weekMemo, monthTrail, readingLog, cashFlow, commuteLog, deliveryReview, weekDeadline
     var id:String{rawValue}
     var group:String{
         switch self{case .note,.reminderText,.focus,.habit:return "日常与专注"
         case .counter,.savings,.event:return "目标与时间"
-        case .card,.photo,.weather:return "展示与生活"}
+        case .card,.photo,.weather:return "展示与生活"
+        case .pocketMonth,.weekMemo,.monthTrail,.weekDeadline:return "日历与节奏"
+        case .readingLog,.cashFlow,.commuteLog,.deliveryReview:return "手填数据图"}
     }
     var label:String{
-        switch self{case .note:return "便签";case .reminderText:return "提醒文案";case .counter:return "数字计数";case .savings:return "存钱目标";case .habit:return "手填习惯";case .focus:return "今日重点";case .event:return "活动倒计时";case .card:return "个人名片";case .photo:return "照片";case .weather:return "手填天气"}
+        switch self{case .note:return "便签";case .reminderText:return "提醒文案";case .counter:return "数字计数";case .savings:return "存钱目标";case .habit:return "手填习惯";case .focus:return "今日重点";case .event:return "活动倒计时";case .card:return "个人名片";case .photo:return "照片";case .weather:return "手填天气"
+        case .pocketMonth:return "口袋月历";case .weekMemo:return "一周一件事";case .monthTrail:return "本月足迹";case .weekDeadline:return "近期里程碑"
+        case .readingLog:return "阅读时长";case .cashFlow:return "每周收支差额";case .commuteLog:return "通勤用时";case .deliveryReview:return "迭代交付偏差"}
     }
     var detail:String{
         switch self{case .note:return "手填 · 一句话备忘"
@@ -275,18 +320,35 @@ enum WorkshopRecipe: String, CaseIterable, Identifiable {
         case .event:return "填写目标日期 · 系统计时"
         case .card:return "手填 · 本地联系方式"
         case .photo:return "内置示例图 · 点图像模块更换本机PNG/JPEG"
-        case .weather:return "手填 · 不调用天气服务"}
+        case .weather:return "手填 · 不调用天气服务"
+        case .pocketMonth:return "本机日期 · 不读取系统日程"
+        case .weekMemo:return "系统周历 + 一句手填的本周重点"
+        case .monthTrail:return "显示当月经过的天数，不代表打卡"
+        case .weekDeadline:return "本周日期 + 可改的目标倒计时，不读取日程"
+        case .readingLog:return "手填每次阅读分钟数 · 不读取阅读 App"
+        case .cashFlow:return "手填各周收入减支出 · 正负示例，不连银行"
+        case .commuteLog:return "手填每次通勤用时 · 不读取位置"
+        case .deliveryReview:return "手填每轮实交减计划的件数，不连接项目系统"}
     }
     var icon:String{
-        switch self{case .note:return "text.alignleft";case .reminderText:return "bell.fill";case .counter:return "number";case .savings:return "chart.bar.fill";case .habit:return "checkmark.circle.fill";case .focus:return "star.fill";case .event:return "calendar";case .card:return "person.crop.rectangle";case .photo:return "photo";case .weather:return "cloud.sun.fill"}
+        switch self{case .note:return "text.alignleft";case .reminderText:return "bell.fill";case .counter:return "number";case .savings:return "chart.bar.fill";case .habit:return "checkmark.circle.fill";case .focus:return "star.fill";case .event:return "calendar";case .card:return "person.crop.rectangle";case .photo:return "photo";case .weather:return "cloud.sun.fill"
+        case .pocketMonth:return "calendar";case .weekMemo:return "calendar.day.timeline.left";case .monthTrail:return "circle.grid.3x3.fill";case .weekDeadline:return "flag.checkered"
+        case .readingLog:return "book.fill";case .cashFlow:return "chart.bar.fill";case .commuteLog:return "tram.fill";case .deliveryReview:return "chart.bar.xaxis"}
     }
     var colors:(String,String){
-        switch self{case .note:return("#FFF2DD","#6E482F");case .reminderText:return("#E0EBF3","#28566D");case .counter:return("#26374D","#CDEBFF");case .savings:return("#F6E3E8","#743851");case .habit:return("#E5EEE2","#325642");case .focus:return("#EDE7FA","#574477");case .event:return("#303449","#DCCAFB");case .card:return("#E1EBEB","#375960");case .photo:return("#F8EAE1","#784731");case .weather:return("#E3EDF6","#305E82")}
+        switch self{case .note:return("#FFF2DD","#6E482F");case .reminderText:return("#E0EBF3","#28566D");case .counter:return("#26374D","#CDEBFF");case .savings:return("#F6E3E8","#743851");case .habit:return("#E5EEE2","#325642");case .focus:return("#EDE7FA","#574477");case .event:return("#303449","#DCCAFB");case .card:return("#E1EBEB","#375960");case .photo:return("#F8EAE1","#784731");case .weather:return("#E3EDF6","#305E82")
+        case .pocketMonth:return("#F2ECDD","#744E30");case .weekMemo:return("#DDEBE4","#30594B")
+        case .monthTrail:return("#192B44","#B3D8FF");case .weekDeadline:return("#E9E3F5","#584274")
+        case .readingLog:return("#EBEADB","#445B35");case .cashFlow:return("#F4E6DD","#803F32")
+        case .commuteLog:return("#233242","#BBDFDC");case .deliveryReview:return("#E5E9F4","#434E77")}
     }
     func applying(to original:ComponentPackage, photo:Data?=nil, now:Date=Date())throws->ComponentPackage{
         func binding(_ value:ParameterValue)->BindingSpec{.init(parameterID:nil,fallback:value)}
         func text(_ kind:ModuleKind,_ value:String,_ scale:ModuleScale = .medium)->ModuleSpec{.init(kind:kind,value:binding(.string(value)),scale:scale)}
         func bar(_ kind:ModuleKind,_ ratio:Double,_ caption:String)->ModuleSpec{.init(kind:kind,value:binding(.numeric(ratio)),caption:binding(.string(caption)))}
+        func chart(_ kind: ModuleKind, _ samples:[Double], _ caption:String)->ModuleSpec {
+            .init(kind:kind,caption:binding(.string(caption)),samples:samples)
+        }
         let modules:[ModuleSpec]
         var layout:CompositionLayout = .vertical
         switch self{
@@ -304,6 +366,16 @@ enum WorkshopRecipe: String, CaseIterable, Identifiable {
             guard let photo else{throw HostError.invalid("请选择本地照片")}
             try SchemaValidator.image(photo)
             modules=[.init(kind:.image,image:photo,scale:.large),text(.text,"今日留影",.small)]
+        case .pocketMonth:modules=[.init(kind:.monthGrid)]
+        case .weekMemo:modules=[.init(kind:.weekStrip),text(.text,"本周重点 · 待填写",.small)]
+        case .monthTrail:modules=[text(.title,"本月足迹",.small),.init(kind:.monthDots)]
+        case .weekDeadline:
+            let target=Calendar.current.date(byAdding:.day,value:3,to:now) ?? now
+            modules=[.init(kind:.weekStrip),.init(kind:.countdown,value:binding(.string(CompositionClock.utcString(target))),caption:binding(.string("示例目标 · 工作台可改")),scale:.small)]
+        case .readingLog:modules=[text(.title,"阅读时长"),chart(.sparkline,[15,20,16,30,22,35,28],"手填示例 · 分钟")]
+        case .cashFlow:modules=[text(.title,"每周收支差额"),chart(.barChart,[320,-70,105,0,-40,280],"手填示例 · 元")]
+        case .commuteLog:modules=[text(.title,"通勤用时"),chart(.sparkline,[34,38,32,47,36],"手填示例 · 分钟")]
+        case .deliveryReview:modules=[text(.title,"迭代交付偏差"),chart(.barChart,[-2,1,0,3,-1],"手填示例 · 实交减计划（件）")]
         case .weather:
             layout = .grid
             modules=[text(.symbol,"cloud.sun.fill",.large),text(.text,"20°",.large),text(.text,"多云"),text(.text,"手填天气",.small)]

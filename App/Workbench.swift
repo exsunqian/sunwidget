@@ -97,6 +97,8 @@ enum WorkshopCodec {
             let c=ctx.cgContext
             let palettes:[String:[UIColor]]=[
                 "ink":[UIColor(red:0.07,green:0.16,blue:0.24,alpha:1),UIColor(red:0.25,green:0.40,blue:0.49,alpha:1)],
+                "linen":[UIColor(red:0.89,green:0.92,blue:0.86,alpha:1),UIColor(red:0.77,green:0.83,blue:0.74,alpha:1)],
+                "ledger":[UIColor(red:0.93,green:0.92,blue:0.86,alpha:1),UIColor(red:0.82,green:0.85,blue:0.81,alpha:1)],
                 "paper":[UIColor(red:0.95,green:0.92,blue:0.84,alpha:1),UIColor(red:0.76,green:0.76,blue:0.65,alpha:1)],
                 "bloom":[UIColor(red:0.90,green:0.84,blue:0.96,alpha:1),UIColor(red:0.63,green:0.73,blue:0.89,alpha:1)]
             ]
@@ -106,6 +108,19 @@ enum WorkshopCodec {
             if kind=="paper" {
                 c.setFillColor(UIColor.black.withAlphaComponent(0.045).cgColor)
                 for i in 0..<1700 { let x=(i*97+i*i*13)%448, y=(i*53+i*i*11)%224;c.fillEllipse(in:CGRect(x:x,y:y,width:1,height:1)) }
+            } else if kind=="linen" || kind=="ledger" {
+                // Static original vector patterns, no photos, textures or downloaded assets.
+                let pitch = kind=="linen" ? 4 : 16
+                c.setLineWidth(kind=="linen" ? 0.45 : 0.65)
+                c.setStrokeColor(UIColor(red:0.19,green:0.34,blue:0.27,alpha:kind=="linen" ? 0.14 : 0.18).cgColor)
+                c.beginPath()
+                for x in stride(from:0,to:448,by:pitch) {
+                    c.move(to:CGPoint(x:x,y:0)); c.addLine(to:CGPoint(x:x,y:224))
+                }
+                for y in stride(from:0,to:224,by:pitch) {
+                    c.move(to:CGPoint(x:0,y:y)); c.addLine(to:CGPoint(x:448,y:y))
+                }
+                c.strokePath()
             } else {
                 c.setStrokeColor(UIColor.white.withAlphaComponent(0.14).cgColor);c.setLineWidth(1.25)
                 for i in 0..<9 { c.strokeEllipse(in:CGRect(x:210+i*8,y:30+i*7,width:295,height:240)) }
@@ -144,15 +159,15 @@ private enum WorkshopFile {
 }
 
 @MainActor private enum WorkshopThumbnails {
-    // Six bounded, bundled choices only. Never inspect or cache user photos.
-    private static let cache:NSCache<NSString,UIImage> = {let c=NSCache<NSString,UIImage>();c.countLimit=6;return c}()
+    // Bounded built-in choices only. Never inspect or cache user photos.
+    private static let cache:NSCache<NSString,UIImage> = {let c=NSCache<NSString,UIImage>();c.countLimit=8;return c}()
     static func image(_ key:String)->UIImage?{
         if let cached=cache.object(forKey:key as NSString){return cached}
         let data:Data?
         switch key{
         case "art:Piggy","art:Penguin","art:Otter":
             data=(try? PackageImport.loadSample(String(key.dropFirst(4))))?.poster
-        case "texture:paper","texture:ink","texture:bloom":
+        case "texture:paper","texture:ink","texture:bloom","texture:linen","texture:ledger":
             data=WorkshopCodec.surface(String(key.dropFirst(8)))
         default:return nil
         }
@@ -206,6 +221,7 @@ extension HostStore {
     @State private var saved=false
     @State private var moduleLibrary=false
     @State private var libraryTab=0
+    @State private var catalogQuery=""
     @State private var moduleEdit:ModuleSpec?
     @State private var recipeSelection:WorkshopRecipe?
     @State private var pendingRecipe:WorkshopRecipe?
@@ -323,7 +339,7 @@ extension HostStore {
                 }
             }.background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:17))
             Text("主题搭配").font(.subheadline.weight(.medium))
-            HStack(spacing:12){
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:56),spacing:9)],spacing:8){
                 ForEach(Array(themes.enumerated()),id:\.offset){_,t in
                     Button{applyTheme(t)}label:{
                         VStack(spacing:5){ZStack{Circle().fill(ThemeColor.color(t.1)).frame(width:36,height:36);Circle().fill(ThemeColor.color(t.2)).frame(width:12,height:12)};Text(t.0).font(.caption2)}
@@ -343,10 +359,10 @@ extension HostStore {
                         Button{moduleEdit=m}label:{
                             HStack(spacing:9){
                                 Image(systemName:moduleIcon(m.kind)).foregroundStyle(.teal).frame(width:24)
-                                VStack(alignment:.leading,spacing:3){Text(m.kind.label).font(.subheadline);Text(m.value?.fallback.display ?? (m.image != nil ? "本地图片":m.kind.label)).lineLimit(1).font(.caption).foregroundStyle(.secondary)}
+                                VStack(alignment:.leading,spacing:3){Text(m.kind.label).font(.subheadline);Text(moduleSummary(m)).lineLimit(1).font(.caption).foregroundStyle(.secondary)}
                                 Spacer(minLength:1);Image(systemName:"chevron.right").font(.caption2).foregroundStyle(.secondary)
                             }.frame(minHeight:44).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).accessibilityIdentifier("workshop.edit."+m.kind.rawValue+"."+String(i))
                         Button{reorder(m.id,-1)}label:{Image(systemName:"chevron.up").frame(width:44,height:44)}.disabled(i==0).accessibilityLabel("上移第\(i+1)项")
                         Button{reorder(m.id,1)}label:{Image(systemName:"chevron.down").frame(width:44,height:44)}.disabled(i==composition.modules.count-1).accessibilityLabel("下移第\(i+1)项")
                         Button(role:.destructive){_ = change{p in p.template.composition?.modules.removeAll{$0.id==m.id}}}label:{Image(systemName:"trash").frame(width:44,height:44)}.disabled(composition.modules.count<=1).accessibilityLabel("删除第\(i+1)项")
@@ -370,7 +386,8 @@ extension HostStore {
             }
             Text("实际原生渐变，非桌面玻璃。可在 JSON 中进一步修改颜色。").font(.caption2).foregroundStyle(.secondary)
             Text("主题搭配").font(.headline)
-            HStack(spacing:12){
+            Text("点选底色和强调色；会替换上方渐变，可撤销。").font(.caption2).foregroundStyle(.secondary)
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:56),spacing:9)],spacing:8){
                 ForEach(Array(themes.enumerated()),id:\.offset){_,t in
                     Button{applyTheme(t)}label:{VStack(spacing:5){ZStack{Circle().fill(ThemeColor.color(t.1)).frame(width:36,height:36);Circle().fill(ThemeColor.color(t.2)).frame(width:12,height:12)};Text(t.0).font(.caption2)}}.buttonStyle(.plain)
                 }
@@ -384,7 +401,7 @@ extension HostStore {
     }
     private func openModules(){
         if samplePhoto==nil{samplePhoto=(try? PackageImport.loadSample("Penguin"))?.poster}
-        moduleLibrary=true
+        catalogQuery="";moduleLibrary=true
     }
     private func applyRecipe(_ recipe:WorkshopRecipe){
         let image=samplePhoto
@@ -429,35 +446,67 @@ extension HostStore {
                 if action.hasPrefix("未应用修改"){Section{Label(action,systemImage:"exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)}}
                 if libraryTab == 0{
                     if package?.template.kind != .composition{Section{Text("插入模块会转为组合布局，保留兼容的文字及本地图片。雨窗动效不能与组合布局叠加，可撤销。").font(.footnote).foregroundStyle(.secondary)}}
-                    ForEach(["文本与图形","进度与日期时间","布局辅助"],id:\.self){section in
-                        Section(section){
-                            ForEach(moduleKinds(section),id:\.rawValue){kind in
+                    ForEach(["文本与图形","日期与日历","手填图表","进度与倒计时","布局辅助"],id:\.self){section in
+                        let matches=moduleKinds(section).filter{matchesCatalog([$0.label,moduleDescription($0),section,$0.rawValue])}
+                        if !matches.isEmpty { Section(section){
+                            ForEach(matches,id:\.rawValue){kind in
                                 asset(moduleIcon(kind),kind.label,moduleDescription(kind)){insertModule(kind)}
+                                    .accessibilityIdentifier("workshop.add."+kind.rawValue)
                                     .disabled((package?.template.composition?.modules.count ?? 0)>=12 || problem != nil)
                             }
-                        }
+                        } }
                     }
+                    if !ModuleKind.allCases.contains(where:{kind in matchesCatalog([kind.label,moduleDescription(kind),kind.rawValue]) || moduleKindsMatchingSection(kind)}){emptySearch}
                 }else{
-                    ForEach(["日常与专注","目标与时间","展示与生活"],id:\.self){section in
-                        Section(section){
-                            ForEach(WorkshopRecipe.allCases.filter{$0.group==section}){recipe in
+                    ForEach(["日历与节奏","手填数据图","日常与专注","目标与时间","展示与生活"],id:\.self){section in
+                        let matches=WorkshopRecipe.allCases.filter{$0.group==section && matchesCatalog([$0.group,$0.label,$0.detail,$0.rawValue])}
+                        if !matches.isEmpty { Section(section){
+                            ForEach(matches){recipe in
                                 Button{pendingRecipe=recipe;moduleLibrary=false}label:{
                                     HStack(spacing:12){moduleThumbnail(recipe);VStack(alignment:.leading,spacing:3){Text(recipe.label).font(.subheadline.weight(.medium));Text(recipe.detail).font(.caption).foregroundStyle(.secondary)};Spacer();Image(systemName:"plus.circle").foregroundStyle(.teal)}
-                                }.buttonStyle(.plain).disabled(problem != nil || (recipe == .photo && samplePhoto == nil))
+                                }.buttonStyle(.plain).accessibilityIdentifier("workshop.recipe."+recipe.rawValue)
+                                .disabled(problem != nil || (recipe == .photo && samplePhoto == nil))
                             }
-                        }
+                        } }
                     }
+                    if !WorkshopRecipe.allCases.contains(where:{matchesCatalog([$0.group,$0.label,$0.detail,$0.rawValue])}){emptySearch}
                 }
-                Section{Text("内置模块使用受限声明，代码与可视模式共用同一份内容；不运行任意脚本。日期、星期和刷新时刻采用设备当地时间，倒计时采用系统时间，其余内容为手填，不连接银行、健康或天气服务。").font(.footnote).foregroundStyle(.secondary)}
-            }.navigationTitle("模块库").navigationBarTitleDisplayMode(.inline)
+                Section{Text("内置模块使用受限声明，代码与可视模式共用同一份内容；不运行任意脚本。日期、星期和刷新时刻采用设备当地时间，日历与日期点阵不访问日程，倒计时采用系统时间，折线/柱图使用手填数列，其余内容为手填，不连接银行、健康或天气服务。").font(.footnote).foregroundStyle(.secondary)}
+            }.searchable(text:$catalogQuery,prompt:"搜索模块或模板")
+            .navigationTitle("模块库").navigationBarTitleDisplayMode(.inline)
             .toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){moduleLibrary=false}}}
         }
     }
     private func moduleKinds(_ section:String)->[ModuleKind]{
-        switch section{case "文本与图形":return [.title,.text,.symbol,.image];case "进度与日期时间":return [.linearProgress,.ringProgress,.date,.weekday,.clock,.countdown];default:return [.divider,.space]}
+        switch section {
+        case "文本与图形":return [.title,.text,.symbol,.image]
+        case "日期与日历":return [.monthGrid,.weekStrip,.monthDots,.date,.weekday,.clock]
+        case "手填图表":return [.sparkline,.barChart]
+        case "进度与倒计时":return [.linearProgress,.ringProgress,.countdown]
+        default:return [.divider,.space]
+        }
     }
-    var themes:[(String,String,String)]{[("潮汐","#183A47","#A2E1DA"),("纸杏","#FFF0D7","#79442B"),("松露","#E5EEE2","#325642"),("薄暮","#302847","#D9C9FC"),("玫瑰","#F9E2E9","#783853")]}
-    private func applyTheme(_ t:(String,String,String)){_ = change{WorkshopCodec.set(&$0,\.background,.hexColor(t.1));WorkshopCodec.set(&$0,\.accent,.hexColor(t.2))}}
+    private func matchesCatalog(_ fields:[String])->Bool{
+        let query=catalogQuery.trimmingCharacters(in:.whitespacesAndNewlines)
+        return query.isEmpty || fields.contains{$0.localizedCaseInsensitiveContains(query)}
+    }
+    private func moduleKindsMatchingSection(_ kind:ModuleKind)->Bool{
+        ["文本与图形","日期与日历","手填图表","进度与倒计时","布局辅助"].contains{moduleKinds($0).contains(kind) && matchesCatalog([$0])}
+    }
+    private var emptySearch:some View {
+        Text("没有匹配项，试试“月历”或“手填”。").font(.footnote).foregroundStyle(.secondary)
+    }
+    private func moduleSummary(_ module:ModuleSpec)->String{
+        if let samples=module.samples{return "手填 · \(samples.count) 个数据点"}
+        if [.monthGrid,.weekStrip,.monthDots].contains(module.kind){return "系统日期 · 不读取日程"}
+        return module.value?.fallback.display ?? (module.image != nil ? "本地图片":module.kind.label)
+    }
+    var themes:[(String,String,String)]{[("潮汐","#183A47","#A2E1DA"),("纸杏","#FFF0D7","#79442B"),("松露","#E5EEE2","#325642"),("薄暮","#302847","#D9C9FC"),("玫瑰","#F9E2E9","#783853"),("青瓷","#DDEBE4","#30594B"),("靛夜","#192B44","#B3D8FF"),("麦田","#EBEADB","#445B35")]}
+    private func applyTheme(_ t:(String,String,String)){_ = change{p in
+        WorkshopCodec.set(&p,\.background,.hexColor(t.1));WorkshopCodec.set(&p,\.accent,.hexColor(t.2))
+        // Selecting a palette should not leave the previous gradient hiding the new base colour.
+        p.template.composition?.appearance?.gradient=nil
+    }}
     func slotText(_ p:ComponentPackage,_ s:Slot)->String{let b=p.template[keyPath:s.path];return b.parameterID.flatMap{id in p.parameters.first(where:{$0.id==id})?.defaultValue.display} ?? b.fallback.display}
     func fieldEditor(_ s:Slot)->some View{
         NavigationStack{
@@ -494,7 +543,7 @@ extension HostStore {
                     }
                 }
                 Section("背景纹理 · 离线生成"){
-                    ForEach([["paper","纤维纸","doc.plaintext"],["bloom","雾紫渐变","sun.haze"],["ink","墨蓝波纹","water.waves"]],id:\.first){item in
+                    ForEach([["paper","纤维纸","doc.plaintext"],["bloom","雾紫渐变","sun.haze"],["ink","墨蓝波纹","water.waves"],["linen","青瓷细织","line.3.horizontal"],["ledger","方眼手账","square.grid.3x3"]],id:\.first){item in
                         asset(item[2],item[1],"静态背景图，不模拟系统玻璃",thumbnail:"texture:"+item[0]){try applySurface(item[0],nil)}
                     }
                 }
@@ -522,7 +571,7 @@ extension HostStore {
         try SchemaValidator.image(art)
         change{p in
             p.poster=art;p.template.kind = .metric;p.template.composition=nil
-            let palette=type=="paper" ? ("#F2EBD6","#70452D"):type=="bloom" ? ("#DDDBF0","#4D356D"):("#172E42","#CCEEE9")
+            let palette=(["paper":("#F2EBD6","#70452D"),"bloom":("#DDDBF0","#4D356D"),"linen":("#DDEBE4","#30594B"),"ledger":("#EBEADB","#445B35")])[type] ?? ("#172E42","#CCEEE9")
             WorkshopCodec.set(&p,\.background,.hexColor(palette.0));WorkshopCodec.set(&p,\.accent,.hexColor(palette.1))
         }
     }
@@ -577,6 +626,11 @@ private func moduleIcon(_ kind:ModuleKind)->String{
     case .date:return "calendar"
     case .weekday:return "calendar.day.timeline.left"
     case .clock:return "clock"
+    case .monthGrid:return "calendar"
+    case .weekStrip:return "calendar.day.timeline.left"
+    case .monthDots:return "circle.grid.3x3.fill"
+    case .sparkline:return "chart.line.uptrend.xyaxis"
+    case .barChart:return "chart.bar.xaxis"
     case .countdown:return "timer"
     }
 }
@@ -590,6 +644,11 @@ private func moduleDescription(_ kind:ModuleKind)->String{
     case .linearProgress,.ringProgress:return "输入 0–100% · 可绑定数字"
     case .date,.weekday:return "设备本地日期，系统刷新"
     case .clock:return "组件刷新时刻，非连续时钟"
+    case .monthGrid:return "本地整月日历，突出今天 · 不读取日程"
+    case .weekStrip:return "本地本周七天 · 随设备周首排列"
+    case .monthDots:return "以圆点显示本月日期进度，不是打卡记录"
+    case .sparkline:return "趋势折线 · 1–31 个手填数字"
+    case .barChart:return "正负柱图 · 1–31 个手填数字，含零基线"
     case .countdown:return "设定目标日期 · 系统倒计时"
     }
 }
@@ -639,6 +698,7 @@ private struct WorkshopModuleEditor:View{
     // nil is success; an error keeps the sheet and draft intact.
     let save:(ModuleSpec)->String?
     @State private var pickImage=false
+    @State private var seriesDraft:String?
     @State private var errorText:String?
     private func suitableParameter(_ d:ParameterDefinition,_ path:WritableKeyPath<ModuleSpec,BindingSpec?>,_ type:ParameterType)->Bool{
         guard d.type==type else{return false}
@@ -679,6 +739,22 @@ private struct WorkshopModuleEditor:View{
                 bindID(\.caption,.text,"说明来源")
                 TextField("说明文字（手填）",text:valueString(\.caption)).disabled(module.caption?.parameterID != nil)
             }
+        }
+    }
+    private var seriesText:Binding<String>{
+        Binding(get:{seriesDraft ?? WorkshopSeriesInput.display(module.samples ?? [])},set:{seriesDraft=$0;errorText=nil})
+    }
+    private var seriesEditor:some View{
+        Section("手填数列"){
+            TextField("例：2, -1, 0, 4",text:seriesText,axis:.vertical)
+                .font(.body.monospacedDigit()).lineLimit(2...5).keyboardType(.numbersAndPunctuation)
+                .autocorrectionDisabled().accessibilityLabel("图表数列").accessibilityIdentifier("workshop.series")
+            if let numbers=try? WorkshopSeriesInput.parse(seriesText.wrappedValue),let lo=numbers.min(),let hi=numbers.max(){
+                Text("\(numbers.count) 个点 · 范围 \(WorkshopSeriesInput.display([lo])) 至 \(WorkshopSeriesInput.display([hi]))").font(.caption).foregroundStyle(.secondary)
+            }else{
+                Text("数列暂不能应用，请检查空项或非数字。").font(.caption).foregroundStyle(.orange)
+            }
+            Text("按输入次序绘制。逗号、空格或换行分隔，最多 31 项。只保存在本组件；不会自动采集。").font(.footnote).foregroundStyle(.secondary)
         }
     }
     @ViewBuilder private var content:some View{
@@ -726,6 +802,15 @@ private struct WorkshopModuleEditor:View{
                 Text("系统时间计算倒计时。绑定的文本必须是UTC ISO8601时间；不读取系统日历。").font(.caption).foregroundStyle(.secondary)
             }
             captionEditor
+        case .sparkline,.barChart:
+            seriesEditor
+            captionEditor
+        case .monthGrid,.weekStrip,.monthDots:
+            Section("日期来源"){
+                Label("使用设备当地日期",systemImage:"calendar").font(.subheadline)
+                Text(moduleDescription(module.kind)+"。不需日历或提醒事项权限；在桌面的刷新时间由 iOS 决定。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
         case .date,.weekday,.clock:
             Section("时间来源"){Text(module.kind == .clock ? "组件刷新时的本地时间":"设备本地日期").foregroundStyle(.secondary);Text("桌面实际更新由系统组件机制决定。").font(.caption)}
         case .divider,.space:
@@ -757,6 +842,9 @@ private struct WorkshopModuleEditor:View{
                 ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}
                 ToolbarItem(placement:.confirmationAction){Button("应用"){
                     do{
+                        if module.kind == .sparkline || module.kind == .barChart {
+                            module.samples=try WorkshopSeriesInput.parse(seriesText.wrappedValue)
+                        }
                         for binding in [module.value,module.caption,module.tint].compactMap({$0}){try SchemaValidator.value(binding.fallback)}
                         try SchemaValidator.image(module.image)
                         if [.linearProgress,.ringProgress].contains(module.kind),let n=module.value?.fallback.number,!(0...1).contains(n){throw HostError.invalid("进度必须在0至100%之间")}

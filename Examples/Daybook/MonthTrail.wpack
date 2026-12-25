@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "id": "2D62C7E7-0897-52E1-B04F-15D6B999EC34",
+  "version": 1,
+  "name": "本月足迹",
+  "summary": "当月日期进度 · 非打卡记录",
+  "parameters": [],
+  "template": {
+    "title": {
+      "fallback": {
+        "type": "text",
+        "text": "本月足迹"
+      }
+    },
+    "metric": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "subtitle": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "footer": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "accent": {
+      "fallback": {
+        "type": "color",
+        "text": "#B3D8FF"
+      }
+    },
+    "background": {
+      "fallback": {
+        "type": "color",
+        "text": "#192B44"
+      }
+    },
+    "animated": {
+      "fallback": {
+        "type": "boolean",
+        "bool": false
+      }
+    },
+    "intensity": {
+      "fallback": {
+        "type": "option",
+        "text": "medium"
+      }
+    },
+    "kind": "composition",
+    "composition": {
+      "layout": "vertical",
+      "spacing": 6,
+      "modules": [
+        {
+          "id": "C3E12C6B-7C49-5448-BCFC-D2B80E9171C3",
+          "kind": "title",
+          "scale": "small",
+          "value": {
+            "fallback": {
+              "type": "text",
+              "text": "本月足迹"
+            }
+          }
+        },
+        {
+          "id": "F9FA8E72-ED8B-5EF2-B5FC-58F999121BA1",
+          "kind": "monthDots",
+          "scale": "medium"
+        }
+      ]
+    }
+  }
+}

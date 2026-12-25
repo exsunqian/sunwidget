@@ -148,6 +148,153 @@ private struct WidgetRainSequence:View {
 
 // The composition renderer only sees resolved, typed module data. Widget
 // clocks use the Timeline entry time; the countdown uses system timer text.
+// Sized before being placed in the archived widget view. No Canvas, timer,
+// network, environmental permission, or source-image layers are required.
+private struct CalendarTile:View {
+    let kind:ModuleKind, date:Date, foreground:Color, accent:Color
+    let width:CGFloat, height:CGFloat
+    private func smallText(_ text:String,_ size:CGFloat,_ weight:Font.Weight = .medium)->some View{
+        Text(verbatim:text).font(.system(size:size,weight:weight,design:.rounded))
+            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.77)
+    }
+    private func dayRow(_ days:[Int?],highlight:Int?,point:CGFloat)->some View{
+        HStack(spacing:1){
+            ForEach(days.indices,id:\.self){i in
+                let selected=highlight==i
+                smallText(days[i].map{String($0)} ?? " ",point,selected ? .bold:.regular)
+                    .foregroundStyle(selected ? accent:foreground)
+                    .frame(maxWidth:.infinity)
+                    .background{if selected{RoundedRectangle(cornerRadius:4).fill(accent.opacity(0.20))}}
+                    .overlay{if selected{RoundedRectangle(cornerRadius:4).strokeBorder(accent,lineWidth:0.8)}}
+            }
+        }
+    }
+    private func headings(_ m:CivilMonth,_ point:CGFloat)->some View{
+        HStack(spacing:1){ForEach(m.weekdays.indices,id:\.self){i in
+            smallText(m.weekdays[i],point).foregroundStyle(foreground.opacity(0.72)).frame(maxWidth:.infinity)
+        }}
+    }
+    private func grid(_ m:CivilMonth)->some View{
+        let point=max(8,min(13,(height-19)/CGFloat(m.rowCount+1)*0.66,width/14))
+        return VStack(spacing:1){
+            smallText(m.title,max(9,min(13,point+1)),.semibold).foregroundStyle(foreground)
+                .frame(maxWidth:.infinity,alignment:.leading)
+            headings(m,point)
+            ForEach(0..<m.rowCount,id:\.self){row in
+                let days:[Int?]=(0..<7).map{col in
+                    let d=row*7+col-m.leading+1
+                    return (1...m.days).contains(d) ? d:nil
+                }
+                dayRow(days,highlight:days.firstIndex(of:m.today),point:point)
+            }
+        }
+    }
+    private func monthDots(_ m:CivilMonth)->some View{
+        let columns=width<120 ? 11:16,rows=(m.days+columns-1)/columns
+        let r=max(2,min(8,(width-2)/CGFloat(columns)*0.67,(height-14)/CGFloat(rows)*0.68))
+        return VStack(alignment:.leading,spacing:2){
+            smallText("\(m.month)月 \(m.today)/\(m.days) 日",max(9,min(13,height/4)),.semibold)
+                .foregroundStyle(foreground)
+            ForEach(0..<rows,id:\.self){row in
+                HStack(spacing:0){ForEach(0..<columns,id:\.self){col in
+                    let d=row*columns+col+1
+                    ZStack{
+                        if d<m.today{Circle().fill(accent)}
+                        else if d==m.today{Circle().strokeBorder(accent,lineWidth:max(1,r/4))}
+                        else if d<=m.days{Circle().fill(foreground.opacity(0.22))}
+                    }.frame(width:r,height:r).frame(maxWidth:.infinity)
+                }}
+            }
+        }
+    }
+    @ViewBuilder var body:some View{
+        if let m=CivilMonth.make(date){
+            Group{
+                if (kind == .monthGrid && (width<112 || height<93)) ||
+                   (kind == .weekStrip && width<90) || (kind == .monthDots && width<76){
+                    // Legible native fallback rather than seven illegible columns.
+                    VStack(spacing:1){
+                        smallText(kind == .monthDots ? "本月日期":kind == .monthGrid ? "本月":"本周",9)
+                        smallText("\(m.month)月\(m.today)日",12,.semibold)
+                    }.foregroundStyle(foreground)
+                }else if kind == .monthGrid{grid(m)}
+                else if kind == .monthDots{monthDots(m)}
+                else{
+                    VStack(spacing:3){
+                        headings(m,min(12,width/12))
+                        dayRow(m.week.map{Optional($0)},highlight:m.currentColumn,point:min(15,width/10))
+                    }
+                }
+            }.accessibilityElement(children:.ignore)
+             .accessibilityLabel(Text(verbatim:kind.label))
+             .accessibilityValue(Text(verbatim:"今天是\(m.year)年\(m.month)月\(m.today)日，星期\(m.weekdays[m.currentColumn])，本月共\(m.days)天"))
+        }else{Text("日期不可用")}
+    }
+}
+private struct SampleTile:View {
+    let module:ResolvedModule, foreground:Color, accent:Color
+    let width:CGFloat, height:CGFloat
+    private func number(_ n:Double)->String{String(format:"%.6g",n)}
+    @ViewBuilder private func marks(_ plot:ChartSeries.Plot)->some View{
+        GeometryReader{g in
+            let pad:CGFloat=3,w=max(0,g.size.width-2*pad),h=max(0,g.size.height-2*pad)
+            let count=plot.levels.count
+            let x:(Int)->CGFloat = {i in pad+(count==1 ? w/2:w*CGFloat(i)/CGFloat(max(1,count-1)))}
+            let y:(Double)->CGFloat = {n in pad+h*(1-CGFloat(n))}
+            if let zero=plot.zero{
+                let baseline=y(zero),slot=w/CGFloat(max(count,1))
+                ZStack(alignment:.topLeading){
+                    Path{p in p.move(to:CGPoint(x:pad,y:baseline));p.addLine(to:CGPoint(x:pad+w,y:baseline))}
+                        .stroke(foreground.opacity(0.45),lineWidth:1)
+                    Path{p in
+                        for (i,n) in plot.levels.enumerated() where n != zero{
+                            let edge=y(n),barHeight=abs(edge-baseline)
+                            p.addRect(CGRect(x:pad+slot*(CGFloat(i)+0.16),y:min(edge,baseline),width:slot*0.68,height:barHeight))
+                        }
+                    }.fill(accent)
+                }
+            }else{
+                ZStack{
+                    Path{p in
+                        for (i,n) in plot.levels.enumerated(){
+                            let pt=CGPoint(x:x(i),y:y(n))
+                            if i==0{p.move(to:pt)}else{p.addLine(to:pt)}
+                        }
+                    }.stroke(accent,style:StrokeStyle(lineWidth:2,lineCap:.round,lineJoin:.round))
+                    if let last=plot.levels.last{
+                        Path{p in p.addEllipse(in:CGRect(x:x(count-1)-2.4,y:y(last)-2.4,width:4.8,height:4.8))}.fill(accent)
+                    }
+                }
+            }
+        }
+    }
+    @ViewBuilder var body:some View{
+        if let data=module.samples,let last=data.last,let low=data.min(),let high=data.max(),
+           let plot=ChartSeries.plot(data,bars:module.kind == .barChart){
+            VStack(alignment:.leading,spacing:2){
+                if width>=66{
+                    HStack(spacing:3){
+                        if let caption=module.caption,!caption.isEmpty{
+                            Text(verbatim:caption).font(.system(size:10,weight:.medium,design:.rounded))
+                                .foregroundStyle(foreground).lineLimit(1)
+                        }
+                        Spacer(minLength:0)
+                        Text(verbatim:"末值 "+number(last)).font(.system(size:10,weight:.semibold,design:.rounded))
+                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75).foregroundStyle(accent).layoutPriority(1)
+                    }
+                }
+                if width<66{
+                    Text(verbatim:"末值 "+number(last)).font(.system(size:11,weight:.semibold,design:.rounded))
+                        .lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(accent)
+                }else{marks(plot)}
+            }.accessibilityElement(children:.ignore)
+             .accessibilityLabel(Text(verbatim:module.caption ?? module.kind.label))
+             .accessibilityValue(Text(verbatim:"手动数列，\(data.count)个值。最小\(number(low))，最大\(number(high))，末值\(number(last))"))
+        }else{Text("没有有效数列")}
+    }
+}
+
+
 private struct NativeModuleView:View {
     let module:ResolvedModule
     let date:Date
@@ -250,6 +397,8 @@ private struct NativeModuleView:View {
                     .foregroundStyle(textColor).lineLimit(1).minimumScaleFactor(0.64)
                     .monospacedDigit()
             }
+        case .monthGrid,.weekStrip,.monthDots:CalendarTile(kind:module.kind,date:date,foreground:foreground,accent:accent,width:width,height:height)
+        case .sparkline,.barChart:SampleTile(module:module,foreground:foreground,accent:accent,width:width,height:height)
         case .countdown:timer()
         }
     }

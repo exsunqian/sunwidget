@@ -31,11 +31,12 @@ import Foundation
             edit(&m);modules[0]=m;c["modules"]=modules
         }
     }
+    static let legacyKinds:[ModuleKind]=[.title,.text,.symbol,.image,.divider,.space,.linearProgress,.ringProgress,.date,.weekday,.clock,.countdown]
     static func fixture()->ComponentPackage{
         var p=WidgetCompiler.example()
         p.name="组合测试"
         p.poster=nil
-        let modules=ModuleKind.allCases.map{kind -> ModuleSpec in
+        let modules=legacyKinds.map{kind -> ModuleSpec in
             if kind == .countdown {return .init(kind:kind,value:constant(.string("2030-12-31T12:00:00Z")),caption:constant(.string("自定义目标")))}
             return ModuleSpec.example(kind:kind)
         }
@@ -72,7 +73,7 @@ import Foundation
         check("composition package preserves module order and UUIDs",try WidgetCodec.decodePackage(stored)==p)
         let plan=try make(p)
         let c=plan.composition!
-        check("composition plan resolved all kinds",c.modules.map(\.kind)==ModuleKind.allCases)
+        check("composition plan resolved all kinds",c.modules.map(\.kind)==legacyKinds)
         check("composition preserves ordered module IDs",c.modules.map(\.id)==p.template.composition!.modules.map(\.id))
         check("composition has no poster/rain/cyclic animation",plan.poster==nil && plan.frames.isEmpty && !plan.animationRequested && !plan.animationAvailable)
         check("resolved gradient and radius",c.gradient==["#234D54","#E6F0EC"] && c.cornerRadius==12)
@@ -214,6 +215,90 @@ import Foundation
         check("real cache receipt and composition roundtrip",try cache.display(instanceID:plan.instanceID)?.plan==plan && receipt.sha256==WidgetCodec.sha256(planBytes))
         let oldReceipt=try cache.commit(oldPlanBytes,expectedSHA:WidgetCodec.sha256(oldPlanBytes),expectedInstance:oldPlan.instanceID,expectedRevision:oldPlan.revision,expectedPublication:oldPlan.publicationID)
         check("new and old layouts coexist in independent cache entries",try cache.display(instanceID:oldPlan.instanceID)?.plan==oldPlan && oldReceipt.byteCount==oldPlanBytes.count)
+        // v0.4 adds different module kinds, not slots. Render package → plan →
+        // published bytes; the 0.3 fixture above is deliberately frozen.
+        let ecosystem:[ModuleKind]=[.monthGrid,.weekStrip,.monthDots,.sparkline,.barChart]
+        var ep=p
+        ep.template.composition = .init(layout:.vertical,modules:ecosystem.map{ModuleSpec.example(kind:$0)})
+        let eb=try WidgetCodec.encodePackage(ep),er=try make(WidgetCodec.decodePackage(eb))
+        let ec=er.composition!, rb=try WidgetCodec.encodePlan(er)
+        check("all 17 distinct kinds covered by the two fixtures",Set(legacyKinds+ecosystem)==Set(ModuleKind.allCases))
+        check("new module kinds round-trip in order",try WidgetCodec.decodePlan(rb).composition?.modules.map(\.kind)==ecosystem)
+        check("user chart data unmodified through compiler",ec.modules[3].samples==ep.template.composition!.modules[3].samples)
+        var onlyChart=ec
+        onlyChart = .init(layout:ec.layout,spacing:ec.spacing,gradient:nil,cornerRadius:0,modules:[ec.modules[3]])
+        check("offline manual charts never request a timer",CompositionClock.nextRefresh(onlyChart,after:at)==nil)
+        func checkChart(_ vals:[Double],levels:[Double],zero:Double?,bars:Bool){
+            let result=ChartSeries.plot(vals,bars:bars)
+            check("chart \(vals) bars=\(bars)",result?.levels==levels && result?.zero==zero)
+        }
+        checkChart([4],levels:[0.5],zero:nil,bars:false)
+        checkChart([4],levels:[1],zero:0,bars:true)
+        checkChart([-4],levels:[0],zero:1,bars:true)
+        checkChart([-2,0,2],levels:[0,0.5,1],zero:0.5,bars:true)
+        checkChart([0,0],levels:[0.5,0.5],zero:0.5,bars:true)
+        checkChart([-3,-3],levels:[0.5,0.5],zero:nil,bars:false)
+        checkChart([.leastNonzeroMagnitude,0],levels:[1,0],zero:0,bars:true)
+        checkChart([1.0,1.0.nextUp],levels:[0,1],zero:nil,bars:false)
+        checkChart([-1e12,1e12],levels:[0,1],zero:0.5,bars:true)
+        for bad in [[],[Double.nan],[Double.infinity],[-Double.infinity],[1e12 + 1],Array(repeating:1.0,count:32)] as [[Double]]{
+            var badPkg=ep;badPkg.template.composition!.modules[3].samples=bad
+            reject("bad numeric array rejected by declaration"){_=try WidgetCodec.encodePackage(badPkg)}
+            var badMs=ec.modules;badMs[3].samples=bad
+            let invalid=ResolvedComposition(layout:ec.layout,spacing:ec.spacing,gradient:nil,cornerRadius:0,modules:badMs)
+            reject("bad numeric array rejected in render plan"){try CompositionValidator.resolved(invalid)}
+        }
+        var long=ep;long.template.composition!.modules[3].samples=Array(repeating:0,count:31)
+        check("31 manual samples accepted",try make(long).composition!.modules[3].samples!.count==31)
+        var outside=ep;outside.template.composition!.modules[0].samples=[1]
+        reject("calendar cannot smuggle chart inputs"){_=try make(outside)}
+        var missing=ep;missing.template.composition!.modules[4].samples=nil
+        reject("missing bar input rejected"){_=try make(missing)}
+        for raw:Any in [NSNull(),[true],["4"],[NSNull()],[["value":2]]] as [Any]{
+            reject("chart JSON rejects nonnumeric or null items"){_=try WidgetCodec.decodePackage(packageMutation(eb){c in
+                var ms=c["modules"] as! [[String:Any]];ms[3]["samples"]=raw;c["modules"]=ms
+            })}
+        }
+        reject("non-chart field cannot be explicitly null"){_=try WidgetCodec.decodePackage(moduleMutation(eb){$0["samples"]=NSNull()})}
+        func calendar(_ zone:String,_ first:Int)->Calendar {
+            var result=Calendar(identifier:.gregorian)
+            result.timeZone=TimeZone(identifier:zone)!;result.firstWeekday=first;return result
+        }
+        let sh=calendar("Asia/Shanghai",2), ny=calendar("America/New_York",1)
+        for (str,zone,expected) in [("2026-03-08T05:00:00Z",ny,82_800.0),
+                                     ("2026-11-01T04:00:00Z",ny,90_000.0),
+                                     ("2026-12-24T16:00:00Z",sh,86_400.0)]{
+            let t=CompositionClock.target(str)!
+            for module in ec.modules.prefix(3){
+                let one=ResolvedComposition(layout:.vertical,spacing:4,gradient:nil,cornerRadius:0,modules:[module])
+                check("\(module.kind) next civil midnight \(str)",CompositionClock.nextRefresh(one,after:t,calendar:zone)?.timeIntervalSince(t)==expected)
+            }
+        }
+        for (str,first,leading,days,rows) in [("2024-02-29T04:00:00Z",2,3,29,5),
+                                                ("2021-02-18T04:00:00Z",2,0,28,4),
+                                                ("2026-08-05T04:00:00Z",2,5,31,6),
+                                                ("2027-01-01T04:00:00Z",1,5,31,6)]{
+            let cm=CivilMonth.make(CompositionClock.target(str)!,calendar:calendar("Asia/Shanghai",first))!
+            check("calendar \(str) week starts \(first)",cm.leading==leading && cm.days==days && cm.rowCount==rows && cm.week[cm.currentColumn]==cm.today)
+        }
+        let crossed=CivilMonth.make(CompositionClock.target("2027-01-01T04:00:00Z")!,calendar:sh)!
+        check("week crosses month and year without dropping days",crossed.week==[28,29,30,31,1,2,3] && crossed.currentColumn==4 && crossed.weekdays[0]=="一")
+        let instant=CompositionClock.target("2026-12-31T18:00:00Z")!
+        check("same instant selects local year in each timezone",CivilMonth.make(instant,calendar:sh)?.year==2027 && CivilMonth.make(instant,calendar:ny)?.year==2026)
+        let justMonth=ResolvedComposition(layout:.vertical,spacing:4,gradient:nil,cornerRadius:0,modules:[ec.modules[0]])
+        check("a month tile fits small preview",CompositionGeometry.fit(justMonth,width:140,height:140) != nil)
+        check("dense month grid rejects insufficient total height",CompositionGeometry.fit(justMonth,width:140,height:30)==nil)
+        let goodReceipt=try cache.commit(rb,expectedSHA:WidgetCodec.sha256(rb),expectedInstance:er.instanceID,expectedRevision:er.revision,expectedPublication:er.publicationID)
+        let malformed=try mutated(rb){obj in
+            var c=obj["composition"] as! [String:Any], ms=c["modules"] as! [[String:Any]]
+            ms[3]["samples"]=[];c["modules"]=ms;obj["composition"]=c
+        }
+        reject("invalid new payload blocked before replacing cached receipt"){
+            _=try cache.commit(malformed,expectedSHA:WidgetCodec.sha256(malformed),expectedInstance:er.instanceID,expectedRevision:er.revision,expectedPublication:er.publicationID)
+        }
+        check("last valid ecosystem cache remains available",try cache.display(instanceID:er.instanceID)?.receipt.sha256==goodReceipt.sha256)
+
+
         print("COMPOSITION RESULT \(count) PASS / \(failures) FAIL")
         if failures>0{exit(1)}
     }

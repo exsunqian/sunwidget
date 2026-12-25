@@ -90,6 +90,33 @@ struct ImportChecks {
         // Real catalog recipes: every declared card must compile and survive
         // export/import; identity, versions and legacy parameters stay intact.
         let date=Date(timeIntervalSince1970:1_800_000_000)
+        let examples=root.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples/Daybook",isDirectory:true)
+        for (file,kind) in [("PocketMonth",ModuleKind.monthGrid),("WeekMemo",.weekStrip),("MonthTrail",.monthDots),("ReadingLog",.sparkline),("CashFlow",.barChart)] {
+            let sample=try PackageImport.read(examples.appendingPathComponent(file+".wpack"))
+            try check(sample.template.composition?.modules.contains{$0.kind==kind} == true,"public .wpack includes "+kind.rawValue)
+            let shared=try WidgetCodec.decodePackage(PackageImport.encoded(sample))
+            let reopened=try PackageImport.decode(WidgetCodec.encodePackage(shared))
+            try check(sample==shared && sample==reopened,"app → strict shared bridge → app roundtrip "+file)
+            let instance=InstanceRecord(id:UUID(),packageID:sample.id,name:"示例",overrides:[:],customDefinitions:[],revision:1)
+            let plan=try WidgetCompiler.compile(package:sample,instance:instance,globals:[:],component:[:],revision:1,publicationID:UUID(),createdAt:date)
+            let republished=try WidgetCodec.decodePlan(WidgetCodec.encodePlan(plan))
+            try check(republished==plan,"strict publication plan roundtrip "+file)
+        }
+        let typed=try WorkshopSeriesInput.parse("1，-2.5；0 3\n4")
+        try check(typed==[1,-2.5,0,3,4],"Chinese/ASCII separators preserve signed ordered values")
+        let edited=try WorkshopSeriesInput.parse(WorkshopSeriesInput.display(typed))
+        try check(edited==typed,"editor format/reopen round trip")
+        let edgeValues:[Double]=[1e12,-1e12,0.00000000001,0]
+        let edgeRound=try WorkshopSeriesInput.parse(WorkshopSeriesInput.display(edgeValues))
+        try check(edgeRound==edgeValues,"editor does not round signed limits or small decimals")
+        for raw in ["0","+5","-2","1,1,1","-2 -2 0 2",Array(repeating:"1",count:31).joined(separator:",")] {
+            let output=try WorkshopSeriesInput.parse(raw)
+            try check(!output.isEmpty,"accept valid hand-entered series "+String(raw.prefix(8)))
+        }
+        for raw in ["", "1,,2", ",1", "2;", "1,fish,2", "NaN","inf","1e13", Array(repeating:"1",count:32).joined(separator:","),String(repeating:"0",count:2049)] {
+            try rejected("refuse invalid series without dropping data "+String(raw.prefix(12))){_=try WorkshopSeriesInput.parse(raw)}
+        }
+
         for recipe in WorkshopRecipe.allCases{
             let composed=try recipe.applying(to:blank,photo:packages[1].poster,now:date)
             try check(composed.id==blank.id && composed.version==blank.version && composed.parameters==blank.parameters && composed.poster==nil,"recipe "+recipe.rawValue+" preserves identity")
@@ -125,6 +152,19 @@ struct ImportChecks {
         try rejected("appearance gradient unknown field") {
             _=try PackageImport.decode(malformedComposition{c in c["appearance"]=["cornerRadius":20,"gradient": [["fallback":["type":"color","text":"#112233","privateURL":"https://example.invalid"]],["fallback":["type":"color","text":"#334455"]]]]})
         }
+        func alteredChart(_ field:Any?,_ kind:String="barChart")throws->Data{
+            try malformedComposition{c in
+                var m:[String:Any]=["id":UUID().uuidString,"kind":kind,"scale":"small"]
+                if let field{m["samples"]=field}
+                c["modules"]=[m]
+            }
+        }
+        for (label,bad) in [("missing",nil),("empty",[]),("long",Array(repeating:1,count:32)),("mixed",[0,"4"] as [Any]),("bool",[true]),("null",NSNull()),("bound",[1.1e12])] as [(String,Any?)]{
+            try rejected("reject ambiguous/out-of-bounds chart "+label){_=try PackageImport.decode(alteredChart(bad))}
+        }
+        try rejected("calendar cannot smuggle even null samples"){_=try PackageImport.decode(alteredChart(NSNull(),"monthGrid"))}
+        let chart=try PackageImport.decode(alteredChart([-4.5,0,1.25]))
+        try check(chart.template.composition?.modules.first?.samples == [-4.5,0,1.25],"strict chart accepts signed ordered samples")
         try rejected("photo recipe must use a real image") {_=try WorkshopRecipe.photo.applying(to:blank,now:date)}
         var sorted=note
         sorted.template.composition!.modules.swapAt(0,1)

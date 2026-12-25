@@ -30,7 +30,7 @@ import SwiftUI
                 draft=try WorkshopCodec.encode(p);let out=try WorkshopCodec.decode(draft)
                 try expect(p.poster != nil && out.poster==p.poster && draft.text.contains(WorkshopCodec.marker),"folded "+name+" source round trip")
             }
-            for name in ["paper","ink","bloom"]{
+            for name in ["paper","ink","bloom","linen","ledger"]{
                 let d=WorkshopCodec.surface(name);try SchemaValidator.image(d)
                 try expect(d != nil && d!.count<HostLimits.imageBytes,"exportable "+name+" texture")
             }
@@ -51,6 +51,19 @@ import SwiftUI
                 try expect((try WorkshopCodec.decode(snapshot))==composed,"recipe \(recipe.rawValue) JSON/workbench parity")
                 try expect((try WorkshopCodec.preview(composed)).composition != nil,"recipe \(recipe.rawValue) actual render plan")
             }
+            // Exercise the same codec, commit and fresh disk read as the app, not just a fabricated chart view.
+            var manual=try WorkshopRecipe.cashFlow.applying(to:PackageImport.blank(name:"数列保存检查"))
+            try store.importPackage(manual)
+            guard let j=manual.template.composition?.modules.firstIndex(where:{$0.kind == .barChart}) else{throw HostError.invalid("模板缺少柱图")}
+            let dataPoints=try WorkshopSeriesInput.parse("0，-7.5，3")
+            manual.template.composition?.modules[j].samples=dataPoints
+            let prepared=try WorkshopCodec.decode(WorkshopCodec.encode(manual))
+            _=try WorkshopCodec.preview(prepared)
+            try store.replaceWorkshopPackage(prepared,expectedVersion:manual.version)
+            let freshStore=HostStore()
+            guard let refreshed=freshStore.package(for:manual.id) else{throw HostError.invalid("重开没有找到保存的组件")}
+            let fresh=try WorkshopCodec.decode(WorkshopCodec.encode(refreshed))
+            try expect(fresh.template.composition?.modules[j].samples==dataPoints && fresh.version==manual.version+1,"signed chart edits survive save and reopen")
             var photos=try WorkshopRecipe.photo.applying(to:blank,photo:try PackageImport.loadSample("Penguin").poster)
             let extra=ModuleSpec(kind:.image,image:try PackageImport.loadSample("Otter").poster)
             photos.template.composition?.modules.append(extra)

@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "id": "8EC9E6D4-7F05-5882-ADF8-C92193F5464C",
+  "version": 1,
+  "name": "每周收支差额",
+  "summary": "手填示例 · 元",
+  "parameters": [],
+  "template": {
+    "title": {
+      "fallback": {
+        "type": "text",
+        "text": "每周收支差额"
+      }
+    },
+    "metric": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "subtitle": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "footer": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "accent": {
+      "fallback": {
+        "type": "color",
+        "text": "#803F32"
+      }
+    },
+    "background": {
+      "fallback": {
+        "type": "color",
+        "text": "#F4E6DD"
+      }
+    },
+    "animated": {
+      "fallback": {
+        "type": "boolean",
+        "bool": false
+      }
+    },
+    "intensity": {
+      "fallback": {
+        "type": "option",
+        "text": "medium"
+      }
+    },
+    "kind": "composition",
+    "composition": {
+      "layout": "vertical",
+      "spacing": 6,
+      "modules": [
+        {
+          "id": "FF3E2E1A-174B-5A96-9D2E-A6711E8A54B8",
+          "kind": "title",
+          "scale": "medium",
+          "value": {
+            "fallback": {
+              "type": "text",
+              "text": "每周收支差额"
+            }
+          }
+        },
+        {
+          "id": "1D42A9F3-6217-5053-B652-DE7B39AD303E",
+          "kind": "barChart",
+          "scale": "medium",
+          "samples": [
+            320,
+            -70,
+            105,
+            0,
+            -40,
+            280
+          ],
+          "caption": {
+            "fallback": {
+              "type": "text",
+              "text": "手填示例 · 元"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

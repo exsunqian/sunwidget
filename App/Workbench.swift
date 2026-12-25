@@ -182,8 +182,8 @@ extension HostStore {
         _=try HostRepository.update{s in
             guard let j=s.packages.firstIndex(where:{$0.id==p.id}),s.packages[j].version==expectedVersion,
                   p.version==expectedVersion,expectedVersion<999_999 else{throw HostError.conflict("版本已变化，请重开工作台；草稿仍保留。")}
-            var next=p;next.version=expectedVersion+1;s.packages[j]=next;s.pending=nil
-            // Existing overrides and identifiers are never cleared just to make a save succeed.
+            var next=p;next.version=expectedVersion+1;s.packages[j]=next;s.pruneWorkSettings(for:p.id);s.pending=nil
+            // Keep user-created IDs and ordinary overrides; only revoke orphaned private work inputs.
             try s.validate()
             for i in s.instances where i.packageID==p.id {
                 _=try WidgetCompiler.compile(package:next,instance:i,globals:s.globalValues,component:s.componentValues[p.id] ?? [:],revision:max(1,i.revision),publicationID:i.id,createdAt:Date())
@@ -234,6 +234,7 @@ extension HostStore {
         }
         var icon:String{switch self{case .title:return "textformat";case .metric:return "number";case .subtitle:return "text.alignleft";case .footer:return "text.below.photo"}}
     }
+    @State private var cleanupMessage:String?
     var dirty:Bool{initial != doc}
     var body:some View{
         NavigationStack{
@@ -266,16 +267,18 @@ extension HostStore {
                 ToolbarItem(placement:.cancellationAction){Button("关闭"){close()}}
                 ToolbarItemGroup(placement:.primaryAction){
                     Button{popUndo()}label:{Image(systemName:"arrow.uturn.backward")}.disabled(undo.isEmpty).accessibilityLabel("撤销")
-                    Button("保存"){confirm=true}.disabled(problem != nil || !dirty).buttonStyle(.glassProminent)
+                    Button("保存"){
+                        do{let next=try WorkshopCodec.decode(doc);cleanupMessage=store.package(for:componentID).flatMap{WorkshopWorkPrivacy.warning(before:$0,after:next)};confirm=true}catch{action=error.localizedDescription}
+                    }.disabled(problem != nil || !dirty).buttonStyle(.glassProminent)
                 }
             }
             .onAppear{boot()}
             .onDisappear{persist()}
             .task(id:doc){guard base>0 else{return};try? await Task.sleep(nanoseconds:380_000_000);guard !Task.isCancelled else{return};check();persist()}
             .confirmationDialog("保存到当前组件？",isPresented:$confirm,titleVisibility:.visible){
-                Button("保存修改"){commit()}
+                if cleanupMessage != nil{Button("清除相关私有设置并保存",role:.destructive){commit()}}else{Button("保存修改"){commit()}}
                 Button("取消",role:.cancel){}
-            }message:{Text("保留同一组件及其所有实例。实例自己的参数设置仍然优先。")}
+            }message:{Text(cleanupMessage ?? "保留同一组件及其所有实例。实例自己的参数设置仍然优先。")}
             .sheet(isPresented:$library){assets}
             .sheet(isPresented:$moduleLibrary,onDismiss:{if let pendingRecipe{recipeSelection=pendingRecipe;self.pendingRecipe=nil}}){moduleCatalog}
             .sheet(item:$moduleEdit){m in
@@ -296,7 +299,7 @@ extension HostStore {
             }message:{Text("这会替换布局与图形。组件、实例标识及原参数数据会保留，但新布局可能不再引用原绑定。可以撤销。模板先使用示例值，之后可手填或绑定现有参数。照片模板是内置示例图，点图像模块即可更换本地图片。")}
             .sheet(item:$field){s in fieldEditor(s)}
             .alert("跳到第几行？",isPresented:$lineBox){TextField("行号",text:$lineInput).keyboardType(.numberPad);Button("定位"){jump=max(1,Int(lineInput) ?? 1);jumpID+=1};Button("取消",role:.cancel){}}
-            .alert("已保存到组件",isPresented:$saved){Button("完成"){dismiss()};Button("继续编辑",role:.cancel){}}message:{Text("原来的实例和独立设置均已保留。此提示不代表桌面已完成刷新。")}
+            .alert("已保存到组件",isPresented:$saved){Button("完成"){dismiss()};Button("继续编辑",role:.cancel){}}message:{Text(cleanupMessage == nil ? "原来的实例和独立设置均已保留。此提示不代表桌面已完成刷新。":"组件已保存，相关私有设置已按确认清除。请对已同步的实例重新同步；系统可能暂时显示旧画面。")}
         }
     }
     @ViewBuilder private var preview:some View{
@@ -431,7 +434,7 @@ extension HostStore {
                 if action.hasPrefix("未应用修改"){Section{Label(action,systemImage:"exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)}}
                 if libraryTab == 0{
                     if package?.template.kind != .composition{Section{Text("插入模块会转为组合布局，保留兼容的文字及本地图片。雨窗动效不能与组合布局叠加，可撤销。").font(.footnote).foregroundStyle(.secondary)}}
-                    ForEach(["文本与图形","日期与日历","手填图表","进度与倒计时","布局辅助"],id:\.self){section in
+                    ForEach(["文本与图形","日期与日历","班表与收入","手填图表","进度与倒计时","布局辅助"],id:\.self){section in
                         let matches=moduleKinds(section).filter{matchesCatalog([$0.label,moduleDescription($0),section,$0.rawValue])}
                         if !matches.isEmpty { Section(section){
                             ForEach(matches,id:\.rawValue){kind in
@@ -450,7 +453,7 @@ extension HostStore {
                         return ok ? nil : action
                     }
                 }else{
-                    ForEach(["日历与节奏","手填数据图","日常与专注","目标与时间","展示与生活"],id:\.self){section in
+                    ForEach(["班表与收入","日历与节奏","手填数据图","日常与专注","目标与时间","展示与生活"],id:\.self){section in
                         let matches=WorkshopRecipe.allCases.filter{$0.group==section && matchesCatalog([$0.group,$0.label,$0.detail,$0.rawValue])}
                         if !matches.isEmpty { Section(section){
                             ForEach(matches){recipe in
@@ -463,7 +466,7 @@ extension HostStore {
                     }
                     if !WorkshopRecipe.allCases.contains(where:{matchesCatalog([$0.group,$0.label,$0.detail,$0.rawValue])}){emptySearch}
                 }
-                Section{Text("内置模块使用受限声明，代码与可视模式共用同一份内容；不运行任意脚本。日期、星期和刷新时刻采用设备当地时间，日历与日期点阵不访问日程，倒计时采用系统时间，折线/柱图使用手填数列，其余内容为手填，不连接银行、健康或天气服务。").font(.footnote).foregroundStyle(.secondary)}
+                Section{Text("内置模块使用受限声明，代码与可视模式共用同一份内容；不运行任意脚本。日期、星期和刷新时刻采用设备当地时间，日历与日期点阵不访问日程，倒计时采用系统时间，折线/柱图使用手填数列，班表和月薪需在本机参数中心单独设置；不连接银行、健康或天气服务。").font(.footnote).foregroundStyle(.secondary)}
             }.searchable(text:$catalogQuery,prompt:"搜索模块或模板")
             .navigationTitle("模块库").navigationBarTitleDisplayMode(.inline)
             .toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){moduleLibrary=false}}}
@@ -473,6 +476,7 @@ extension HostStore {
         switch section {
         case "文本与图形":return [.title,.text,.symbol,.image]
         case "日期与日历":return [.monthGrid,.weekStrip,.monthDots,.date,.weekday,.clock]
+        case "班表与收入":return [.offDutyCountdown,.earnedToday]
         case "手填图表":return [.sparkline,.barChart]
         case "进度与倒计时":return [.linearProgress,.ringProgress,.countdown]
         default:return [.divider,.space]
@@ -483,12 +487,14 @@ extension HostStore {
         return query.isEmpty || fields.contains{$0.localizedCaseInsensitiveContains(query)}
     }
     private func moduleKindsMatchingSection(_ kind:ModuleKind)->Bool{
-        ["文本与图形","日期与日历","手填图表","进度与倒计时","布局辅助"].contains{moduleKinds($0).contains(kind) && matchesCatalog([$0])}
+        ["文本与图形","日期与日历","班表与收入","手填图表","进度与倒计时","布局辅助"].contains{moduleKinds($0).contains(kind) && matchesCatalog([$0])}
     }
     private var emptySearch:some View {
         Text("没有匹配项，试试“月历”或“手填”。").font(.footnote).foregroundStyle(.secondary)
     }
     private func moduleSummary(_ module:ModuleSpec)->String{
+        if module.kind == .offDutyCountdown{return "本机班表 · 北京时间"}
+        if module.kind == .earnedToday{return "实例月薪 · 本机估算"}
         if let samples=module.samples{return "手填 · \(samples.count) 个数据点"}
         if [.monthGrid,.weekStrip,.monthDots].contains(module.kind){return "系统日期 · 不读取日程"}
         return module.value?.fallback.display ?? (module.image != nil ? "本地图片":module.kind.label)
@@ -631,6 +637,8 @@ private func moduleIcon(_ kind:ModuleKind)->String{
     case .monthDots:return "circle.grid.3x3.fill"
     case .sparkline:return "chart.line.uptrend.xyaxis"
     case .barChart:return "chart.bar.xaxis"
+    case .offDutyCountdown:return "figure.walk"
+    case .earnedToday:return "yensign.circle"
     case .countdown:return "timer"
     }
 }
@@ -649,6 +657,8 @@ private func moduleDescription(_ kind:ModuleKind)->String{
     case .monthDots:return "以圆点显示本月日期进度，不是打卡记录"
     case .sparkline:return "趋势折线 · 1–31 个手填数字"
     case .barChart:return "正负柱图 · 1–31 个手填数字，含零基线"
+    case .offDutyCountdown:return "本机班表 · 今日上下班与休息；无需日历权限"
+    case .earnedToday:return "当日工资估算 · 实例月薪和当月实际工作日；不读取银行"
     case .countdown:return "设定目标日期 · 系统倒计时"
     }
 }
@@ -902,6 +912,13 @@ private struct WorkshopModuleEditor:View{
         case .sparkline,.barChart:
             seriesEditor
             captionEditor
+        case .offDutyCountdown,.earnedToday:
+            Section("数据来源"){
+                Label("班表与时间使用北京时间",systemImage:"calendar")
+                Text(module.kind == .earnedToday ? "在参数中心 → 按实例设置工资。未填写时显示未设置；金额为估算，不是实际入账。" : "先在参数中心 → 通用设置班表，也可为单个实例覆盖。节假日与调班按已收录年份计算。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Text("工作台预览不读取实例私有数据；保存后在实例详情查看。").font(.footnote).foregroundStyle(.secondary)
+            }
         case .monthGrid,.weekStrip,.monthDots:
             Section("日期来源"){
                 Label("使用设备当地日期",systemImage:"calendar").font(.subheadline)

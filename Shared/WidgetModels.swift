@@ -218,7 +218,7 @@ enum ModuleScale:String,Codable,CaseIterable,Identifiable {
 }
 enum ModuleKind:String,Codable,CaseIterable,Identifiable {
     case title,text,symbol,image,divider,space,linearProgress,ringProgress,date,weekday,clock,countdown
-    case monthGrid,weekStrip,monthDots,sparkline,barChart
+    case monthGrid,weekStrip,monthDots,sparkline,barChart,offDutyCountdown,earnedToday
     var id:String{rawValue}
     var label:String{
         switch self{
@@ -226,6 +226,7 @@ enum ModuleKind:String,Codable,CaseIterable,Identifiable {
         case .divider:return "分隔";case .space:return "间距";case .linearProgress:return "线形进度";case .ringProgress:return "环形进度"
         case .monthGrid:return "公历月历";case .weekStrip:return "本周日期";case .monthDots:return "月度日期点阵"
         case .sparkline:return "手动趋势线";case .barChart:return "正负柱图"
+        case .offDutyCountdown:return "下班倒计时";case .earnedToday:return "今日工资估算"
         case .date:return "日期";case .weekday:return "星期";case .clock:return "刷新时刻";case .countdown:return "倒计时"
         }
     }
@@ -236,6 +237,7 @@ enum ModuleKind:String,Codable,CaseIterable,Identifiable {
         default:return nil
         }
     }
+    var isWork:Bool{self == .offDutyCountdown || self == .earnedToday}
     var isChart:Bool{self == .sparkline || self == .barChart}
     var isCalendar:Bool{self == .monthGrid || self == .weekStrip || self == .monthDots}
     var supportsCaption:Bool{self == .linearProgress || self == .ringProgress || self == .countdown || isChart}
@@ -300,6 +302,7 @@ struct ResolvedComposition:Codable,Equatable {
     let gradient:[String]?
     let cornerRadius:Double
     let modules:[ResolvedModule]
+    var workReadout:WorkReadout?=nil
 }
 // Public, offline display math shared by previews and WidgetKit.
 // A civil day is not necessarily 86,400 seconds. Honor the user's preferred
@@ -395,6 +398,7 @@ enum CompositionClock {
                 deadlines.append(max(end,now.addingTimeInterval(300)))
             }
         }
+        if let w=c.workReadout,let boundary=w.nextRefresh(after:now,needsPay:kinds.contains(.earnedToday)){deadlines.append(boundary)}
         return deadlines.min()
     }
 }
@@ -468,6 +472,10 @@ enum CompositionValidator {
         }
     }
     static func resolved(_ c:ResolvedComposition)throws{
+        if let w=c.workReadout{
+            guard c.modules.contains(where:{$0.kind.isWork}) else{throw HostError.invalid("无班次模块的快照不可含班表")}
+            try w.validate(needsPay:c.modules.contains(where:{$0.kind == .earnedToday}))
+        }
         try layout(c.spacing,c.cornerRadius,c.modules.count,c.modules.map(\.id))
         if let colors=c.gradient{
             guard (2...3).contains(colors.count) else{throw HostError.invalid("渐变数量")}
@@ -542,6 +550,7 @@ struct CompositionGeometry:Equatable {
             case .image:base=36
             case .ringProgress:base=m.caption == nil ? 44:60
             case .linearProgress:base=m.caption == nil ? 20:34
+            case .offDutyCountdown,.earnedToday:base=44
             case .clock:base=30
             case .countdown:base=m.caption == nil ? 24:36
             case .title:base=22
@@ -807,8 +816,17 @@ enum WidgetCodec {
     }
     private static func compositionShape(_ object:Any?,resolved:Bool)throws {
         guard let object=nonNull(object) else{return}
-        let c=try keys(object,resolved ? ["layout","spacing","gradient","cornerRadius","modules"]:["layout","spacing","appearance","modules"])
+        let c=try keys(object,resolved ? ["layout","spacing","gradient","cornerRadius","modules","workReadout"]:["layout","spacing","appearance","modules"])
         guard let ms=c["modules"] as? [Any],(1...12).contains(ms.count) else{throw HostError.invalid("组合模块数组或数量")}
+        if resolved,let incoming=nonNull(c["workReadout"]){
+            let w=try keys(incoming,["start","days","salaryEnabled"])
+            guard let days=w["days"] as? [Any], days.count<=WorkReadout.limit else{throw HostError.invalid("班次缓存超过14日")}
+            for anyDay in days{
+                let day=try keys(anyDay,["date","shifts","dailyEstimate"])
+                guard let shifts=day["shifts"] as? [Any],shifts.count<=8 else{throw HostError.invalid("班次片段上限")}
+                for shift in shifts{_=try keys(shift,["start","end"])}
+            }
+        }
         if !resolved,let appearance=nonNull(c["appearance"]){
             let a=try keys(appearance,["gradient","cornerRadius"])
             if let g=nonNull(a["gradient"]){
@@ -890,7 +908,8 @@ enum WidgetCompiler {
         }
     }
     static func compile(package p:ComponentPackage,instance i:InstanceRecord,globals:[String:ParameterValue],
-                        component:[String:ParameterValue],revision:Int,publicationID:UUID,createdAt:Date)throws->RenderPlan {
+                        component:[String:ParameterValue],revision:Int,publicationID:UUID,createdAt:Date,
+                        workProfile:LocalWorkProfile?=nil,monthlyPay:String?=nil,workDate:Date?=nil)throws->RenderPlan {
         try SchemaValidator.package(p)
         guard i.packageID==p.id else{throw HostError.invalid("实例组件关系")}
         let fields=resolve(package:p,instance:i,globals:globals,component:component)
@@ -911,7 +930,14 @@ enum WidgetCompiler {
                             accent:binding(t.accent).text ?? "#84D3E4",background:binding(t.background).text ?? "#182C37",
                             kind:t.kind,intensity:mode,animationRequested:animation,
                             frames:(0..<count).map{frame(index:$0,intensity:mode)},poster:p.poster,
-                            composition:try t.composition.map{try CompositionValidator.compile($0,values:resolved)})
+                            composition:try t.composition.map{definition in
+                                var out=try CompositionValidator.compile(definition,values:resolved)
+                                if out.modules.contains(where:{$0.kind.isWork}){
+                                    out.workReadout=try WorkReadout.make(profile:workProfile,monthlyPay:monthlyPay,
+                                        needsPay:out.modules.contains(where:{$0.kind == .earnedToday}),at:workDate ?? createdAt)
+                                }
+                                return out
+                            })
         try SchemaValidator.plan(plan);return plan
     }
     // Every frame contains its complete set of visible rain strokes. Each

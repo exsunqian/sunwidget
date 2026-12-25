@@ -140,6 +140,49 @@ struct ImportChecks {
         let plist=try PropertyListSerialization.data(fromPropertyList:info,format:.xml,options:0)
         try plist.write(to:contentsURL.appendingPathComponent("Info.plist"))
         guard let animalBundle=Bundle(url:bundleURL) else{throw CheckFailure.failed("cannot locate bundled test resources")}
+        // These installed-by-user samples carry only module declarations. The sensitive
+        // inputs are intentionally not importable at package, template or module level.
+        var editingTime=WorkSessionDraft()
+        editingTime.start=" 9：04 ";editingTime.end="12:20"
+        let inputTime=try editingTime.segment()
+        try check(inputTime == LocalWorkSegment(start:544,end:740),"editor parses local 24-hour clock, including full-width colon")
+        for invalid in ["24:12","", "09:60","-1:00","9:5","1e1:10"]{
+            editingTime.start=invalid
+            try rejected("invalid time input is not silently replaced"){_=try editingTime.segment()}
+        }
+        let firstSeason=LocalWorkSeason(month:2,day:15,segments:[.init(start:544,end:740),.init(start:811,end:990)])
+        let roundSeason=try WorkSeasonDraft(firstSeason).season()
+        try check(roundSeason == firstSeason,"season, time intervals and unpaid gap round trip in editor")
+        let firstException=LocalWorkException(date:"2027-03-07",working:false)
+        try check(WorkExceptionDraft(firstException).exception==firstException,"exception date and rest override remain in Shanghai on reopen")
+        let oneShift=try WorkshopRecipe.workDeparture.applying(to:blank,now:date)
+        let payOnly=try WorkshopRecipe.workEarnings.applying(to:blank,now:date)
+        let both=try WorkshopAssembly.appending(.init(kind:.offDutyCountdown),to:payOnly)
+        try check(WorkshopWorkPrivacy.warning(before:oneShift,after:both)==nil,"adding a second work module never warns of data erasure")
+        try check(WorkshopWorkPrivacy.warning(before:both,after:oneShift)?.contains("本机月薪")==true,"last salary module warns before isolated amount deletion")
+        try check(WorkshopWorkPrivacy.warning(before:both,after:blank)?.contains("独立班表及月薪")==true,"removing every work module warns before package-wide privacy revocation")
+        let workExamples=root.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples/Workday")
+        for (filename,kind,recipe) in [("OffDuty",ModuleKind.offDutyCountdown,WorkshopRecipe.workDeparture),
+                                        ("EarnedToday",.earnedToday,.workEarnings)] {
+            let external=try PackageImport.read(workExamples.appendingPathComponent(filename+".wpack"))
+            let module=external.template.composition?.modules.first
+            try check(external.parameters.isEmpty && external.poster==nil && module?.kind==kind && module?.value==nil && module?.samples==nil,"real work sample contains a module declaration only: "+filename)
+            let fromRecipe=try recipe.applying(to:blank,now:date)
+            try check(fromRecipe.template.composition?.modules.map(\.kind)==[kind] && fromRecipe.parameters==blank.parameters,"workbench quick recipe opens matching local work kind: "+filename)
+            let portable=try PackageImport.encoded(external)
+            let reopened=try PackageImport.decode(portable)
+            try check(reopened==external,"declaration-only file survives export and reopen: "+filename)
+            let pair=try WorkshopAssembly.appending(.init(kind:.text,value:.init(parameterID:nil,fallback:.string("便签"))),to:external)
+            try check(pair.id==external.id && pair.template.composition?.modules.first?.id==module?.id,"manual mixed layout preserves original work module identity")
+            for key in ["monthlyPay","sharedWorkProfile","dailyEstimate","workPayload"] {
+                var file=try JSONSerialization.jsonObject(with:portable) as! [String:Any]
+                var template=file["template"] as! [String:Any];var composition=template["composition"] as! [String:Any]
+                var modules=composition["modules"] as! [[String:Any]];modules[0][key]="test-marker"
+                composition["modules"]=modules;template["composition"]=composition;file["template"]=template
+                let bad=try JSONSerialization.data(withJSONObject:file)
+                try rejected("work module refuses private snapshot/input field "+key){_=try PackageImport.decode(bad)}
+            }
+        }
         let structured=try WorkshopRecipe.cashFlow.applying(to:blank,now:date)
         var hashes=Set<String>()
         for finish in AnimalFinish.allCases{

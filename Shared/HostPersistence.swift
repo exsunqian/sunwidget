@@ -59,6 +59,9 @@ struct HostState:Codable,Equatable {
     var instances:[InstanceRecord]=[]
     var globalValues:[String:ParameterValue]=[:]
     var componentValues:[UUID:[String:ParameterValue]]=[:]
+    var sharedWorkProfile:LocalWorkProfile?=nil
+    var instanceWorkProfiles:[UUID:LocalWorkProfile]?=nil
+    var privateMonthlyPay:[UUID:String]?=nil
     var selected:UUID?
     var pending:StagedPublication?
     var lastRequest:PublicationReceipt?
@@ -76,6 +79,13 @@ struct HostState:Codable,Equatable {
               !packages.contains(where:{BuiltinCatalog.isReservedPackage($0.id)}),
               !instances.contains(where:{BuiltinCatalog.isReservedInstance($0.id)})
         else{throw HostError.invalid("本地状态版本、数量或重复ID")}
+        if let profile=sharedWorkProfile{_=try profile.engine()}
+        for (id,profile) in instanceWorkProfiles ?? [:]{
+            guard let i=instance(id),package(i.packageID)?.template.composition?.modules.contains(where:{$0.kind.isWork})==true else{throw HostError.invalid("无工作模块的实例班表")};_=try profile.engine()
+        }
+        for (id,amount) in privateMonthlyPay ?? [:]{
+            guard let i=instance(id),package(i.packageID)?.template.composition?.modules.contains(where:{$0.kind == .earnedToday})==true else{throw HostError.invalid("无工资模块的实例金额")};_=try MonthlyPay(cny:amount)
+        }
         var declarations:[String:ParameterDefinition]=[:]
         for p in packages{
             try SchemaValidator.package(p)
@@ -148,14 +158,18 @@ struct HostState:Codable,Equatable {
             throw HostError.unavailable("该实例不存在，请返回主应用确认")
         }
         let staged:StagedPublication
-        if let current=pending,current.request.instanceID==instanceID {
+        // For a work widget, an explicit sync on a later Shanghai day must
+        // produce a fresh bounded horizon. Ordinary same-day retries stay idempotent.
+        let work=p.template.composition?.modules.contains(where:{$0.kind.isWork})==true
+        if let current=pending,current.request.instanceID==instanceID,
+           !work || CivilDay.calendar.isDate(current.request.stagedAt,inSameDayAs:now){
             staged=current
         }else{
             let i=instances[j]
             guard i.revision<999_999 else{throw HostError.invalid("实例版本上限")}
             let revision=i.revision+1, publication=UUID()
             let plan=try WidgetCompiler.compile(package:p,instance:i,globals:globalValues,component:componentValues[p.id] ?? [:],
-                                                revision:revision,publicationID:publication,createdAt:now)
+                                                revision:revision,publicationID:publication,createdAt:now,workProfile:instanceWorkProfiles?[i.id] ?? sharedWorkProfile,monthlyPay:privateMonthlyPay?[i.id])
             let bytes=try WidgetCodec.encodePlan(plan)
             let r=PublicationRequest(instanceID:i.id,revision:revision,publicationID:publication,byteCount:bytes.count,sha256:WidgetCodec.sha256(bytes),stagedAt:now)
             staged=StagedPublication(request:r,data:bytes)
@@ -165,6 +179,19 @@ struct HostState:Codable,Equatable {
         let r=staged.request
         lastRequest=PublicationReceipt(instanceID:r.instanceID,revision:r.revision,publicationID:r.publicationID,byteCount:r.byteCount,sha256:r.sha256,requestedAt:now)
         return staged
+    }
+    // Called only after saving a visual/raw layout edit. If a package no
+    // longer declares the corresponding sensitive module, do not keep an
+    // invisible per-instance salary or let adding it back re-enable sharing.
+    mutating func pruneWorkSettings(for packageID:UUID){
+        let mods=package(packageID)?.template.composition?.modules ?? []
+        let keepPay=mods.contains{$0.kind == .earnedToday},keepLocal=mods.contains{$0.kind.isWork}
+        for i in instances where i.packageID==packageID {
+            if !keepPay{privateMonthlyPay?.removeValue(forKey:i.id)}
+            if !keepLocal{instanceWorkProfiles?.removeValue(forKey:i.id)}
+        }
+        if privateMonthlyPay?.isEmpty==true {privateMonthlyPay=nil}
+        if instanceWorkProfiles?.isEmpty==true {instanceWorkProfiles=nil}
     }
     mutating func pruneGlobals(){
         let allowed=Set(packages.flatMap(\.parameters).filter(\.allowsGlobal).map(\.id))

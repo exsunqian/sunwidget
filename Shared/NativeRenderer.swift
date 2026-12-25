@@ -295,6 +295,52 @@ private struct SampleTile:View {
 }
 
 
+private struct WorkdayTile:View {
+    let kind:ModuleKind, date:Date, readout:WorkReadout?, foreground:Color,accent:Color
+    let width:CGFloat,height:CGFloat,scale:CGFloat
+    private func clock(_ date:Date)->String{
+        let t=CivilDay.calendar.dateComponents([.hour,.minute],from:date)
+        return String(format:"%02d:%02d",t.hour ?? 0,t.minute ?? 0)
+    }
+    private func cash(_ n:Decimal)->String {
+        let f=NumberFormatter();f.locale=Locale(identifier:"zh_CN")
+        f.numberStyle = .decimal;f.minimumFractionDigits=2;f.maximumFractionDigits=2
+        return "¥"+(f.string(from:NSDecimalNumber(decimal:n)) ?? NSDecimalNumber(decimal:n).stringValue)
+    }
+    private var typ:Font{.system(size:max(10,min(21*scale,height*0.46,width*0.21)),weight:.semibold,design:.rounded)}
+    private func lines(_ heading:String,_ value:String,_ note:String)->some View{
+        VStack(alignment:.leading,spacing:2){
+            if height>=39{Text(verbatim:heading).font(.system(size:max(8,min(11*scale,width*0.16)),weight:.medium,design:.rounded)).foregroundStyle(foreground)}
+            Text(verbatim:value).font(typ).monospacedDigit().foregroundStyle(accent)
+            if height>=51 && width>=80{Text(verbatim:note).font(.system(size:9,weight:.regular,design:.rounded)).foregroundStyle(foreground)}
+        }.lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth:.infinity,alignment:.leading)
+         .accessibilityElement(children:.ignore).accessibilityLabel(Text(verbatim:heading))
+         .accessibilityValue(Text(verbatim:value+"，"+note))
+    }
+    @ViewBuilder var body:some View{
+        if let readout,let r=readout.reading(at:date){
+            if kind == .earnedToday {
+                if !readout.salaryEnabled{lines("今日工资估算","未设置月薪","在本实例填写月薪后启用")}
+                else if let n=r.amount {
+                    let state:String = r.phase == .onBreak ? "休息中 · 暂停累计":r.phase == .afterWork ? "已下班":r.phase == .dayOff ? "休息日":r.phase == .beforeWork ? "未上班":"工作中"
+                    lines("今日工资 · 估算",cash(n),state+" · 截至"+clock(date)).privacySensitive()
+                }else{lines("今日工资估算","本月无有效工作日","无法按月薪估算")}
+            }else if (r.phase == .working || r.phase == .onBreak),let stop=r.stops,stop>date{
+                VStack(alignment:.leading,spacing:2){
+                    Text(r.phase == .onBreak ? "休息中 · 距下班":"距离下班").font(.system(size:10,weight:.medium,design:.rounded)).foregroundStyle(foreground)
+                    Text(timerInterval:date...stop,pauseTime:stop,countsDown:true,showsHours:true).font(typ).monospacedDigit().foregroundStyle(accent)
+                        .accessibilityLabel("距离下班")
+                    if height>=54 && width>=80{Text(verbatim:"下班 "+clock(stop)+" · 北京时间").font(.system(size:9,design:.rounded)).foregroundStyle(foreground)}
+                }.lineLimit(1).minimumScaleFactor(0.60).frame(maxWidth:.infinity,alignment:.leading)
+            }else if r.phase == .dayOff{lines("今日班次","休息日","今天不累计工时")}
+            else if r.phase == .beforeWork,let next=r.nextBoundary{lines("今日班次",clock(next)+" 上班","北京时间 · 尚未开始")}
+            else if r.phase == .afterWork{lines("今日班次","已下班",r.stops.map{clock($0)+" 结束"} ?? "今日班次结束")}
+            else{lines("今日班次","时间不可用","")}
+        }else if readout != nil{lines(kind.label,WorkReadout.unavailable(at:date),"不对未知日期推算")}
+        else{lines(kind.label,"未设置班表","请在 App 实例设置工时")}
+    }
+}
+
 private struct NativeModuleView:View {
     let module:ResolvedModule
     let date:Date
@@ -302,6 +348,7 @@ private struct NativeModuleView:View {
     let accent:Color
     let width:CGFloat
     let height:CGFloat
+    var workReadout:WorkReadout?=nil
     private var scale:CGFloat{module.scale == .small ? 0.83:module.scale == .large ? 1.15:1}
     private var textColor:Color{accent}
     private var textSize:CGFloat{max(9,min(16*scale,height*0.82,width*0.32))}
@@ -398,6 +445,7 @@ private struct NativeModuleView:View {
                     .monospacedDigit()
             }
         case .monthGrid,.weekStrip,.monthDots:CalendarTile(kind:module.kind,date:date,foreground:foreground,accent:accent,width:width,height:height)
+        case .offDutyCountdown,.earnedToday:WorkdayTile(kind:module.kind,date:date,readout:workReadout,foreground:foreground,accent:accent,width:width,height:height,scale:scale)
         case .sparkline,.barChart:SampleTile(module:module,foreground:foreground,accent:accent,width:width,height:height)
         case .countdown:timer()
         }
@@ -446,7 +494,7 @@ private struct CompositionNativeView:View {
                         HStack(spacing:CGFloat(composition.spacing)){
                             ForEach(metrics.rows[row].map{composition.modules[$0]}){m in
                                 NativeModuleView(module:m,date:renderedAt,foreground:foreground,
-                                                 accent:ink(m),width:CGFloat(metrics.cellWidth),height:height)
+                                                 accent:ink(m),width:CGFloat(metrics.cellWidth),height:height,workReadout:composition.workReadout)
                                     .frame(width:CGFloat(metrics.cellWidth),height:height)
                                     .clipped()
                             }

@@ -7,7 +7,7 @@
 沿用既有 `WorkshopCodec → PackageImport → WidgetCompiler/RenderPlan → NativeModuleView` 管线：包在离线设备上仍然可重开；独立的图片标识与原图字节随导出保留，无远端资源URL。入包 ≤1MiB/每图≤256KiB/最多12模块预算不放宽。该能力不负责连续动画、第三方角色素材或桌面原生玻璃。验收证据见[图鉴与检查](animals/README.md)。
 
 
-**维护基线：0.3.0 候选源码。** 0.2 的真实历史保持不变；本次组合模块代码已新增，完整 Apple SDK 编译与真机验收尚待 CI/设备。不是所有功能已经完成的声明。
+**维护基线：0.5.0（13）工作日候选源码。** 0.2 的真实历史保持不变；本次组合模块代码已新增，完整 Apple SDK 编译与真机验收尚待 CI/设备。不是所有功能已经完成的声明。
 
 ## 一、模块及执行边界
 
@@ -177,3 +177,17 @@ Debug-only “实验·配置文件接力”尝试通过公开 IntentFile 动态�
 - **兼容**：旧 v1 包、快照与原有 每个作品最多 12 个模块的限制不变；旧宿主不识别新 kind 会拒绝，不承诺向旧客户端导入。工作日／薪资（见 [后续设计](SCHEDULE-MODULE-DESIGN.md)）及系统日历授权未实现。
 
 [选择/实现依据](ECOSYSTEM-RESEARCH-2026-12-25.md) · [配方与工作台](changes/ECOSYSTEM-EDITOR.md) · [例包](../Examples/Daybook/README.md)
+
+## 0.5.0 · 本地工作班表、下班时间与今日工资估算
+
+`工作台／.wpack` 只声明 `offDutyCountdown` 或 `earnedToday` 及通用显示样式。两种类型都不接受工资、工作日、例外日期或执行代码。主 App 的参数中心保存共享班表；实例可继承或覆盖工作班表，月薪是独立、显式选择启用的本地输入，不跨实例复制。编辑器模板不注入假数。
+
+域层固定北京时间（Asia/Shanghai），支持 1–12 个季节、每日 1–8 段非跨午夜的有效时段、ISO 工作星期和整日例外。先核实官方年度覆盖，再处理本地例外、调休和普通星期。日薪 = 月薪 / 当月实际工作日；今日估算在有效时段累计，午休/节假日暂停；休息、未配置、显式零元、全月没有工日、未知年度是不同状态。倒计时则按墙上时钟到实际下班点，包含期间尚未结束的休息。
+
+`HostStore → WidgetCompiler → WorkReadout → 既有 AppIntent / PlanCache → NativeRenderer`。对包含工作的作品，主 App 从操作发生日生成最多 **14 个连续自然日**的本地快照（未知年份前截断）；不含真实月薪、例外原因或全量班表。仅经本实例启用的薪资模块会发送可派生收入的日额，不是匿名数据：结合工日可推断原薪资。普通组件与只显示下班时间的模块不会传工资。工资界面按 WidgetKit 条目生成时刻计算、标为估算；有效工作期间向系统建议最多每 15 分钟刷新，另请求班次边界/午夜。系统可能延迟；下班倒计时使用有结束时间的原生 `Text(timerInterval:)`，不是高频 JS/后台循环。
+
+过期需显式同步更新未来窗口，不读主 App 容器，不猜测日期。含工作数据的快照不保留“上一版”，不能在桌面回退；成功同步后旧敏感快照移出索引、清理可删的旧文件。断网可用。改/清工资后需要重新同步；失败不算撤回，iOS 仍可能显示之前的系统快照，不能承诺立即抹除。工资路径标为隐私敏感，不等于加密或设备解锁后自动遮挡。
+
+[调休数据与来源](SCHEDULE-MODULE-DESIGN.md) · [本机配置和实例](changes/WORKDAY-EDITOR.md) · [示例包](../Examples/Workday/) · [验收范围](WORKDAY-WIDGET-QA.md)
+
+主应用的个人设置保存在沙箱 Application Support 的结构化文件中，不是应用层端到端加密。软件不主动上传工资或班表；是否随系统备份取决于设备设置。参考 [Apple：Using the file system effectively](https://developer.apple.com/documentation/foundation/using-the-file-system-effectively)。

@@ -709,6 +709,7 @@ private struct ParameterCenterPage: View {
     @State private var renameInstance=false
     @State private var createInstance=false
     @State private var didPreviewColor=false
+    @State private var workTarget:WorkEditTarget?
     private var chosenPackage:UUID? {
         if let p=packageID,store.package(for:p) != nil{return p}
         if let selected=store.selectedInstanceID,let r=store.instances.first(where:{$0.id==selected}){return r.packageID}
@@ -760,6 +761,7 @@ private struct ParameterCenterPage: View {
         }.hostPageBackground().navigationTitle("").navigationBarTitleDisplayMode(.inline).toolbar(.hidden,for:.navigationBar)
         .sheet(item:$edit){r in ParameterEditSheet(request:r,onSave:{v in try save(r,v)},onReset:r.hasOverride ? {try save(r,nil)}:nil)}
         .sheet(isPresented:$custom){if let id=chosenInstance {CustomParameterSheet{d in try store.addCustomParameter(instanceID:id,definition:d)}}}
+        .sheet(item:$workTarget){WorkSettingsSheet(store:store,target:$0)}
         .sheet(isPresented:$renamePackage){if let id=chosenPackage,let p=store.package(for:id){NameSheet(title:"组件名称",initial:p.name){n in try store.renamePackage(id,name:n)}}}
         .sheet(isPresented:$renameInstance){if let id=chosenInstance,let r=store.instances.first(where:{$0.id==id}){NameSheet(title:"实例名称",initial:r.name){n in try store.renameInstance(id,name:n)}}}
         .sheet(isPresented:$createInstance){if let id=chosenInstancePackage,let p=store.package(for:id){NameSheet(title:"新增独立实例",initial:p.name+" \(groupInstances.count+1)"){n in
@@ -778,6 +780,7 @@ private struct ParameterCenterPage: View {
         }
     }
     @ViewBuilder private var globalContent:some View {
+        WorkSettingsLink(title:"共享工作班表",subtitle:store.sharedWorkProfile() == nil ? "未设置 · 选择工作日、工作时段与午休" : "已设置 · 按年循环，可单列请假与补班",run:{workTarget = .shared})
         if globalDefinitions.isEmpty {empty("暂无可共享的通用参数")}
         else {
             HStack{Text("通用参数").font(.headline.weight(.medium));Spacer();Text("\(store.globalValues.count) 项已设置").font(.caption).foregroundStyle(.secondary)}
@@ -839,6 +842,9 @@ private struct ParameterCenterPage: View {
                 if groupInstances.isEmpty{Text("尚无实例，点击新增创建独立配置。").font(.footnote).foregroundStyle(.secondary).hostPanel()}
             }
             if let id=chosenInstance,let r=groupInstances.first(where:{$0.id==id}){
+                if package.usesWorkSchedule || store.instanceWorkProfile(id) != nil || store.monthlyPayText(id) != nil {
+                    WorkSettingsLink(title:"工作班表与收入",subtitle:"此实例 · 继承或另设班表，月薪仅本机填写",run:{workTarget = .instance(id)})
+                }
                 HStack{Text("实例参数").font(.headline.weight(.medium));Spacer();Button{renameInstance=true}label:{Label("改名",systemImage:"pencil")}.buttonStyle(.glass)}
                 let values=store.resolvedParameters(for:id)
                 VStack(spacing:0){
@@ -1121,6 +1127,7 @@ private struct InstanceDetailPage:View {
     @State private var message:String?
     @State private var copiedID=false
     @State private var syncHelp=false
+    @State private var workOpen=false
     var body:some View {
         Group {
             if let r=store.instances.first(where:{$0.id==instanceID}) {
@@ -1163,6 +1170,9 @@ private struct InstanceDetailPage:View {
                                 Label("宿主已发起 R\(p.revision) · 以桌面收据为准",systemImage:"arrow.up.circle").font(.caption).foregroundStyle(.secondary)
                             }
                         }.hostPanel()
+                        if store.package(for:r.packageID)?.usesWorkSchedule == true || store.instanceWorkProfile(instanceID) != nil || store.monthlyPayText(instanceID) != nil {
+                            WorkSettingsLink(title:"工作班表与收入",subtitle:"编辑此实例的私有设置",run:{workOpen=true})
+                        }
                         Text("实例独立参数").font(.title3.weight(.semibold))
                         let resolved=store.resolvedParameters(for:instanceID)
                         VStack(spacing:0) {
@@ -1177,6 +1187,7 @@ private struct InstanceDetailPage:View {
                             .buttonStyle(.glass).controlSize(.large)
                     }.padding(.horizontal,18).padding(.top,12).padding(.bottom,82)
                 }.hostPageBackground().navigationTitle(r.name)
+                    .sheet(isPresented:$workOpen){WorkSettingsSheet(store:store,target:.instance(instanceID))}
                     .toolbar(.visible,for:.navigationBar)
                     .toolbar{ToolbarItem(placement:.primaryAction) {
                         Menu {
@@ -1266,7 +1277,8 @@ private struct CapabilityPage:View {
                 VStack(alignment:.leading,spacing:0){
                     capability("日历与提醒事项","未接入","尚未请求 EventKit 权限，也不读取日历和提醒事项。","calendar",.secondary)
                     Divider()
-                    capability("位置、天气与工资","未接入","未请求位置权限，当前天气与工资角色是静态示例，没有实时数据。","location",.secondary)
+                    capability("位置与天气","未接入","未请求位置权限；原天气角色仍是静态示例。","location",.secondary)
+                    capability("班表与工资估算","本机配置","班表可共享或自定义；月薪由实例单独设置。估算不等于入账，不读取银行或工资单。","yensign.circle",.green)
                     Divider()
                     capability("健康数据","未接入","尚未请求 HealthKit 权限或读取健康信息。","heart",.secondary)
                     Divider()
@@ -1353,5 +1365,174 @@ private struct PublicationDiagnosticsPage:View {
                 Text("系统文件接力不是后台连续同步，也不使用App Group。收据仅在扩展独立缓存完整校验后显示。") .font(.footnote).foregroundStyle(.secondary)
             }.padding(.horizontal,18).padding(.top,12).padding(.bottom,82)
         }.hostPageBackground().navigationTitle("桌面发布诊断").navigationBarTitleDisplayMode(.inline).toolbar(.visible,for:.navigationBar)
+    }
+}
+
+private extension ComponentPackage {
+    var usesWorkSchedule:Bool { template.composition?.modules.contains{$0.kind == .offDutyCountdown || $0.kind == .earnedToday} == true }
+    var usesEarnedToday:Bool { template.composition?.modules.contains{$0.kind == .earnedToday} == true }
+}
+private enum WorkEditTarget:Identifiable {
+    case shared,instance(UUID)
+    var instanceID:UUID? { if case let .instance(id)=self{return id};return nil }
+    var id:String{instanceID?.uuidString ?? "shared"}
+}
+private struct WorkSettingsLink:View {
+    let title:String,subtitle:String
+    let run:()->Void
+    var body:some View {
+        Button(action:run){HStack(spacing:12){
+            Image(systemName:"clock.badge.checkmark").font(.title3).foregroundStyle(hostAccent)
+            VStack(alignment:.leading,spacing:4){Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary);Text(subtitle).font(.caption).foregroundStyle(.secondary)}
+            Spacer();Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)
+        }.frame(minHeight:44).contentShape(Rectangle())}.buttonStyle(.plain).hostPanel(17)
+    }
+}
+@MainActor
+private struct WorkSettingsSheet:View {
+    @ObservedObject var store:HostStore
+    let target:WorkEditTarget
+    @Environment(\.dismiss) private var dismiss
+    @State private var custom:Bool
+    @State private var weekdays:Set<Int>
+    @State private var seasons:[WorkSeasonDraft]
+    @State private var exceptions:[WorkExceptionDraft]
+    @State private var payEnabled:Bool
+    @State private var salary:String
+    @State private var message:String?
+    @State private var confirmClear=false
+    private let originalLocal:Bool
+    private let originalPay:Bool
+    private let allowPay:Bool
+    init(store:HostStore,target:WorkEditTarget){
+        self.store=store;self.target=target
+        let local:LocalWorkProfile?
+        if let id=target.instanceID{local=store.instanceWorkProfile(id)}else{local=store.sharedWorkProfile()}
+        // A shared profile may seed an explicitly enabled instance override. It is not saved on opening.
+        let displayed=local ?? (target.instanceID != nil ? store.sharedWorkProfile():nil)
+        let pay=target.instanceID.flatMap{store.monthlyPayText($0)}
+        if let id=target.instanceID,let record=store.instances.first(where:{$0.id==id}) {allowPay=store.package(for:record.packageID)?.usesEarnedToday == true || pay != nil} else {allowPay=false}
+        originalPay=pay != nil;originalLocal=local != nil
+        _custom=State(initialValue:local != nil);_weekdays=State(initialValue:Set(displayed?.weekdays ?? []))
+        _seasons=State(initialValue:displayed?.seasons.map(WorkSeasonDraft.init) ?? [WorkSeasonDraft()])
+        _exceptions=State(initialValue:displayed?.overrides.map(WorkExceptionDraft.init) ?? [])
+        _payEnabled=State(initialValue:pay != nil);_salary=State(initialValue:pay ?? "")
+    }
+    var body:some View{
+        NavigationStack{
+            Form{
+                if let message{Section{Label(message,systemImage:"exclamationmark.triangle").foregroundStyle(.orange)}}
+                Section{
+                    Toggle(target.instanceID == nil ? "配置共享班表":"单独设置这个实例的班表",isOn:$custom)
+                    if !custom, target.instanceID != nil{Text(store.sharedWorkProfile()==nil ? "继承通用设置：共享班表尚未设置。":"继承通用设置：已配置共享班表。").font(.footnote).foregroundStyle(.secondary)}
+                }header:{Text("班表来源")}footer:{Text("北京时间。使用 2026–2027 年中国大陆官方节假日、补班安排；超出年份显示未收录，不猜测。")}
+                if custom{
+                    Section("通常上班的星期"){
+                        HStack(spacing:4){ForEach(1...7,id:\.self){d in
+                            let active=weekdays.contains(d)
+                            Button{if active{weekdays.remove(d)}else{weekdays.insert(d)}}label:{
+                                Text(["一","二","三","四","五","六","日"][d-1])
+                                    .font(.subheadline.weight(active ? .semibold:.regular)).frame(maxWidth:.infinity,minHeight:44)
+                                    .foregroundStyle(active ? hostAccent:Color.secondary).background(active ? hostAccent.opacity(0.12):Color.clear,in:Capsule())
+                            }.buttonStyle(.plain).accessibilityLabel("周"+["一","二","三","四","五","六","日"][d-1]).accessibilityAddTraits(active ? .isSelected:[])
+                        }}
+                        Button("选周一至周五"){weekdays=Set(1...5)}.font(.footnote)
+                    }
+                    ForEach($seasons){$season in
+                        WorkSeasonEditor(season:$season,mayRemove:seasons.count>1){seasons.removeAll{$0.id==season.id}}
+                    }
+                    Section{
+                        Button{let next=(1...12).first{m in !seasons.contains{$0.month==m}} ?? 1;seasons.append(.init(month:next))}label:{Label("增加季节班次",systemImage:"plus")}.disabled(seasons.count>=12)
+                    }footer:{Text("每组从所选月日开始，至下一组起始日之前，自动跨年循环。午休留空：上午、下午分别填一段，不填午休时段。")}
+                    Section{
+                        ForEach($exceptions){$e in
+                            HStack{
+                                DatePicker("日期",selection:$e.date,in:WorkExceptionDraft.range,displayedComponents:.date).labelsHidden()
+                                    .environment(\.calendar,WorkExceptionDraft.calendar).environment(\.timeZone,WorkExceptionDraft.zone)
+                                Spacer()
+                                Picker("整日安排",selection:$e.working){Text("休息").tag(false);Text("上班").tag(true)}.pickerStyle(.menu)
+                                Button(role:.destructive){exceptions.removeAll{$0.id==e.id}}label:{Image(systemName:"minus.circle")}.buttonStyle(.borderless).accessibilityLabel("删除这条例外")
+                            }
+                        }
+                        Button{exceptions.append(.init())}label:{Label("添加整日请假或补班",systemImage:"plus")}
+                            .disabled(exceptions.count>=732)
+                    }header:{Text("例外日期")}footer:{Text("个人例外优先于官方安排；仅整日生效。不支持半日假、加班或跨午夜班次。")}
+                }
+                if allowPay{
+                    Section{
+                        Toggle("启用此实例的工资估算",isOn:$payEnabled)
+                        if payEnabled{
+                            HStack{Text("月薪（元）");Spacer();SecureField("未设置",text:$salary).keyboardType(.decimalPad).multilineTextAlignment(.trailing).privacySensitive()}
+                        }
+                    }header:{Text("本机月薪")}footer:{Text("估算 = 月薪 ÷ 当月实际工作日 × 今天已工作的比例，午休不计。空值不会当成零；显式填写 0 才会按零计算。金额不是实际收入。")}
+                }
+                Section("隐私与桌面"){
+                    Text("班表和月薪保存在本机，不随普通模板、素材包导出；这不是加密存储的承诺。同步桌面会发送近期日期与工作时段。开启工资估算时，扩展还会收到日薪估计；结合本月工作日可能反推出月薪。").font(.footnote)
+                    Text("清空后请在实例详情重新同步。扩展成功接收后不保留上一个含班表或工资的版本，也不提供回退。iOS 仍可能暂时显示之前的画面；要先停止展示，请移除桌面小组件。").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle(target.instanceID==nil ? "共享工作班表":"工作班表与收入").navigationBarTitleDisplayMode(.inline)
+            .toolbar{
+                ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}
+                ToolbarItem(placement:.confirmationAction){Button("保存"){if (originalPay && !payEnabled) || (originalLocal && !custom){confirmClear=true}else{save()}}}
+            }
+            .confirmationDialog("清除已保存的本机值？",isPresented:$confirmClear,titleVisibility:.visible){
+                Button("清除并保存",role:.destructive){save()};Button("取消",role:.cancel){}
+            }message:{Text(target.instanceID == nil ? "将清除共享班表，所有继承这个班表的实例都会受影响。实例的单独班表和月薪不变；请分别重新同步桌面。" : "仅清除这个实例已关闭的班表覆盖或月薪；不会修改其他实例，桌面旧快照不会被立即清空。")}
+        }
+    }
+    private func save(){
+        do{
+            let profile:LocalWorkProfile?
+            if custom{
+                let p=LocalWorkProfile(weekdays:weekdays.sorted(),seasons:try seasons.map{try $0.season()},overrides:exceptions.map(\.exception))
+                _=try p.engine(); profile=p
+            }else{profile=nil}
+            if let id=target.instanceID{
+                var pay:String?
+                if allowPay && payEnabled{
+                    let value=salary.trimmingCharacters(in:.whitespacesAndNewlines)
+                    guard !value.isEmpty else{throw HostError.invalid("请填写月薪，或关闭工资估算后保存。")}
+                    _=try MonthlyPay(cny:value);pay=value
+                }
+                try store.setInstanceWorkSettings(id,profile:profile,monthlyPay:pay)
+            }else{try store.setSharedWorkProfile(profile)}
+            dismiss()
+        }catch let e as ScheduleInputError{
+            switch e{
+            case .invalidWeekdays:message="请至少选择一个通常上班的星期。"
+            case .invalidSeason:message="请检查季节开始日：须为真实月日，不可重复，每个季节至少有一段工作时间。"
+            case .invalidShift:message="上班必须早于下班，各时段不能重叠或跨午夜。"
+            case .invalidOverride:message="同一天只能设置一个整日例外。"
+            case .invalidDate:message="请检查日历日期；请假和补班仅支持已收录的年份。"
+            case .invalidAmount:message="月薪请填写非负人民币金额，最多两位小数，不带逗号或币种符号。"
+            }
+        }catch{message=error.localizedDescription}
+    }
+}
+private struct WorkSeasonEditor:View{
+    @Binding var season:WorkSeasonDraft
+    let mayRemove:Bool
+    let remove:()->Void
+    var body:some View{
+        Section{
+            HStack{Text("每年起始");Spacer()
+                Picker("月",selection:$season.month){ForEach(1...12,id:\.self){Text("\($0) 月").tag($0)}}.pickerStyle(.menu)
+                Picker("日",selection:$season.day){ForEach(1...31,id:\.self){Text("\($0) 日").tag($0)}}.pickerStyle(.menu)
+            }
+            if season.sessions.allSatisfy({$0.start.isEmpty && $0.end.isEmpty}){
+                Button("填入两段示例：09:00–12:00、13:00–18:00"){
+                    season.sessions=[WorkSessionDraft(.init(start:540,end:720)),WorkSessionDraft(.init(start:780,end:1080))]
+                }.font(.footnote)
+            }
+            ForEach($season.sessions){$s in HStack{
+                TextField("如 09:00",text:$s.start).keyboardType(.numbersAndPunctuation).multilineTextAlignment(.center).accessibilityLabel("上班时间")
+                Image(systemName:"arrow.right").font(.caption).foregroundStyle(.secondary)
+                TextField("如 12:00",text:$s.end).keyboardType(.numbersAndPunctuation).multilineTextAlignment(.center).accessibilityLabel("下班时间")
+                if season.sessions.count>1{Button(role:.destructive){season.sessions.removeAll{$0.id==s.id}}label:{Image(systemName:"minus.circle")}.buttonStyle(.borderless).accessibilityLabel("删除时段")}
+            }}
+            Button{season.sessions.append(.init())}label:{Label("增加工作时段",systemImage:"plus")}.disabled(season.sessions.count>=8)
+            if mayRemove{Button("删除这一季班次",role:.destructive,action:remove)}
+        }header:{Text("工作时段 · 从 \(season.month) 月 \(season.day) 日起")}
     }
 }

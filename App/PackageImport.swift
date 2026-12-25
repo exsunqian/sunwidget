@@ -355,16 +355,19 @@ enum WorkshopSeriesInput {
 enum WorkshopRecipe: String, CaseIterable, Identifiable {
     case note, reminderText, counter, savings, habit, focus, event, card, photo, weather
     case pocketMonth, weekMemo, monthTrail, readingLog, cashFlow, commuteLog, deliveryReview, weekDeadline
+    case workDeparture, workEarnings
     var id:String{rawValue}
     var group:String{
         switch self{case .note,.reminderText,.focus,.habit:return "日常与专注"
         case .counter,.savings,.event:return "目标与时间"
         case .card,.photo,.weather:return "展示与生活"
         case .pocketMonth,.weekMemo,.monthTrail,.weekDeadline:return "日历与节奏"
-        case .readingLog,.cashFlow,.commuteLog,.deliveryReview:return "手填数据图"}
+        case .readingLog,.cashFlow,.commuteLog,.deliveryReview:return "手填数据图"
+        case .workDeparture,.workEarnings:return "班表与收入"}
     }
     var label:String{
         switch self{case .note:return "便签";case .reminderText:return "提醒文案";case .counter:return "数字计数";case .savings:return "存钱目标";case .habit:return "手填习惯";case .focus:return "今日重点";case .event:return "活动倒计时";case .card:return "个人名片";case .photo:return "照片";case .weather:return "手填天气"
+        case .workDeparture:return "下班路标";case .workEarnings:return "今日收入手记"
         case .pocketMonth:return "口袋月历";case .weekMemo:return "一周一件事";case .monthTrail:return "本月足迹";case .weekDeadline:return "近期里程碑"
         case .readingLog:return "阅读时长";case .cashFlow:return "每周收支差额";case .commuteLog:return "通勤用时";case .deliveryReview:return "迭代交付偏差"}
     }
@@ -379,6 +382,8 @@ enum WorkshopRecipe: String, CaseIterable, Identifiable {
         case .card:return "手填 · 本地联系方式"
         case .photo:return "内置示例图 · 点图像模块更换本机PNG/JPEG"
         case .weather:return "手填 · 不调用天气服务"
+        case .workDeparture:return "按自己的班表计算；休息日不会假装还要上班"
+        case .workEarnings:return "用本机设置的月薪和本月实际工作日估算，不读取银行记录"
         case .pocketMonth:return "本机日期 · 不读取系统日程"
         case .weekMemo:return "系统周历 + 一句手填的本周重点"
         case .monthTrail:return "显示当月经过的天数，不代表打卡"
@@ -390,11 +395,13 @@ enum WorkshopRecipe: String, CaseIterable, Identifiable {
     }
     var icon:String{
         switch self{case .note:return "text.alignleft";case .reminderText:return "bell.fill";case .counter:return "number";case .savings:return "chart.bar.fill";case .habit:return "checkmark.circle.fill";case .focus:return "star.fill";case .event:return "calendar";case .card:return "person.crop.rectangle";case .photo:return "photo";case .weather:return "cloud.sun.fill"
+        case .workDeparture:return "figure.walk";case .workEarnings:return "yensign.circle"
         case .pocketMonth:return "calendar";case .weekMemo:return "calendar.day.timeline.left";case .monthTrail:return "circle.grid.3x3.fill";case .weekDeadline:return "flag.checkered"
         case .readingLog:return "book.fill";case .cashFlow:return "chart.bar.fill";case .commuteLog:return "tram.fill";case .deliveryReview:return "chart.bar.xaxis"}
     }
     var colors:(String,String){
         switch self{case .note:return("#FFF2DD","#6E482F");case .reminderText:return("#E0EBF3","#28566D");case .counter:return("#26374D","#CDEBFF");case .savings:return("#F6E3E8","#743851");case .habit:return("#E5EEE2","#325642");case .focus:return("#EDE7FA","#574477");case .event:return("#303449","#DCCAFB");case .card:return("#E1EBEB","#375960");case .photo:return("#F8EAE1","#784731");case .weather:return("#E3EDF6","#305E82")
+        case .workDeparture:return("#DDECE5","#275645");case .workEarnings:return("#F5E8DF","#6C4337")
         case .pocketMonth:return("#F2ECDD","#744E30");case .weekMemo:return("#DDEBE4","#30594B")
         case .monthTrail:return("#192B44","#B3D8FF");case .weekDeadline:return("#E9E3F5","#584274")
         case .readingLog:return("#EBEADB","#445B35");case .cashFlow:return("#F4E6DD","#803F32")
@@ -424,6 +431,8 @@ enum WorkshopRecipe: String, CaseIterable, Identifiable {
             guard let photo else{throw HostError.invalid("请选择本地照片")}
             try SchemaValidator.image(photo)
             modules=[.init(kind:.image,image:photo,scale:.large),text(.text,"今日留影",.small)]
+        case .workDeparture:modules=[.init(kind:.offDutyCountdown,scale:.large)]
+        case .workEarnings:modules=[.init(kind:.earnedToday,scale:.large)]
         case .pocketMonth:modules=[.init(kind:.monthGrid)]
         case .weekMemo:modules=[.init(kind:.weekStrip),text(.text,"本周重点 · 待填写",.small)]
         case .monthTrail:modules=[text(.title,"本月足迹",.small),.init(kind:.monthDots)]
@@ -447,5 +456,58 @@ enum WorkshopRecipe: String, CaseIterable, Identifiable {
         p.template.composition = CompositionSpec(layout:layout,spacing:6,appearance:nil,modules:modules)
         try SchemaValidator.package(p)
         return p
+    }
+}
+
+// Local editor drafts only; never accepted as ComponentPackage fields.
+struct WorkSessionDraft:Identifiable {
+    let id=UUID();var start:String;var end:String
+    static func clock(_ m:Int)->String {String(format:"%02d:%02d",m/60,m%60)}
+    init(_ s:LocalWorkSegment){start=Self.clock(s.start);end=Self.clock(s.end)}
+    init(){start="";end=""}
+    private static func minutes(_ raw:String)throws->Int{
+        let t=raw.trimmingCharacters(in:.whitespacesAndNewlines).replacingOccurrences(of:"：",with:":")
+        let parts=t.split(separator:":",omittingEmptySubsequences:false)
+        guard parts.count==2,(1...2).contains(parts[0].count),parts[1].count==2,
+              parts.allSatisfy({$0.utf8.allSatisfy{(48...57).contains($0)}}),
+              let h=Int(parts[0]),let m=Int(parts[1]),(0...24).contains(h),(0...59).contains(m),
+              h<24 || m==0 else {throw HostError.invalid("请使用 24 小时制填时间，例如 09:00。")}
+        return h*60+m
+    }
+    func segment()throws->LocalWorkSegment {try LocalWorkSegment(start:Self.minutes(start),end:Self.minutes(end))}
+}
+struct WorkSeasonDraft:Identifiable {
+    let id=UUID()
+    var month:Int,day:Int,sessions:[WorkSessionDraft]
+    init(_ season:LocalWorkSeason) {month=season.month;day=season.day;sessions=season.segments.map(WorkSessionDraft.init)}
+    init(month:Int=1) {self.month=month;day=1;sessions=[WorkSessionDraft()]}
+    func season()throws->LocalWorkSeason{.init(month:month,day:day,segments:try sessions.map{try $0.segment()})}
+}
+struct WorkExceptionDraft:Identifiable {
+    let id=UUID()
+    var date:Date
+    var working:Bool
+    static let zone=TimeZone(identifier:"Asia/Shanghai")!
+    static var calendar:Calendar {var c=Calendar(identifier:.gregorian);c.timeZone=zone;return c}
+    static var formatter:DateFormatter{let f=DateFormatter();f.locale=Locale(identifier:"en_US_POSIX");f.calendar=calendar;f.timeZone=zone;f.dateFormat="yyyy-MM-dd";return f}
+    static let range:ClosedRange<Date> = {let f=formatter;return f.date(from:"2026-01-01")!...f.date(from:"2027-12-31")!}()
+    init(_ exception:LocalWorkException){date=Self.formatter.date(from:exception.date) ?? Self.range.lowerBound;working=exception.working}
+    init(){date=min(max(Date(),Self.range.lowerBound),Self.range.upperBound);working=false}
+    var exception:LocalWorkException{.init(date:Self.formatter.string(from:date),working:working)}
+}
+
+/// Warn before saving any template edit (visual, recipe or JSON) that revokes private settings.
+enum WorkshopWorkPrivacy {
+    static func warning(before:ComponentPackage,after:ComponentPackage)->String?{
+        let old=before.template.composition?.modules.map(\.kind) ?? []
+        let new=after.template.composition?.modules.map(\.kind) ?? []
+        let work:[ModuleKind]=[.offDutyCountdown,.earnedToday]
+        let losesWork=old.contains(where:work.contains) && !new.contains(where:work.contains)
+        let losesPay=old.contains(.earnedToday) && !new.contains(.earnedToday)
+        if losesWork {
+            return "移除最后一个工作模块后，将清除此组件所有实例的独立班表"+(losesPay ? "及月薪":"")+"。其他组件、通用班表和普通参数不动。再次添加模块不会恢复已清除的值；已同步桌面需重新同步。"
+        }
+        if losesPay {return "移除最后一个工资模块后，将清除此组件所有实例的本机月薪；班表和其他设置保留。再次添加模块不会自动恢复月薪，桌面旧画面需重新同步。"}
+        return nil
     }
 }

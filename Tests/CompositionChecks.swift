@@ -222,7 +222,7 @@ import Foundation
         ep.template.composition = .init(layout:.vertical,modules:ecosystem.map{ModuleSpec.example(kind:$0)})
         let eb=try WidgetCodec.encodePackage(ep),er=try make(WidgetCodec.decodePackage(eb))
         let ec=er.composition!, rb=try WidgetCodec.encodePlan(er)
-        check("all 17 distinct kinds covered by the two fixtures",Set(legacyKinds+ecosystem)==Set(ModuleKind.allCases))
+        check("base 17 plus work modules cover all registered kinds",Set(legacyKinds+ecosystem+[.offDutyCountdown,.earnedToday])==Set(ModuleKind.allCases))
         check("new module kinds round-trip in order",try WidgetCodec.decodePlan(rb).composition?.modules.map(\.kind)==ecosystem)
         check("user chart data unmodified through compiler",ec.modules[3].samples==ep.template.composition!.modules[3].samples)
         var onlyChart=ec
@@ -298,6 +298,61 @@ import Foundation
         }
         check("last valid ecosystem cache remains available",try cache.display(instanceID:er.instanceID)?.receipt.sha256==goodReceipt.sha256)
 
+
+        // Public declaration has a module, never personal settings. Types below exist
+        // only in the app-side persisted state and derived interprocess RenderPlan.
+        var wp=ep;wp.template.composition = .init(modules:[.init(kind:.offDutyCountdown),.init(kind:.earnedToday)])
+        let wid=UUID(),wi=InstanceRecord(id:wid,packageID:wp.id,name:"合成排班示例",overrides:[:],customDefinitions:[],revision:0)
+        let wg=LocalWorkProfile(weekdays:[1,2,3,4,5],seasons:[.init(month:1,day:1,segments:[.init(start:420,end:780)])])
+        let wlocal=LocalWorkProfile(weekdays:[1,3,5],seasons:[.init(month:1,day:1,segments:[.init(start:475,end:820)])])
+        let wt=CompositionClock.target("2026-12-21T01:20:00Z")!
+        let bytes=try WidgetCodec.encodePackage(wp)
+        check("work package roundtrip without raw private values",try WidgetCodec.decodePackage(bytes)==wp && !String(decoding:bytes,as:UTF8.self).contains("workReadout"))
+        for name in ["workReadout","privateMonthlyPay","instanceWorkProfiles","salaryEnabled","rawSalary"]{
+            reject("package rejects private field "+name){_=try WidgetCodec.decodePackage(packageMutation(bytes){$0[name]=0})}
+        }
+        var hs=HostState(packages:[wp],instances:[wi],sharedWorkProfile:wg,instanceWorkProfiles:[wid:wlocal],privateMonthlyPay:[wid:"3739.31"],selected:wid)
+        var isolated=hs
+        let wb=InstanceRecord(id:UUID(),packageID:wp.id,name:"另一个独立实例",overrides:[:],customDefinitions:[],revision:0)
+        isolated.instances.append(wb)
+        let plainB=try WidgetCodec.decodePlan(isolated.stageAndRequest(instanceID:wb.id,now:wt).data).composition!.workReadout!
+        check("instance B uses shared profile without inheriting A salary",!plainB.salaryEnabled && plainB.days.first?.shifts.first?.start==420)
+        isolated.packages[0].template.composition!.modules=[.init(kind:.offDutyCountdown)]
+        isolated.pruneWorkSettings(for:wp.id)
+        check("removing all earnings modules clears opt-in, keeps instance work hours",isolated.privateMonthlyPay==nil && isolated.instanceWorkProfiles?[wid]==wlocal)
+        isolated.packages[0].template.composition!.modules=[.init(kind:.date)]
+        isolated.pruneWorkSettings(for:wp.id)
+        check("removing all work modules clears local overrides, not global",isolated.instanceWorkProfiles==nil && isolated.sharedWorkProfile==wg)
+        let staged=try hs.stageAndRequest(instanceID:wid,now:wt),workplan=try WidgetCodec.decodePlan(staged.data)
+        let wgReading=workplan.composition?.workReadout
+        check("actual stage uses instance work profile",wgReading?.days.first?.shifts.first?.start==475)
+        check("gives active work estimate only to opted-in instance",wgReading?.reading(at:wt)?.amount != nil)
+        check("wire omits raw month input",!String(decoding:staged.data,as:UTF8.self).contains("3739.31"))
+        let receiptWork=try cache.commit(staged.data,expectedSHA:staged.request.sha256,expectedInstance:wid,expectedRevision:staged.request.revision,expectedPublication:staged.request.publicationID)
+        var ws=hs;ws.pending=nil;ws.instanceWorkProfiles=nil;ws.privateMonthlyPay=nil
+        let noPay=try WidgetCodec.decodePlan(ws.stageAndRequest(instanceID:wid,now:wt).data).composition!.workReadout!
+        check("remove instance override restores shared schedule",noPay.days.first?.shifts.first?.start==420)
+        check("clear explicitly erases calculated amounts",noPay.days.allSatisfy{$0.dailyEstimate==nil})
+        var detached=hs;detached.pending=nil;detached.privateMonthlyPay=[UUID():"1"]
+        reject("reject orphaned salary record"){try detached.validate()}
+        var rawJSON=try json(staged.data)
+        var compObj=rawJSON["composition"] as! [String:Any],privateObj=compObj["workReadout"] as! [String:Any]
+        privateObj["privateMonthlyPay"]="0";compObj["workReadout"]=privateObj;rawJSON["composition"]=compObj
+        let illegal=try JSONSerialization.data(withJSONObject:rawJSON)
+        reject("forbid raw salary smuggling into resolved data"){
+            _=try cache.commit(illegal,expectedSHA:WidgetCodec.sha256(illegal),expectedInstance:wid,expectedRevision:staged.request.revision,expectedPublication:staged.request.publicationID)
+        }
+        check("previous verified cache survives bad data",try cache.display(instanceID:wid)?.receipt.sha256==receiptWork.sha256)
+        let cacheAge=try hs.stageAndRequest(instanceID:wid,now:wt.addingTimeInterval(86400))
+        check("manual sync on a new date renews cached horizon",cacheAge.request.revision==staged.request.revision+1)
+        let cleared=try ws.stageAndRequest(instanceID:wid,now:wt.addingTimeInterval(86400)),cr=cleared.request
+        _=try cache.commit(cleared.data,expectedSHA:cr.sha256,expectedInstance:wid,expectedRevision:cr.revision,expectedPublication:cr.publicationID)
+        check("after opt-out, no previous work/pay snapshot remains",try cache.display(instanceID:wid)?.hasPrevious==false && cache.index().items[wid]?.previous==nil)
+        let files=try FileManager.default.contentsOfDirectory(atPath:root.path)
+        check("old private file is removed after successful replacement",!files.contains(where:{$0.contains(receiptWork.publicationID.uuidString.lowercased())}))
+        reject("API rollback cannot restore an old sensitive payload"){_=try cache.rollback(instanceID:wid)}
+        let same=try hs.stageAndRequest(instanceID:wid,now:wt.addingTimeInterval(86401))
+        check("same-day retry remains idempotent",same==cacheAge)
 
         print("COMPOSITION RESULT \(count) PASS / \(failures) FAIL")
         if failures>0{exit(1)}

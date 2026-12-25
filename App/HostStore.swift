@@ -30,6 +30,29 @@ final class HostStore:ObservableObject {
         try mutate{s in try change(&s);s.pending=nil }
     }
 
+    func sharedWorkProfile()->LocalWorkProfile? {state.sharedWorkProfile}
+    func instanceWorkProfile(_ id:UUID)->LocalWorkProfile? {state.instanceWorkProfiles?[id]}
+    func monthlyPayText(_ id:UUID)->String? {state.privateMonthlyPay?[id]}
+    func setSharedWorkProfile(_ profile:LocalWorkProfile?)throws{
+        if let profile{_=try profile.engine()}
+        try edited{$0.sharedWorkProfile=profile}
+    }
+    func setInstanceWorkSettings(_ id:UUID,profile:LocalWorkProfile?,monthlyPay:String?)throws{
+        if let profile{_=try profile.engine()}
+        if let monthlyPay{_=try MonthlyPay(cny:monthlyPay)}
+        try edited{s in
+            guard let instance=s.instance(id),let p=s.package(instance.packageID) else{throw HostError.invalid("找不到实例")}
+            if profile != nil && p.template.composition?.modules.contains(where:{$0.kind.isWork}) != true {
+                throw HostError.invalid("未添加工作模块，不能保存实例班表")
+            }
+            if monthlyPay != nil && p.template.composition?.modules.contains(where:{$0.kind == .earnedToday}) != true{
+                throw HostError.invalid("未添加今日工资估算，不能保存其金额")
+            }
+            var local=s.instanceWorkProfiles ?? [:],pay=s.privateMonthlyPay ?? [:]
+            local[id]=profile;pay[id]=monthlyPay
+            s.instanceWorkProfiles=local.isEmpty ? nil:local;s.privateMonthlyPay=pay.isEmpty ? nil:pay
+        }
+    }
     func package(for id:UUID)->ComponentPackage?{state.package(id)}
     func componentOverrides(for packageID:UUID)->[String:ParameterValue]{state.componentValues[packageID] ?? [:]}
     func resolvedParameters(for instanceID:UUID)->[ResolvedParameter]{
@@ -39,7 +62,7 @@ final class HostStore:ObservableObject {
     func renderPlan(for instanceID:UUID)->RenderPlan?{
         guard let i=state.instance(instanceID),let p=state.package(i.packageID) else{return nil}
         return try? WidgetCompiler.compile(package:p,instance:i,globals:state.globalValues,component:state.componentValues[p.id] ?? [:],
-                                           revision:max(1,i.revision),publicationID:i.id,createdAt:Date(timeIntervalSinceReferenceDate:0))
+                                           revision:max(1,i.revision),publicationID:i.id,createdAt:Date(timeIntervalSinceReferenceDate:0),workProfile:state.instanceWorkProfiles?[i.id] ?? state.sharedWorkProfile,monthlyPay:state.privateMonthlyPay?[i.id],workDate:Date())
     }
     func importPackage(_ p:ComponentPackage)throws{
         try SchemaValidator.package(p)
@@ -76,7 +99,7 @@ final class HostStore:ObservableObject {
     func deleteInstance(_ id:UUID)throws{
         try edited{s in
             guard s.instance(id) != nil else{throw HostError.unavailable("实例已删除")}
-            s.instances.removeAll{$0.id==id}
+            s.instances.removeAll{$0.id==id};s.instanceWorkProfiles?.removeValue(forKey:id);s.privateMonthlyPay?.removeValue(forKey:id)
             if s.selected==id{s.selected=s.instances.first?.id}
         }
     }
@@ -139,7 +162,7 @@ final class HostStore:ObservableObject {
             // Validate and persist the plan before making the new revision visible.
             let i=s.instances[j];let rev=i.revision+1;let publication=UUID();let now=Date()
             let plan=try WidgetCompiler.compile(package:p,instance:i,globals:s.globalValues,component:s.componentValues[p.id] ?? [:],
-                                                revision:rev,publicationID:publication,createdAt:now)
+                                                revision:rev,publicationID:publication,createdAt:now,workProfile:s.instanceWorkProfiles?[i.id] ?? s.sharedWorkProfile,monthlyPay:s.privateMonthlyPay?[i.id])
             let data=try WidgetCodec.encodePlan(plan)
             let r=PublicationRequest(instanceID:i.id,revision:rev,publicationID:publication,byteCount:data.count,sha256:WidgetCodec.sha256(data),stagedAt:now)
             s.instances[j].revision=rev;s.pending=StagedPublication(request:r,data:data);s.selected=i.id

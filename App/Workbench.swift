@@ -736,12 +736,7 @@ private struct AnimalShelfView:View{
                                     Button{
                                         if converting{pending=a}else{apply(a)}
                                     }label:{
-                                        VStack(spacing:5){
-                                            Image(uiImage:image).interpolation(style == .pixel ? .none : .medium)
-                                                .resizable().scaledToFit().frame(maxWidth:.infinity).frame(height:65)
-                                            Text(a.label).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
-                                        }.padding(.vertical,8).padding(.horizontal,3)
-                                            .background(Color(uiColor:.tertiarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:14))
+                                        AnimalShelfTile(image:image,label:a.label,style:style)
                                     }.buttonStyle(.plain).disabled(full)
                                     .accessibilityLabel(style.label+" · "+a.label)
                                     .accessibilityHint(replacing ? "只替换当前图像":"作为图像模块添加")
@@ -754,6 +749,26 @@ private struct AnimalShelfView:View{
             }
         }
 
+    }
+}
+
+/// A concrete tile keeps the nested grid's view-builder inference bounded.
+private struct AnimalShelfTile:View{
+    let image:UIImage
+    let label:String
+    let style:AnimalFinish
+
+    private var thumbnail:Image{
+        let interpolation:Image.Interpolation = style == .pixel ? .none : .medium
+        return Image(uiImage:image).interpolation(interpolation).resizable()
+    }
+
+    var body:some View{
+        VStack(spacing:5){
+            thumbnail.scaledToFit().frame(maxWidth:.infinity).frame(height:65)
+            Text(label).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
+        }.padding(.vertical,8).padding(.horizontal,3)
+            .background(Color(uiColor:.tertiarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:14))
     }
 }
 

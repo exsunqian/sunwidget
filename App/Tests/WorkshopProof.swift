@@ -64,6 +64,14 @@ import SwiftUI
             guard let refreshed=freshStore.package(for:manual.id) else{throw HostError.invalid("重开没有找到保存的组件")}
             let fresh=try WorkshopCodec.decode(WorkshopCodec.encode(refreshed))
             try expect(fresh.template.composition?.modules[j].samples==dataPoints && fresh.version==manual.version+1,"signed chart edits survive save and reopen")
+            var animals=try WorkshopRecipe.weekMemo.applying(to:blank)
+            for (finish,animal) in [(AnimalFinish.plush,WorkshopAnimal.pig),(.pixel,.penguin),(.anime,.otter)] {
+                let bytes=try animal.imageData(finish)
+                animals=try WorkshopAssembly.appending(.init(kind:.image,image:bytes),to:animals)
+            }
+            let object=try WorkshopCodec.encode(animals)
+            let reopenedAnimals=try WorkshopCodec.decode(object)
+            try expect(reopenedAnimals==animals && object.moduleImages?.count==3,"three animals in independent styles survive folded editor, local package and reopen unchanged")
             var photos=try WorkshopRecipe.photo.applying(to:blank,photo:try PackageImport.loadSample("Penguin").poster)
             let extra=ModuleSpec(kind:.image,image:try PackageImport.loadSample("Otter").poster)
             photos.template.composition?.modules.append(extra)

@@ -15,6 +15,10 @@ SunWidget 是一个本地优先的 iOS 原生小组件宿主。它使用 SwiftUI
 
 三个动物示例是静态原创素材及示例值；并未实现实时工资、气象或角色动画。雨窗有完整的16相位数据，系统主屏采用已验证但非标准持续动画能力的公共动态 Text 字体遮罩技巧，系统负载、减少动态效果和未来 iOS 更新仍可能使其降级。
 
+### 动物素材（0.4.1 开发分支）
+
+在工作台打开「模块库 → 动物素材」：14 种动物各有毛绒、像素和动漫三份原创图。可将不同画风分别加入同一组合，也可从一个已有图片模块内单独替换。它们是本地静态图，不是动画。查看[两页素材图鉴](docs/animals/README.md)或[绘制源码](Artwork/Animals/README.md)。
+
 ## 启动开发
 
 需要 macOS 上的 Xcode 27.3（或支持相应 SDK 的更新版本）。打开 `WidgetHostMVP.xcodeproj`，选择自己的签名 Team；公开默认 bundle 标识只是示例，可复制 `Config/Local.example.xcconfig` 到未纳入版本管理的 `Config/Local.xcconfig` 后填写自己的唯一标识和 Team。

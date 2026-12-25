@@ -127,6 +127,39 @@ struct ImportChecks {
             try SchemaValidator.plan(render)
             try check(render.kind == .composition && render.composition != nil,"recipe "+recipe.rawValue+" native composition plan")
         }
+        // Use a real bundle API just as the Workbench does. The distributable
+        // blue folder ref copies this exact directory into the iOS host.
+        let testingDirectory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        let bundleURL=testingDirectory.appendingPathComponent("Shelf.bundle",isDirectory:true)
+        let contentsURL=bundleURL.appendingPathComponent("Contents",isDirectory:true)
+        let resourcesURL=contentsURL.appendingPathComponent("Resources",isDirectory:true)
+        try FileManager.default.createDirectory(at:resourcesURL,withIntermediateDirectories:true)
+        defer{try? FileManager.default.removeItem(at:testingDirectory)}
+        try FileManager.default.copyItem(at:root.appendingPathComponent("AnimalAssets"),to:resourcesURL.appendingPathComponent("AnimalAssets"))
+        let info=["CFBundleIdentifier":"com.example.daybook.shelf-fixture","CFBundleName":"Shelf","CFBundlePackageType":"BNDL","CFBundleVersion":"1"]
+        let plist=try PropertyListSerialization.data(fromPropertyList:info,format:.xml,options:0)
+        try plist.write(to:contentsURL.appendingPathComponent("Info.plist"))
+        guard let animalBundle=Bundle(url:bundleURL) else{throw CheckFailure.failed("cannot locate bundled test resources")}
+        let structured=try WorkshopRecipe.cashFlow.applying(to:blank,now:date)
+        var hashes=Set<String>()
+        for finish in AnimalFinish.allCases{
+            for animal in WorkshopAnimal.allCases{
+                let bytes=try animal.imageData(finish,in:animalBundle)
+                hashes.insert(WidgetCodec.sha256(bytes))
+                let added=try WorkshopAssembly.appending(.init(kind:.image,image:bytes,scale:.large),to:structured)
+                let out=try PackageImport.decode(PackageImport.encoded(added))
+                var original=out;let back=original.template.composition?.modules.popLast()
+                try check(back?.kind == .image && back?.image==bytes && original==structured,"preserve original modules, parameters, UUID and art bytes "+finish.rawValue+"/"+animal.rawValue)
+            }
+        }
+        try check(hashes.count==42,"42 unique PNG assets; styles are not substituted")
+        let samplePig=try WorkshopAnimal.pig.imageData(.plush,in:animalBundle)
+        let converted=try WorkshopAssembly.appending(.init(kind:.image,image:samplePig),to:packages[0])
+        let oldPoster=packages[0].poster
+        try check(converted.id==packages[0].id && converted.parameters==packages[0].parameters && converted.template.composition?.modules.contains{$0.image != nil && $0.image==oldPoster}==true,"confirmed legacy conversion keeps prior poster, IDs and parameters")
+        var full=structured
+        full.template.composition?.modules=(0..<12).map{_ in ModuleSpec.example(kind:.space)}
+        try rejected("full composition refuses 13th module without replacing any"){_=try WorkshopAssembly.appending(.init(kind:.image,image:samplePig),to:full)}
         let note=try WorkshopRecipe.note.applying(to:blank,now:date)
         func malformedComposition(_ alter:(inout [String:Any])->Void)throws->Data {
             var o=try JSONSerialization.jsonObject(with:PackageImport.encoded(note)) as! [String:Any]

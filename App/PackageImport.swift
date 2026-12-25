@@ -261,6 +261,64 @@ struct WidgetPackageDocument: FileDocument {
     }
 }
 
+/// Explicit, closed asset catalog. Paths never come from a downloaded package.
+enum AnimalFinish:String,CaseIterable,Identifiable{
+    case plush="Plush",pixel="Pixel",anime="Anime"
+    var id:Self{self}
+    var label:String{switch self{case .plush:return "毛绒";case .pixel:return "像素";case .anime:return "动漫"}}
+}
+enum WorkshopAnimal:String,CaseIterable,Identifiable{
+    case rat="Rat",ox="Ox",tiger="Tiger",rabbit="Rabbit",dragon="Dragon",snake="Snake",horse="Horse",goat="Goat",monkey="Monkey",rooster="Rooster",dog="Dog",pig="Pig",penguin="Penguin",otter="Otter"
+    var id:Self{self}
+    var label:String{
+        switch self{
+        case .rat:return "鼠";case .ox:return "牛";case .tiger:return "虎";case .rabbit:return "兔"
+        case .dragon:return "龙";case .snake:return "蛇";case .horse:return "马";case .goat:return "羊"
+        case .monkey:return "猴";case .rooster:return "鸡";case .dog:return "狗";case .pig:return "猪"
+        case .penguin:return "企鹅";case .otter:return "水獭"
+        }
+    }
+    var family:String{self == .otter || self == .penguin ? "极地与河岸" : "十二生肖"}
+    func url(_ finish:AnimalFinish,in bundle:Bundle = .main)->URL?{
+        bundle.url(forResource:rawValue,withExtension:"png",subdirectory:"AnimalAssets/"+finish.rawValue)
+    }
+    func imageData(_ finish:AnimalFinish,in bundle:Bundle = .main)throws->Data{
+        guard let url=url(finish,in:bundle),
+              let n=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize,(1...HostLimits.imageBytes).contains(n) else{
+            throw HostError.invalid("这个风格的本机素材不存在或超出图片预算")
+        }
+        let bytes=try Data(contentsOf:url,options:.mappedIfSafe)
+        guard bytes.starts(with:[137,80,78,71,13,10,26,10]) else{throw PackageImportError.badPoster}
+        try SchemaValidator.image(bytes)
+        return bytes
+    }
+}
+
+/// Both the editor and its persistence proofs use this operation. Never strip an
+/// existing composition, change its layout, or clear parameters to fit an image.
+enum WorkshopAssembly {
+    static func appending(_ module:ModuleSpec,to original:ComponentPackage)throws->ComponentPackage{
+        var p=original
+        if p.template.kind == .composition {
+            guard var c=p.template.composition else{throw HostError.invalid("组合缺少布局")}
+            guard c.modules.count<12 else{throw HostError.invalid("最多12个模块；先删除不需要的模块")}
+            c.modules.append(module);p.template.composition=c
+        }else{
+            let fields:[(ModuleKind,BindingSpec)]=[(.title,p.template.title),(.text,p.template.metric),(.text,p.template.subtitle),(.text,p.template.footer)]
+            var modules=fields.compactMap{kind,binding -> ModuleSpec? in
+                guard binding.fallback.type == .text else{return nil}
+                return .init(kind:kind,value:binding)
+            }
+            if let poster=p.poster{modules.append(.init(kind:.image,image:poster,scale:.large))}
+            modules.append(module)
+            p.poster=nil;p.template.kind = .composition;p.template.animated = .init(parameterID:nil,fallback:.flag(false))
+            p.template.composition = CompositionSpec(modules:modules)
+        }
+        try SchemaValidator.package(p)
+        return p
+    }
+}
+
 /// Pure text adapter shared by the visual editor and offline import checks.
 /// Hard separators delimit cells; a doubled comma means a missing value, not a zero.
 enum WorkshopSeriesInput {

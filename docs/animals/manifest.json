@@ -1,170 +1,170 @@
 {
   "Anime/Dog.png": {
-    "bytes": 61830,
-    "sha256": "c07072e59d61d52e087a7b1122ae8e564d873775f2858c7f059b72c672a71dec"
+    "bytes": 189547,
+    "sha256": "5f95a153328e4ce7eceeeb100359ffd1bbc26396a785596c2165b97aa9f6f7d0"
   },
   "Anime/Dragon.png": {
-    "bytes": 70013,
-    "sha256": "6c6f86fe3c1f28954d576ece792c89e3a84855ce0c0500a14a779d9257683df6"
+    "bytes": 215246,
+    "sha256": "8debee0ae68b7557b25cef7350d2312bf053d635aa1462cef4e3eef699ab4038"
   },
   "Anime/Goat.png": {
-    "bytes": 58767,
-    "sha256": "1472ed455c6dbbf95f0a56ebb6cf865c85adaa102897a67585de617df54dc6fe"
+    "bytes": 163274,
+    "sha256": "50511f9fb8d4d2ab8da483f43a024c3896040a2758cf434abe2565c193a1daf1"
   },
   "Anime/Horse.png": {
-    "bytes": 60060,
-    "sha256": "01d9297f4c2578f7b7eb272cce7062c0d6f2869a98952b7f52ea990cc3180352"
+    "bytes": 154535,
+    "sha256": "abe217eb7d2187cfc725e66080320879f986ec2a94b24968184468906d38484a"
   },
   "Anime/Monkey.png": {
-    "bytes": 61683,
-    "sha256": "63daca76e8a42d1f71fb1589dbee784dbb5c8a9d3761747e66d6aeb8eff18188"
+    "bytes": 189227,
+    "sha256": "0653ae4717c4eb861628deb0ff75f9cf61d13290ede7af8783529e1accbe91e1"
   },
   "Anime/Otter.png": {
-    "bytes": 51613,
-    "sha256": "6bdacd48dffccff0a1235e581f8eb9b7df3088d1cbde9f48fb50ba3fb771ebe6"
+    "bytes": 187909,
+    "sha256": "d86a25819c085823aa1809c8744f4d6631f42d90b51646b6a20eb7b5b10172fc"
   },
   "Anime/Ox.png": {
-    "bytes": 59698,
-    "sha256": "c3d389583163f3b0494a6653ada522e6bd9fcbb4b64f4c90886b6506f705a8d2"
+    "bytes": 197405,
+    "sha256": "552788712d063fdfed1e2d62045ce01338331ee6fd676c666f63f882c331f963"
   },
   "Anime/Penguin.png": {
-    "bytes": 46442,
-    "sha256": "cce529ada71d80c3e234887d48a72febff1270b2849df70c525778101e667b5b"
+    "bytes": 149158,
+    "sha256": "76511f9983ce597980a735d78926de293120c030364c669e19ba4f08501912a5"
   },
   "Anime/Pig.png": {
-    "bytes": 61528,
-    "sha256": "9b3bdd0ec1d58f001ba0db50eefd70b4702bad4d6f7c37135be7dec71d581baa"
+    "bytes": 175509,
+    "sha256": "0bbe0dfcf3eda6b760814dc7d671a2992542ae9bf26ac1bc947096ca728d109d"
   },
   "Anime/Rabbit.png": {
-    "bytes": 50247,
-    "sha256": "1277659d011af210adb6f879f04f1e2b7357a3da7bfc700bcd165d02eba32204"
+    "bytes": 151519,
+    "sha256": "52f2bb33318d5fda5d9d1d35e0df16eb4740cfed25967b454c25f08bcb12d77b"
   },
   "Anime/Rat.png": {
-    "bytes": 55286,
-    "sha256": "6a6c675ced0707259cb657ec1cc08e2cbac05accc87a918688690b1697842ecc"
+    "bytes": 177268,
+    "sha256": "f2819968e66d78e1489581a3190f2074aa73de2d33bd55f5e282b42a05df4e08"
   },
   "Anime/Rooster.png": {
-    "bytes": 69006,
-    "sha256": "52882ac0096fc8ff5bba59d2b0834b8ae5da3d957c968ebb52a588b98cfe4696"
+    "bytes": 193488,
+    "sha256": "6b95489fe9c8210a612f29c615d497d96c82cacdddadd567647b7da99a3335c2"
   },
   "Anime/Snake.png": {
-    "bytes": 51648,
-    "sha256": "a97c73c14ac0fdd126bffb6f0c0dd26b8627a38925dc483cc0484021b07962d0"
+    "bytes": 183766,
+    "sha256": "8ee9e292865dd89a1670743001664c24f543a1ba67587b963eed4a3a5309367b"
   },
   "Anime/Tiger.png": {
-    "bytes": 69568,
-    "sha256": "cbfd49f72161a3ea212fe9130326cbd840ebe6dcd687f5254d8ead4422d4da2e"
+    "bytes": 195426,
+    "sha256": "5c0b85072ee4ea41e7323024ed8469e15b1097499977bde1b193fdd2b53c4b3b"
   },
   "Pixel/Dog.png": {
-    "bytes": 2902,
-    "sha256": "50f69440282acb694f6e6d9d110ba70cd17501ef6c9582f47f7608082597453b"
+    "bytes": 143616,
+    "sha256": "b04ac856a006f73267088f2a147ce9b07d8eb77d23ee4567600a721259158f0d"
   },
   "Pixel/Dragon.png": {
-    "bytes": 3732,
-    "sha256": "7d79aeecf5ccdc954df22605e63cb71116f8f68e3fdafe6014f36d20ac87f6e6"
+    "bytes": 152373,
+    "sha256": "b765632daafa207c983f5c5345b409b9a0a525faaa25da8dad3e5f4188f882c2"
   },
   "Pixel/Goat.png": {
-    "bytes": 2978,
-    "sha256": "86e6b7bf72cfb7c0f3b82b5db0d4ae80fede528f5748acaf916eb51bf84427b3"
+    "bytes": 154119,
+    "sha256": "7cf4da0a89a9b081960d398cbd2b7530a1763b2eab99f3ed07e7a6bd716f3d3d"
   },
   "Pixel/Horse.png": {
-    "bytes": 2989,
-    "sha256": "69d9591faae0307951ac8015708d20614b636ec6fe2ad6ed6ab71e8435e103dc"
+    "bytes": 141181,
+    "sha256": "2a807399793cd9d0aa9d3e645453aa630f910f863fb4db72249eff8af4054ef7"
   },
   "Pixel/Monkey.png": {
-    "bytes": 3121,
-    "sha256": "37acf3412ade460afd5f50a1050ab69b69f8b4f8bf8d1e711fcb524144799c3c"
+    "bytes": 150410,
+    "sha256": "d2c6eba91c0dfffdb9a78af5980d70518b177c50983703bf5da21dc01b96610c"
   },
   "Pixel/Otter.png": {
-    "bytes": 3043,
-    "sha256": "2cd7f75762655d3f698d43b86c3380738cda50db2da2d79cbb090ce6efea19a5"
+    "bytes": 159607,
+    "sha256": "12fe15939633749483e7213d6445b21e5c306720d842182bec4a56d0d07ce9fd"
   },
   "Pixel/Ox.png": {
-    "bytes": 3207,
-    "sha256": "dd48d1bf68c6ad2a8de367fc480110107877268fb4ace40209c7380a50a9a599"
+    "bytes": 166904,
+    "sha256": "a1963bdc332712fe6567945d005b718c428fb1e28a80d51ab9f07bac2df4dafe"
   },
   "Pixel/Penguin.png": {
-    "bytes": 2935,
-    "sha256": "d898f41bb7dbf259a486ec36e42837fba31be2fc67cd0dc08e1653cb5c0aa654"
+    "bytes": 116630,
+    "sha256": "b5b1d79bf3a5f642c33d13f108cdeaa55a508b13c3a10fe429b055e4a077829a"
   },
   "Pixel/Pig.png": {
-    "bytes": 2816,
-    "sha256": "95595edda6a4a8ac8be0832f3a9e9f832268945fbac4de018453f99f4d34320f"
+    "bytes": 137397,
+    "sha256": "7626d93dd051e6840fd1e3e9413f97b9a8092ae7642c59de9c4ed8f1c2a2c735"
   },
   "Pixel/Rabbit.png": {
-    "bytes": 2779,
-    "sha256": "26cbea542764f4e316fd80d60cba1e7b3fb21383105d1ae0cf8efeb1e17ed286"
+    "bytes": 130568,
+    "sha256": "7f3aa238dac0f980663a08960d8d53963390944242b996897074cb4b0307d02b"
   },
   "Pixel/Rat.png": {
-    "bytes": 2865,
-    "sha256": "3e323c81b595266a73512f82d73d954944e3cfe3730c0b2190d79314cdb90555"
+    "bytes": 154999,
+    "sha256": "44082c4cfbdd132ba961cdd17e6e6f92d7f3890aab9eb5ba80f9d3dc122a5909"
   },
   "Pixel/Rooster.png": {
-    "bytes": 3418,
-    "sha256": "a4e5c4e11bb54daf710743cbf6081e142d4aed840aae24737767ad0809cef49d"
+    "bytes": 148247,
+    "sha256": "a4931285ddbdd47eb0e83fae8bc3b4b9d332368accb47080cec31e3b9f99b14b"
   },
   "Pixel/Snake.png": {
-    "bytes": 2501,
-    "sha256": "b0b56611993156dc2a625cf9eb381909dc917e0f4961be87f07b30e1e2c681e5"
+    "bytes": 156913,
+    "sha256": "550f178c8666046b51c3b65c82dd6f307d8504eb8c6f34f66bbcd09bb93d79e7"
   },
   "Pixel/Tiger.png": {
-    "bytes": 3280,
-    "sha256": "e89c4ede8007bb3826f7fc193d01fe91b2810ed2637861b8a760d172441a2bbb"
+    "bytes": 141260,
+    "sha256": "2b7ff5dc49d47f86c5cb5d37d893b54ebe0b0b060f6010693e8e89e3fc1ecf4c"
   },
   "Plush/Dog.png": {
-    "bytes": 109213,
-    "sha256": "99941a17a773f0a95e65c384d70c37354d38ab3d59723a31b105abe95b63f539"
+    "bytes": 191511,
+    "sha256": "9b38795ff37b24f53f2cdb01a15c3ca327159f13ccb71cf8f6d6c82d863a5191"
   },
   "Plush/Dragon.png": {
-    "bytes": 95449,
-    "sha256": "61b397c07fce57d52e9fb1ca13ccb83634f81dcb28948277a278c5aea34a8bb9"
+    "bytes": 189916,
+    "sha256": "51c493b053ad75a7e01f3bb1d8792f47b94c9c35e591f9095d0132a7a1794c75"
   },
   "Plush/Goat.png": {
-    "bytes": 127684,
-    "sha256": "9bc6c77318249d3a09a5b522564ed93a2599e9ec35613911b4bab8db16fa89ea"
+    "bytes": 161975,
+    "sha256": "a5aeef10ac4eb982e2106a8c54d6148503fe88ee056bab3ca1d8c45e313e39fd"
   },
   "Plush/Horse.png": {
-    "bytes": 106342,
-    "sha256": "4648a7019e9815e309549d8305f5594ddc651295308b413467de61cba1ec9353"
+    "bytes": 166103,
+    "sha256": "e8b031a50525f7d272e42989a65cab11302dbff1f627f891771f1ab94500e967"
   },
   "Plush/Monkey.png": {
-    "bytes": 102137,
-    "sha256": "e74127110ac0daed7962f996c9a746634ac6b8b810b4ccfc0b15c9f77218f260"
+    "bytes": 181437,
+    "sha256": "71cc6a89df9ea10851280f6ca5b5adf1a4191f168604a9cb73e410fcf4221ae1"
   },
   "Plush/Otter.png": {
-    "bytes": 68038,
-    "sha256": "6873aa7af7417b7332d86ff7e49b068e79b8cb54af3c3cf1707fbfc7ca18fbc1"
+    "bytes": 178224,
+    "sha256": "7774cbcb67723efa74077f312d3b7bbb0ad34042c08e2b3c9c7a6d23c294a76a"
   },
   "Plush/Ox.png": {
-    "bytes": 117381,
-    "sha256": "44f9633b5fed743b6a868b429315869ff21817d1a923de0c103dcfec3c56810f"
+    "bytes": 203296,
+    "sha256": "c909468ec19124c0f41526b36493b8d49276a7359c0167f17600178f6714adfb"
   },
   "Plush/Penguin.png": {
-    "bytes": 115246,
-    "sha256": "e86bc400ef52dbc63fbfc7cdc5fc86869abd9eb140a570804faf0dc7b0264de1"
+    "bytes": 140176,
+    "sha256": "01e331fcf3fb7ad429cc7d654ffe82aa84321720fd09b597eea4a50415558b41"
   },
   "Plush/Pig.png": {
-    "bytes": 111300,
-    "sha256": "9494fc162847e5f1f95f1ed626fad44fb63b287f55e4a13998cd5ba66726cf70"
+    "bytes": 174036,
+    "sha256": "c7a8f9e2b8b33adc38e9b0877956fabb34f83c5cb0e360345b2d0b1b8858bfbc"
   },
   "Plush/Rabbit.png": {
-    "bytes": 97799,
-    "sha256": "a074ed3b71774ec6e0de4e34156060285388a05b12a40a9cf1ba186016067236"
+    "bytes": 162544,
+    "sha256": "d90a255366344e5f5a595806b5607c246008bf7224ab4fc3d8db35834c43fd41"
   },
   "Plush/Rat.png": {
-    "bytes": 92947,
-    "sha256": "df8a3cbb2be6f9f316c88e1133956cba43fa0e4f041856587204bf1e2aa85d5f"
+    "bytes": 191546,
+    "sha256": "907fe5dd8fb903e5508fba0e71d8d1b14d6469dc28f2d026d81464f26178d923"
   },
   "Plush/Rooster.png": {
-    "bytes": 99479,
-    "sha256": "cf45b9e8b75c6f6de3de34f6ef9c3847b0a9f46cf04e24557a5d6d06c31fcf51"
+    "bytes": 202135,
+    "sha256": "92541c4d267a9331cb2668c59fc7875566b5406872f2fba7ea14557b55665ce8"
   },
   "Plush/Snake.png": {
-    "bytes": 81038,
-    "sha256": "3b9f97a3878e87dd22501ecbf19fb684c444d28ba009bb3cbb42b8dfdeb0705b"
+    "bytes": 181007,
+    "sha256": "b66ee051622fc4114bfd8203c9a2e70009e271ed0788b2217107fa609a28abcf"
   },
   "Plush/Tiger.png": {
-    "bytes": 121889,
-    "sha256": "608923327b6f25b11b8a7254070bebf47b8201e3dab8704ec31d67b32f433fbf"
+    "bytes": 189628,
+    "sha256": "04ca67f7941a5a486808f3219e34de3d39863f2fc660f7382319f3720d43928c"
   }
 }

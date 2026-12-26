@@ -2,6 +2,7 @@ import SwiftUI
 import AppIntents
 import WidgetKit
 import UIKit
+import CoreText
 
 #if targetEnvironment(simulator) || !DEBUG
 #error("Use this isolated lab on a development device only.")
@@ -37,46 +38,74 @@ private struct GlassProvider: TimelineProvider {
     func getSnapshot(in context:Context,completion:@escaping(Sample)->Void) {completion(placeholder(in:context))}
     func getTimeline(in context:Context,completion:@escaping(Timeline<Sample>)->Void){completion(SwiftTimelineHelper.make("B9D7C9"))}
 }
-private struct Raster: View {
-    let tag:String
-    let phase:Int
-    let display:CGSize
-    var stable:Bool = false
-    var body: some View {
-        let name=phase < 0 ? tag+"-base" : String(format:"%@-%02d",tag,phase)
-        if let url=Bundle.main.url(forResource:name,withExtension:"png",subdirectory:stable ? "StableAnimalFrames" : "AnimalFrames"),let image=UIImage(contentsOfFile:url.path) {
-            Image(uiImage:image).renderingMode(.original).resizable()
-                .widgetAccentedRenderingMode(.fullColor)
-                .scaledToFit().frame(width:display.width,height:display.height)
-        } else {
-            Text("缺帧").font(.caption2).frame(width:display.width,height:display.height)
+private enum AtomicFonts {
+    static let names = ["PetCoin","PetBlink","PetPulse"] + (0..<4).map{"PetRain\($0)"}
+    static let ready: Bool = names.allSatisfy { name in
+        let ps=name+"-Regular"
+        guard let url=Bundle.main.url(forResource:ps,withExtension:"ttf") else{return false}
+        _=CTFontManagerRegisterFontsForURL(url as CFURL,.process,nil)
+        return (CTFontCopyPostScriptName(CTFontCreateWithName(ps as CFString,18,nil)) as String)==ps
+    }
+}
+private struct AtomicMask:View {
+    let name:String;let start:Date;let size:CGFloat
+    var body:some View {
+        Text(start,style:.timer)
+            .font(.custom(name+"-Regular",fixedSize:size))
+            .foregroundStyle(.white)
+            .frame(width:size*9,height:size,alignment:.trailing)
+            .multilineTextAlignment(.trailing)
+            .offset(x:-size*4)
+            .frame(width:size,height:size).clipped()
+    }
+}
+private struct PartImage:View {
+    let name:String;let size:CGFloat
+    var body:some View {
+        if let url=Bundle.main.url(forResource:name,withExtension:"png",subdirectory:"AtomicAnimalParts"),let im=UIImage(contentsOfFile:url.path) {
+            Image(uiImage:im).renderingMode(.original).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFit()
+                .frame(width:size,height:size)
         }
     }
 }
-private struct Motion:View {
-    let tag:String; let start:Date; let display:CGSize
+private struct AtomicPet:View {
+    let tag:String;let start:Date;let side:CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private func gate(_ dt:Double)->some View {
-        let side=max(display.height,display.width)
-        return RainBlinkMask(start:start.addingTimeInterval(dt),size:side)
-            .frame(width:display.width,height:display.height).clipped()
+    private var active:Bool {AtomicFonts.ready && !reduceMotion}
+    private func part(_ name:String)->some View {PartImage(name:name,size:side)}
+    private func pulse(_ name:String,_ font:String,_ dt:Double=0)->some View {
+        part(name).mask{AtomicMask(name:font,start:start.addingTimeInterval(dt),size:side)}
     }
     var body:some View {
-        if reduceMotion || !RainBlinkFont.ready {Raster(tag:tag,phase:0,display:display)}
-        else {
-            // Keep an unconditional alpha-correct common core. Selected frame pixels
-            // are source-over compensations for that exact layer, not duplicate bodies.
-            // A short handoff overlap protects against neighboring system timer masks
-            // updating on different display pulses (observed on physical-device v6).
-            ZStack {
-                Raster(tag:tag,phase:-1,display:display,stable:true)
-                ForEach(0..<16,id:\.self) {i in
-                    Raster(tag:tag,phase:i,display:display,stable:true)
-                        .mask {gate(Double(i)*0.125)}
-                        .mask {gate(Double(i+1)*0.125+1+0.040)}
-                }
+        ZStack {
+            if tag=="otter",active {
+                // Every glyph in each of the four fonts contains an equal-density
+                // rain train. One clock per group atomically advances its shape.
+                // No paired inverse masks and no whole-rain off interval.
+                ForEach(0..<4,id:\.self){i in pulse("rain-tones","PetRain\(i)",Double(i)*0.25)}
+            }
+            if tag=="pig",active {
+                // One clock and one mask; each glyph exposes exactly one coin pose.
+                // The unmasked animal body below its slot covers the final entry.
+                pulse("coin-atlas","PetCoin")
+            }
+            part(tag+"-body")
+            if active {
+                pulse(tag+"-blink","PetBlink",tag=="pig" ? 0:0.75)
+                if tag=="penguin" { pulse("penguin-wing","PetPulse",0.5) }
+                if tag=="otter" { pulse("otter-leaf","PetPulse",1.25) }
+            }
+        }.frame(width:side,height:side)
+    }
+}
+private struct Motion:View {
+    let tag:String;let start:Date;let display:CGSize
+    var body:some View {
+        if tag=="matrix"{
+            HStack(spacing:0){
+                ForEach(["pig","penguin","otter"],id:\.self){pet in AtomicPet(tag:pet,start:start,side:display.height)}
             }.frame(width:display.width,height:display.height)
-        }
+        } else{AtomicPet(tag:tag,start:start,side:display.height)}
     }
 }
 private struct Layout: View {
@@ -113,9 +142,9 @@ private struct Layout: View {
                 }
                 Motion(tag:tag,start:sample.anchor,display:CGSize(width:w,height:h))
                 if medium {
-                    HStack(spacing:0) { ForEach(["小猪 · 接币","企鹅 · 踏步","水獭 · 雨天"],id:\.self){Text($0).frame(maxWidth:.infinity)} }.font(.system(size:9))
+                    HStack(spacing:0) { ForEach(["小猪 · 接币","企鹅 · 眨眼","水獭 · 雨天"],id:\.self){Text($0).frame(maxWidth:.infinity)} }.font(.system(size:9))
                 } else {
-                    Text(style==0 ? "小猪 · #"+String(format:"%06X",colorValue() ?? 0xB9D7C9):style==1 ? "企鹅 · 踏步":"水獭 · 雨天").font(.system(size:9))
+                    Text(style==0 ? "小猪 · #"+String(format:"%06X",colorValue() ?? 0xB9D7C9):style==1 ? "企鹅 · 眨眼":"水獭 · 雨天").font(.system(size:9))
                 }
             }.foregroundStyle(ink).frame(maxWidth:.infinity,maxHeight:.infinity)
         }.containerBackground(for:.widget){if style==0 {bg} else {Color.clear}}

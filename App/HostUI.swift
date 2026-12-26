@@ -81,12 +81,14 @@ private func isWidePackage(_ p:ComponentPackage)->Bool {
     return w/h>=1.4
 }
 // Host-only sample: WidgetKit provides the real size and margins at runtime.
+@MainActor
 struct HostCompositionSample:View {
     let plan:RenderPlan
     let logicalSize:CGSize
     var material:DesktopMaterial = .ordinary
     var customSurface:Bool = false
     var forceStill:Bool = false
+    @ObservedObject private var weather=HostWeatherPreview.shared
     var body:some View{
         let w=logicalSize.width,h=logicalSize.height
         Color.clear.aspectRatio(w/h,contentMode:.fit)
@@ -99,6 +101,7 @@ struct HostCompositionSample:View {
                     .environment(\.desktopCustomSurface,customSurface || plan.appearance?.background != nil)
                     .environment(\.desktopPetMotion,forceStill ? .still:(plan.appearance?.motion.motion ?? .automatic))
                     .environment(\.desktopPetSelection,plan.appearance?.animal ?? .inherit)
+                    .environment(\.desktopWeather,weather.reading(for:plan.weatherStation))
                     .frame(width:w,height:h)
                     .background(material == .ordinary ? ThemeColor.color(plan.background):Color.clear)
                     .clipShape(RoundedRectangle(cornerRadius:24))
@@ -107,6 +110,9 @@ struct HostCompositionSample:View {
             .frame(maxWidth:w)
             .clipped()
             .allowsHitTesting(false)
+            .task(id:plan.weatherStation){
+                if let station=plan.weatherStation{await weather.refresh(station)}
+            }
     }
 }
 private func hostSampleSize(wide:Bool)->CGSize{CGSize(width:wide ? 338:158,height:158)}
@@ -130,7 +136,7 @@ private struct PackageThumb: View {
                 // Lay out at the renderer's real logical widget dimensions,
                 // then downscale the entire resolved card. Text participates in
                 // the same scale, so a small preview cannot clip its layout.
-                if plan.kind == .composition {
+                if plan.kind == .composition || plan.weatherStation != nil {
                     HostCompositionSample(plan:thumbnailPlan(plan),logicalSize:hostSampleSize(wide:wide))
                         .frame(width:size)
                 } else {
@@ -149,7 +155,7 @@ private struct PackageThumb: View {
         RenderPlan(schemaVersion:p.schemaVersion,instanceID:p.instanceID,packageID:p.packageID,packageVersion:p.packageVersion,
                    publicationID:p.publicationID,revision:p.revision,createdAt:p.createdAt,instanceName:p.instanceName,packageName:p.packageName,
                    title:p.title,metric:p.metric,subtitle:p.subtitle,footer:p.footer,accent:p.accent,background:p.background,
-                   kind:p.kind,intensity:p.intensity,animationRequested:false,frames:p.frames,poster:p.poster,composition:p.composition)
+                   kind:p.kind,intensity:p.intensity,animationRequested:false,frames:p.frames,poster:p.poster,composition:p.composition,weatherStation:p.weatherStation)
     }
 }
 @MainActor
@@ -226,311 +232,423 @@ struct HostUI: View {
     }
 }
 
+private enum LibrarySection:String,CaseIterable,Identifiable{
+    case mine,featured
+    var id:Self{self}
+    var title:String{self == .mine ? "我的组件":"内置精选"}
+}
+private enum LibrarySort:String,CaseIterable,Identifiable{
+    case recent,name,size
+    var id:Self{self}
+    var title:String{switch self{case .recent:return "最近添加";case .name:return "名称排序";case .size:return "按尺寸"}}
+}
+
 @MainActor
 private struct LibraryPage: View {
     @ObservedObject var store: HostStore
     let onParameters: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
-    @State private var search = ""
-    @State private var searchShown = false
-    @State private var showAdd = ["import","curated","themeGallery"].contains(SimulatorPreviewSelection.page)
-    @State private var previewDetail = false
+    @State private var section:LibrarySection
+    @State private var search=""
+    @FocusState private var searching:Bool
+    @State private var showAdd=["import","curated","themeGallery"].contains(SimulatorPreviewSelection.page)
+    @State private var previewDetail=false
     @State private var filter:LibraryFilter = .all
-    @State private var page=0
+    @State private var sort:LibrarySort = .recent
     @State private var pendingCreation:(packageID:UUID,advanced:Bool)?
     @State private var newEditor:ComponentPackage?
     @State private var createdInstanceID:UUID?
     @State private var notice:String?
+    @State private var renameTarget:ComponentPackage?
+    @State private var copyTarget:ComponentPackage?
+    @State private var deleteTarget:ComponentPackage?
+    @State private var resetTarget:ComponentPackage?
+    @State private var copyPay=false
     @Namespace private var transitions
-    private var filtered: [ComponentPackage] {
-        let q = search.trimmingCharacters(in:.whitespacesAndNewlines)
-        return store.packages.filter { p in
-            (q.isEmpty || (p.name + " " + p.summary).localizedCaseInsensitiveContains(q)) &&
+    private let top="library-list-top"
+
+    init(store:HostStore,onParameters:@escaping ()->Void){
+        self.store=store;self.onParameters=onParameters
+        _section=State(initialValue:store.packages.allSatisfy{store.isFeatured(packageID:$0.id)} ? .featured:.mine)
+    }
+    private var myPackages:[ComponentPackage]{store.packages.filter{!store.isFeatured(packageID:$0.id)}}
+    private var filtered:[ComponentPackage]{
+        let q=search.trimmingCharacters(in:.whitespacesAndNewlines)
+        let matching=myPackages.filter { p in
+            (q.isEmpty || (p.name+" "+p.summary).localizedCaseInsensitiveContains(q)) &&
             (filter == .all || (filter == .medium ? isWidePackage(p):!isWidePackage(p)))
-        }.sorted { a,b in
-            if isWidePackage(a) != isWidePackage(b) {return isWidePackage(a)}
-            if isWidePackage(a),isWidePackage(b),(a.poster != nil) != (b.poster != nil){return a.poster != nil}
-            return (store.packages.firstIndex(where:{$0.id==a.id}) ?? 0) < (store.packages.firstIndex(where:{$0.id==b.id}) ?? 0)
+        }
+        switch sort{
+        case .recent:return Array(matching.reversed())
+        case .name:return matching.sorted{
+            let order=$0.name.localizedStandardCompare($1.name)
+            return order == .orderedSame ? $0.id.uuidString < $1.id.uuidString : order == .orderedAscending
+        }
+        case .size:return matching.sorted{
+            let aw=isWidePackage($0),bw=isWidePackage($1)
+            if aw != bw{return !aw}
+            let order=$0.name.localizedStandardCompare($1.name)
+            return order == .orderedSame ? $0.id.uuidString < $1.id.uuidString : order == .orderedAscending
+        }
         }
     }
-    private var pageCount:Int { max(1,(filtered.count+5)/6) }
-    private var visible:[ComponentPackage] {Array(filtered.dropFirst(min(page,pageCount-1)*6).prefix(6))}
-    private func selectFilter(_ f:LibraryFilter){
-        withAnimation(reducedMotion ? nil:.smooth(duration:0.28)){filter=f;page=0}
+    private var transitionAnimation:Animation?{reducedMotion ? nil:.smooth(duration:0.26)}
+    private func choose(_ selected:LibrarySection){
+        searching=false
+        withAnimation(transitionAnimation){section=selected}
     }
-    var body: some View {
-        ScrollViewReader{proxy in
-        ScrollView {
-            VStack(alignment:.leading,spacing:20) {
-                HStack(alignment:.top) {
-                    HostPageTitle(title:"组件库",subtitle:"\(store.packages.count) 个独立组件")
-                    if store.componentDeletionPending()>0{Label("有 \(store.componentDeletionPending()) 个删除待桌面确认，旧画面可能暂留",systemImage:"clock").font(.caption).foregroundStyle(.orange)}
-                    Spacer(minLength:8)
-                    HStack(spacing:8) {
-                        Button {
-                            withAnimation(reducedMotion ? nil : .snappy(duration:0.24)) {
-                                searchShown.toggle()
-                                if !searchShown {search=""}
-                            }
-                        } label: {
-                            Image(systemName:searchShown ? "xmark":"magnifyingglass").font(.body.weight(.medium)).foregroundStyle(hostAccent)
-                                .frame(width:28,height:28)
-                        }.buttonStyle(.glass).controlSize(.regular)
-                            .frame(minWidth:44,minHeight:44).accessibilityLabel(searchShown ? "关闭搜索":"搜索组件")
-                        Button { showAdd = true } label: {
-                            Image(systemName:"plus").font(.title3.weight(.medium)).foregroundStyle(hostAccent)
-                                .frame(width:28,height:28)
-                        }.buttonStyle(.glass).controlSize(.regular)
-                            .frame(minWidth:44,minHeight:44).accessibilityLabel("新建或导入组件")
-                    }
-                }
-                if searchShown {
-                    HStack {
-                        Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
-                        TextField("搜索组件名称或说明",text:$search).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        if !search.isEmpty {Button{search=""}label:{Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary)}.buttonStyle(.plain).accessibilityLabel("清空搜索")}
-                    }.hostPanel(17)
-                }
-                if let message = store.error { ErrorBanner(message:message, dismiss:{ store.error = nil }) }
-                if let notice {
-                    HStack(spacing:10) {
-                        Image(systemName:"checkmark.circle.fill").foregroundStyle(.green)
-                        Text(notice).font(.footnote);Spacer()
-                        Button{self.notice=nil} label:{Image(systemName:"xmark").font(.caption)}.buttonStyle(.plain).accessibilityLabel("关闭创建提示")
-                    }.hostPanel(16).accessibilityElement(children:.combine)
-                }
-                if !store.packages.isEmpty{
-                    HStack(alignment:.firstTextBaseline){
-                        Text("我的组件").font(.title3.weight(.medium))
-                        Spacer()
-                        if !searchShown{
-                            Button{
-                                withAnimation(reducedMotion ? nil:.smooth(duration:0.28)){proxy.scrollTo("featured-library",anchor:.top)}
-                            }label:{Label("内置精选",systemImage:"arrow.down.to.line").font(.caption.weight(.medium))}
-                                .buttonStyle(.glass).controlSize(.small)
-                                .frame(minHeight:44)
-                                .accessibilityLabel("浏览内置精选")
+    private func run(_ action:()throws->Void){
+        do{try action()}catch{store.error=error.localizedDescription}
+    }
+    var body:some View{
+        VStack(spacing:0){
+            header
+            Divider().opacity(0.55).padding(.horizontal,18)
+            ScrollViewReader{proxy in
+                ScrollView{
+                    LazyVStack(alignment:.leading,spacing:10){
+                        Color.clear.frame(height:1).id(top).accessibilityHidden(true)
+                        if let message=store.error{ErrorBanner(message:message,dismiss:{store.error=nil})}
+                        if let notice{noticeRow(notice)}
+                        if section == .mine{myComponents}
+                        else{featuredLibrary}
+                        if section == .mine && !myPackages.isEmpty{
+                            Button(action:onParameters){Label("共享参数设置",systemImage:"slider.horizontal.3").font(.subheadline)}.buttonStyle(.plain).foregroundStyle(hostAccent).padding(.vertical,12).frame(maxWidth:.infinity)
                         }
                     }
+                    .padding(.horizontal,18).padding(.top,5).padding(.bottom,84)
                 }
-                if !store.packages.isEmpty || searchShown {
-                HStack(spacing:8) {
-                    ForEach(LibraryFilter.allCases){f in
-                        Button{selectFilter(f)}label:{
-                            HStack(spacing:5){if filter==f{Image(systemName:"checkmark").font(.caption2.weight(.medium))};Text(f.title)}
-                                .font(.subheadline.weight(filter==f ? .medium:.regular)).frame(minHeight:32)
-                        }.buttonStyle(.glass).tint(filter==f ? hostAccent:Color.primary)
-                            .frame(minHeight:44).accessibilityAddTraits(filter==f ? .isSelected:[])
-                    }
-                    Spacer()
-                    Text("\(filtered.count) 项").font(.caption).foregroundStyle(.secondary)
-                }
-                if filtered.isEmpty {
-                    ContentUnavailableView("没有匹配组件",systemImage:"square.dashed",description:Text("切换分类、搜索，或添加一个新组件。"))
-                    Button { showAdd = true } label: { Label("添加组件",systemImage:"plus") }
-                        .buttonStyle(.glassProminent).controlSize(.large).frame(maxWidth:.infinity)
-                } else {
-                    VStack(alignment:.leading,spacing:18) {
-                        let wide=visible.filter{isWidePackage($0)}
-                        let square=visible.filter{!isWidePackage($0)}
-                        if let featured=wide.first {wideCard(featured)}
-                        grid(square)
-                        ForEach(wide.dropFirst()) {wideCard($0)}
-                    }.id("\(filter.rawValue)-\(page)")
-                        .transition(reducedMotion ? .identity:.opacity.combined(with:.offset(y:8)))
-                    if pageCount>1 {
-                        HStack {
-                            Button{withAnimation(reducedMotion ? nil:.smooth(duration:0.25)){page=max(0,page-1)}}label:{Image(systemName:"chevron.left").frame(minWidth:34,minHeight:34)}.buttonStyle(.glass).disabled(page==0).accessibilityLabel("上一页")
-                            Spacer()
-                            Text("\(page+1) / \(pageCount)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            Spacer()
-                            Button{withAnimation(reducedMotion ? nil:.smooth(duration:0.25)){page=min(page+1,pageCount-1)}}label:{Image(systemName:"chevron.right").frame(minWidth:34,minHeight:34)}.buttonStyle(.glass).disabled(page>=pageCount-1).accessibilityLabel("下一页")
-                        }.frame(minHeight:44)
-                    }
-                }
-                }
-                if !searchShown{featuredShelf.id("featured-library")}
-                Button(action:onParameters) {
-                    HStack(spacing:14) {
-                        Image(systemName:"slider.horizontal.3").font(.title2).foregroundStyle(hostAccent).frame(width:42)
-                        VStack(alignment:.leading,spacing:5) {
-                            Text("参数设置").font(.headline).foregroundStyle(.primary)
-                            Text("全局参数 · 此组件参数").font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                    }.hostPanel()
-                }.buttonStyle(.plain)
-            }.padding(.horizontal,18).padding(.vertical,8).padding(.bottom,82)
-        }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of:section){_,_ in proxy.scrollTo(top,anchor:.top)}
+                .onChange(of:filter){_,_ in proxy.scrollTo(top,anchor:.top)}
+                .onChange(of:sort){_,_ in proxy.scrollTo(top,anchor:.top)}
+                .onChange(of:search){_,_ in proxy.scrollTo(top,anchor:.top)}
+            }
         }
         .hostPageBackground()
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden,for:.navigationBar)
-        .onChange(of:search){_,_ in page=0}
-        .onChange(of:pageCount){_,n in page=min(page,n-1)}
         .sheet(isPresented:$showAdd,onDismiss:{
             guard let creation=pendingCreation else{return}
-            pendingCreation=nil
-            openCreated(creation.packageID,advanced:creation.advanced)
-        }) {AddPackageSheet(store:store,onCreated:{id,advanced in pendingCreation=(id,advanced)})}
+            pendingCreation=nil;openCreated(creation.packageID,advanced:creation.advanced)
+        }){AddPackageSheet(store:store,onCreated:{id,advanced in pendingCreation=(id,advanced)})}
         .sheet(item:$newEditor){p in WorkshopEditorView(store:store,componentID:p.id)}
-        .onAppear {
-            if SimulatorPreviewSelection.page == "detail",!store.instances.isEmpty {previewDetail=true}
+        .sheet(item:$renameTarget){p in
+            NameSheet(title:"修改组件名称",initial:p.name,help:NameSheet.componentHelp){name in
+                try store.renamePackage(p.id,name:name)
+                notice="已重命名「"+name+"」。"
+                search=""
+            }
         }
-        .navigationDestination(isPresented:$previewDetail) {
-            if let id=createdInstanceID ?? store.selectedInstanceID ?? store.instances.first?.id {InstanceDetailPage(store:store,instanceID:id)}
+        .sheet(item:$copyTarget){p in copySheet(p)}
+        .confirmationDialog("删除组件？",isPresented:Binding(get:{deleteTarget != nil},set:{if !$0{deleteTarget=nil}}),titleVisibility:.visible){
+            Button("删除组件",role:.destructive){
+                if let p=deleteTarget{run{
+                    try store.deletePackage(p.id)
+                    notice="已删除「"+p.name+"」；桌面旧画面可能暂时保留。"
+                }}
+                deleteTarget=nil
+            }
+            Button("取消",role:.cancel){deleteTarget=nil}
+        }message:{
+            Text("删除「"+(deleteTarget?.name ?? "")+"」及其独立设置，先发送安全删除记录；无法发送时保留原组件。桌面旧画面可能暂留。")
+        }
+        .confirmationDialog("恢复内置组件的默认设计？",isPresented:Binding(get:{resetTarget != nil},set:{if !$0{resetTarget=nil}}),titleVisibility:.visible){
+            Button("重置为默认设计",role:.destructive){
+                if let p=resetTarget{run{
+                    try store.resetFeatured(packageID:p.id)
+                    notice="已恢复默认设计；名称、月薪、班表、城市和桌面身份保留。"
+                }}
+                resetTarget=nil
+            }
+            Button("取消",role:.cancel){resetTarget=nil}
+        }message:{
+            Text("重置「"+(resetTarget?.name ?? "")+"」的默认声明、外观及此组件自定义参数。保留当前名称、原桌面身份、本机月薪、班表、已选城市及全局值，不影响其他组件。")
+        }
+        .onAppear{
+            if SimulatorPreviewSelection.page == "detail",!store.instances.isEmpty{previewDetail=true}
+        }
+        .navigationDestination(isPresented:$previewDetail){
+            if let id=createdInstanceID ?? store.selectedInstanceID ?? store.instances.first?.id{
+                InstanceDetailPage(store:store,instanceID:id)
+            }
         }
     }
 
-    private var featuredShelf:some View{
-        VStack(alignment:.leading,spacing:10){
+    private var header:some View{
+        VStack(alignment:.leading,spacing:11){
+            HStack(alignment:.center,spacing:10){
+                HostPageTitle(title:"组件库",subtitle:"\(myPackages.count) 个自建 · \(store.featuredComponents.count) 个内置")
+                Button{searching=false;showAdd=true}label:{
+                    Image(systemName:"plus").font(.title3.weight(.medium)).foregroundStyle(hostAccent).frame(width:28,height:28)
+                }.buttonStyle(.glass).controlSize(.regular).frame(minWidth:44,minHeight:44)
+                  .accessibilityLabel("新建或导入组件")
+            }
+            Picker("组件来源",selection:Binding(get:{section},set:{choose($0)})){
+                ForEach(LibrarySection.allCases){value in Text(value.title).tag(value)}
+            }.pickerStyle(.segmented).accessibilityIdentifier("library.sections")
+
+            if section == .mine && !myPackages.isEmpty{
+                HStack(spacing:10){
+                    Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
+                    TextField("搜索组件",text:$search).focused($searching)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .submitLabel(.search).accessibilityIdentifier("library.search")
+                    if !search.isEmpty{
+                        Button{search=""}label:{Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary).frame(width:34,height:34)}
+                            .buttonStyle(.plain).accessibilityLabel("清空搜索")
+                    }
+                }.padding(.horizontal,14).frame(minHeight:42)
+                    .background(Color(uiColor:.secondarySystemGroupedBackground),in:Capsule())
+                ViewThatFits(in:.horizontal){
+                    HStack(spacing:8){sizeFilters;Spacer(minLength:0);sortMenu}
+                    VStack(alignment:.leading,spacing:1){sizeFilters;sortMenu}
+                }
+            }
+        }.padding(.horizontal,18).padding(.top,3).padding(.bottom,10)
+    }
+    private var sizeFilters:some View{
+        HStack(spacing:3){
+            ForEach(LibraryFilter.allCases){f in
+                Button{
+                    searching=false;withAnimation(transitionAnimation){filter=f}
+                }label:{
+                    HStack(spacing:4){
+                        if filter==f{Image(systemName:"checkmark").font(.caption2.weight(.medium))}
+                        Text(f.title).font(.subheadline.weight(filter==f ? .medium:.regular))
+                    }
+                    .foregroundStyle(filter==f ? hostAccent:.secondary)
+                    .padding(.horizontal,10).frame(minHeight:44)
+                    .background(filter==f ? hostAccent.opacity(0.12):Color.clear,in:Capsule())
+                }.buttonStyle(.plain)
+                 .accessibilityAddTraits(filter==f ? .isSelected:[])
+                 .accessibilityLabel(f.title)
+            }
+        }
+    }
+    private var sortMenu:some View{
+        Menu{
+            ForEach(LibrarySort.allCases){value in
+                Button{searching=false;withAnimation(transitionAnimation){sort=value}}label:{
+                    if value==sort{Label(value.title,systemImage:"checkmark")}
+                    else{Text(value.title)}
+                }
+            }
+        }label:{
+            HStack(spacing:5){
+                Image(systemName:"arrow.up.arrow.down")
+                Text("排序")
+                Image(systemName:"chevron.down").font(.caption2)
+            }.font(.subheadline.weight(.medium)).foregroundStyle(hostAccent)
+        }.buttonStyle(.glass).controlSize(.small).frame(minHeight:44)
+            .accessibilityLabel("组件排序").accessibilityValue(sort.title)
+    }
+    private func noticeRow(_ text:String)->some View{
+        HStack(spacing:9){
+            Image(systemName:"checkmark.circle.fill").foregroundStyle(.green)
+            Text(text).font(.footnote);Spacer(minLength:4)
+            Button{notice=nil}label:{Image(systemName:"xmark").font(.caption).frame(minWidth:44,minHeight:44)}
+                .buttonStyle(.plain).accessibilityLabel("关闭创建提示")
+        }.padding(.leading,12).background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:15))
+    }
+    @ViewBuilder private var myComponents:some View{
+        if store.componentDeletionPending()>0{
+            Label("有 \(store.componentDeletionPending()) 个删除待桌面确认",systemImage:"clock").font(.caption).foregroundStyle(.orange)
+        }
+        if myPackages.isEmpty{
+            VStack(spacing:14){
+                Image(systemName:"square.grid.2x2").font(.system(size:40,weight:.light)).foregroundStyle(hostAccent)
+                Text("还没有自建组件").font(.title3.weight(.medium))
+                Text("内置精选可直接使用和编辑；也可以创建、导入自己的组件。").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Button{choose(.featured)}label:{Label("浏览内置精选",systemImage:"sparkles").frame(maxWidth:.infinity)}
+                    .buttonStyle(.glassProminent).controlSize(.large)
+            }.frame(maxWidth:.infinity).padding(24)
+                .background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:24))
+        }else{
+            HStack{
+                Text("\(filtered.count) 项").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Text(sort.title).font(.caption).foregroundStyle(.secondary)
+            }.padding(.horizontal,3).padding(.vertical,2)
+            if filtered.isEmpty{
+                ContentUnavailableView("没有匹配的组件",systemImage:"magnifyingglass",description:Text("改变关键词或尺寸筛选试试。"))
+                Button{withAnimation(transitionAnimation){filter = .all;search=""}}label:{Text("清除筛选").frame(maxWidth:.infinity)}
+                    .buttonStyle(.glass).controlSize(.regular)
+            }else{
+                ForEach(filtered){p in componentRow(p,featured:false)}
+            }
+        }
+    }
+    private func componentRow(_ p:ComponentPackage,featured:Bool)->some View{
+        HStack(spacing:0){
+            NavigationLink{destination(p)}label:{
+                LibraryCard(store:store,package:p,featured:featured).matchedTransitionSource(id:p.id,in:transitions)
+            }.buttonStyle(.plain)
+                .accessibilityElement(children:.ignore)
+                .accessibilityLabel(Text(verbatim:p.name))
+                .accessibilityHint("打开组件详情")
+                .accessibilityAddTraits(.isButton)
+            Menu{
+                Button("重命名",systemImage:"pencil"){searching=false;renameTarget=p}
+                Button("复制为独立组件",systemImage:"plus.square.on.square"){searching=false;copyPay=false;copyTarget=p}
+                if featured{
+                    Button("重置为默认设计",systemImage:"arrow.counterclockwise"){searching=false;resetTarget=p}
+                }else{
+                    Button("删除组件",systemImage:"trash",role:.destructive){searching=false;deleteTarget=p}
+                }
+            }label:{
+                Image(systemName:"ellipsis").font(.body.weight(.medium)).foregroundStyle(.secondary)
+                    .frame(width:44,height:44).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("管理"+p.name)
+        }
+        .padding(.leading,8).padding(.vertical,7).padding(.trailing,3)
+        .background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:19))
+    }
+    private var featuredLibrary:some View{
+        VStack(alignment:.leading,spacing:11){
             HStack(alignment:.firstTextBaseline){
                 Text("内置精选").font(.title3.weight(.medium))
                 Spacer()
-                Text("点击直接使用").font(.caption).foregroundStyle(.secondary)
-            }
-            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10),count:3),spacing:10){
-                ForEach(FeaturedComponent.allCases){item in
-                    Button{useFeatured(item)}label:{FeaturedLibraryCard(item:item)}
-                        .buttonStyle(.plain).accessibilityElement(children:.ignore)
-                        .accessibilityLabel("使用"+item.title)
-                        .accessibilityHint("创建可以独立编辑的组件").accessibilityAddTraits(.isButton)
-                }
-            }
-            Text("精选图是实际可使用的组件。点击后创建独立副本；月薪和天气须在组件内自行配置。")
-                .font(.caption).foregroundStyle(.secondary)
+                Text("\(store.featuredComponents.count) 款 · 直接编辑").font(.caption).foregroundStyle(.secondary)
+            }.padding(.horizontal,3)
+            Text("内置组件与桌面使用相同身份。可直接编辑、保存和重置设计，无需先创建副本。")
+                .font(.subheadline).foregroundStyle(.secondary).padding(.horizontal,3)
+            ForEach(store.featuredComponents){p in componentRow(p,featured:true)}
+            Text("重置仅恢复此组件的默认设计与自定义参数，保留当前名称、已有月薪、班表及已选城市。")
+                .font(.caption).foregroundStyle(.secondary).padding(.horizontal,3).padding(.top,4)
+            Button{searching=false;showAdd=true}label:{
+                HStack(spacing:12){
+                    Image(systemName:"square.grid.2x2.badge.plus").font(.title3).foregroundStyle(hostAccent)
+                    VStack(alignment:.leading,spacing:4){
+                        Text("自建组件或导入").font(.subheadline.weight(.medium)).foregroundStyle(.primary)
+                        Text("可自行设计其它主题或导入包").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength:4)
+                    Image(systemName:"chevron.right").font(.caption.weight(.medium)).foregroundStyle(.tertiary)
+                }.padding(14).frame(minHeight:56)
+                    .background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:18))
+            }.buttonStyle(.plain)
         }
     }
-    private func useFeatured(_ item:FeaturedComponent){
-        do{
-            let package=try PackageImport.featured(item)
-            try store.importPackage(package)
-            openCreated(package.id,advanced:false)
-        }catch{store.error=error.localizedDescription}
+    private func copySheet(_ p:ComponentPackage)->some View{
+        NavigationStack{
+            Form{
+                Text("复制「"+p.name+"」会生成一份可独立编辑的组件。原组件不会改变；明确继承全局的参数继续继承全局。")
+                if let i=store.instances.first(where:{$0.packageID==p.id}),store.monthlyPayText(i.id) != nil{
+                    Toggle("同时复制本机月薪",isOn:$copyPay)
+                }
+                Button("复制"){
+                    run{
+                        try store.duplicatePackage(p.id,includeSensitivePay:copyPay)
+                        notice="已创建独立副本。"
+                        copyTarget=nil
+                        withAnimation(transitionAnimation){section = .mine;filter = .all;search="";sort = .recent}
+                    }
+                }.frame(maxWidth:.infinity)
+            }.navigationTitle("复制为独立组件").navigationBarTitleDisplayMode(.inline)
+                .toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){copyTarget=nil}}}
+        }.presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
     }
     private func openCreated(_ packageID:UUID,advanced:Bool){
-            guard let p=store.package(for:packageID) else{return}
-            let id=store.instances.first(where:{$0.packageID==p.id})?.id
-            let sent=id.flatMap{store.bridgeSent($0)}
-            let ack=id.flatMap{store.bridgeReceipt($0)}
-            let pending=id.map{store.bridgePending($0)} ?? false
-            let received=sent != nil && ack?.revision==sent?.revision && ack?.sha256==sent?.sha256 && ack?.deleted==false && !pending
-            let status=received ? "桌面扩展已接收；iOS 决定显示时间。":
-                (pending ? "已保存，自动更新待处理；可在详情重试。":
-                    (sent != nil ? "已自动发送，等待桌面扩展接收。":"已保存；添加到桌面并选择此组件。"))
-            notice="已创建「"+p.name+"」。"+status
-            filter = .all;search="";page=0
-            if advanced{newEditor=p}
-            else if let instance=store.instances.first(where:{$0.packageID==p.id && $0.id==store.selectedInstanceID}) ?? store.instances.first(where:{$0.packageID==p.id}){
-                createdInstanceID=instance.id;previewDetail=true
-            }
-    }
-    @ViewBuilder private func destination(_ p:ComponentPackage)->some View {
-        if reducedMotion {PackageDetailPage(store:store,packageID:p.id)}
-        else {PackageDetailPage(store:store,packageID:p.id).navigationTransition(.zoom(sourceID:p.id,in:transitions))}
-    }
-    private func wideCard(_ p:ComponentPackage)->some View {
-        NavigationLink {destination(p)} label:{LibraryCard(store:store,package:p,wide:true).matchedTransitionSource(id:p.id,in:transitions)}
-            .buttonStyle(.plain).accessibilityElement(children:.ignore)
-            .accessibilityLabel(Text(verbatim:p.name)).accessibilityHint("打开组件详情").accessibilityAddTraits(.isButton)
-    }
-    private func grid(_ packages:[ComponentPackage])->some View {
-        LazyVGrid(columns:[GridItem(.flexible(),spacing:14),GridItem(.flexible(),spacing:14)],spacing:18) {
-            ForEach(packages){p in
-                NavigationLink {destination(p)} label:{LibraryCard(store:store,package:p,wide:false).matchedTransitionSource(id:p.id,in:transitions)}
-                    .buttonStyle(.plain).accessibilityElement(children:.ignore)
-                    .accessibilityLabel(Text(verbatim:p.name)).accessibilityHint("打开组件详情").accessibilityAddTraits(.isButton)
-            }
+        guard let p=store.package(for:packageID) else{return}
+        let id=store.instances.first(where:{$0.packageID==p.id})?.id
+        let sent=id.flatMap{store.bridgeSent($0)}
+        let ack=id.flatMap{store.bridgeReceipt($0)}
+        let pending=id.map{store.bridgePending($0)} ?? false
+        let received=sent != nil && ack?.revision==sent?.revision && ack?.sha256==sent?.sha256 && ack?.deleted==false && !pending
+        let status=received ? "桌面扩展已接收；iOS 决定显示时间。":
+            (pending ? "已保存，自动更新待处理；可在详情重试。":
+                (sent != nil ? "已自动发送，等待桌面扩展接收。":"已保存；添加到桌面并选择此组件。"))
+        notice="已创建「"+p.name+"」。"+status
+        searching=false
+        withAnimation(transitionAnimation){section = .mine;filter = .all;search="";sort = .recent}
+        if advanced{newEditor=p}
+        else if let instance=store.instances.first(where:{$0.packageID==p.id && $0.id==store.selectedInstanceID}) ?? store.instances.first(where:{$0.packageID==p.id}){
+            createdInstanceID=instance.id;previewDetail=true
         }
     }
-
-}
-
-@MainActor
-private struct LibraryCard: View {
-    @ObservedObject var store: HostStore
-    let package: ComponentPackage
-    let wide: Bool
-    private var instances: [InstanceRecord] { store.instances.filter { $0.packageID == package.id } }
-    var body: some View {
-        VStack(alignment:.leading,spacing:9) {
-            Group {
-            if let instance = instances.first, let plan = store.renderPlan(for:instance.id) {
-                if plan.kind == .composition || NativePetSpecies.legacyPoster(plan.poster) != nil {
-                    HostCompositionSample(plan:plan,logicalSize:hostSampleSize(wide:wide),forceStill:true)
-                        .frame(maxWidth:.infinity)
-
-                } else {
-                NativeRenderView(plan:plan,mode:.appPreview)
-                    .aspectRatio(wide ? 2.0 : 1.0,contentMode:.fit)
-                    .frame(maxWidth:.infinity)
-                    .clipShape(RoundedRectangle(cornerRadius:24))
-
-                }
-            } else {
-                RoundedRectangle(cornerRadius:24).fill(Color(uiColor:.secondarySystemGroupedBackground))
-                    .aspectRatio(wide ? 2.0 : 1.0,contentMode:.fit)
-                    .frame(maxWidth:.infinity)
-                    .overlay { VStack(spacing:7) { Image(systemName:"square.dashed").font(.title2);Text(instances.isEmpty ? "组件待初始化" : "渲染配置待修正").font(.caption) }.foregroundStyle(.secondary) }
-            }
-            }.accessibilityHidden(true)
-            HStack(alignment:.firstTextBaseline) {
-                Text(package.name).font(.headline).lineLimit(1)
-                Spacer(minLength:2)
-                if wide { Text("中号").font(.caption).foregroundStyle(hostAccent).padding(.horizontal,10).padding(.vertical,5).background(hostAccent.opacity(0.10),in:Capsule()) }
-            }
-            Text("\(package.template.kind == .composition ? "模块组合" : (package.template.kind == .rainWindow && package.poster == nil ? "动画预览" : "静态组件"))")
-                .font(.caption).foregroundStyle(.secondary).lineLimit(2)
-        }.contentShape(Rectangle())
+    @ViewBuilder private func destination(_ p:ComponentPackage)->some View {
+        if reducedMotion{PackageDetailPage(store:store,packageID:p.id)}
+        else{PackageDetailPage(store:store,packageID:p.id).navigationTransition(.zoom(sourceID:p.id,in:transitions))}
     }
 }
 
-@MainActor
-private struct FeaturedLibraryCard:View{
-    let item:FeaturedComponent
-    @State private var plan:RenderPlan?
-    @State private var issue=false
+/// Both square and wide content occupy the same 106×72 thumbnail lane.
+/// Fit only the display frame, never crop/warp authored content or make a
+/// second weather renderer. Use the shared native sample with motion off.
+private struct LibraryRowArt:View{
+    let plan:RenderPlan?
+    let wide:Bool
+    var fallback:String?=nil
     var body:some View{
-        VStack(alignment:.leading,spacing:6){
+        let box=CGSize(width:106,height:72)
+        let logical=hostSampleSize(wide:wide)
+        let factor=min(box.width/logical.width,box.height/logical.height)
+        ZStack{
+            RoundedRectangle(cornerRadius:11).fill(Color(uiColor:.tertiarySystemGroupedBackground))
             if let plan{
-                HostCompositionSample(plan:plan,logicalSize:hostSampleSize(wide:false),forceStill:true)
-                    .frame(maxWidth:.infinity)
-                    .accessibilityHidden(true)
+                HostCompositionSample(plan:plan,logicalSize:logical,forceStill:true)
+                    .frame(width:logical.width*factor,height:logical.height*factor)
+            }else if let fallback,let url=Bundle.main.url(forResource:fallback,withExtension:"png"),let im=UIImage(contentsOfFile:url.path){
+                Image(uiImage:im).resizable().scaledToFit().padding(5)
             }else{
-                RoundedRectangle(cornerRadius:18)
-                    .fill(ThemeColor.color(item.color))
-                    .aspectRatio(1,contentMode:.fit)
-                    .overlay{
-                        if let url=Bundle.main.url(forResource:item.thumbnail,withExtension:"png"),
-                           let art=UIImage(contentsOfFile:url.path){
-                            Image(uiImage:art).resizable().scaledToFit().padding(5)
-                        }else{
-                            Text(issue ? "素材待加载":"准备组件").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }.accessibilityHidden(true)
+                Image(systemName:"square.dashed").foregroundStyle(.secondary)
             }
-            Text(item.title).font(.system(size:13,weight:.medium)).lineLimit(1).minimumScaleFactor(0.76)
-            Text(item.description).font(.caption2).foregroundStyle(.secondary).lineLimit(2,reservesSpace:true)
-            Label("使用",systemImage:"plus.circle.fill").font(.caption.weight(.medium)).foregroundStyle(hostAccent)
-        }.padding(6)
-         .frame(maxWidth:.infinity,alignment:.topLeading)
-         .background(.background,in:RoundedRectangle(cornerRadius:18))
-         .contentShape(Rectangle())
-         .task(id:item){
-             do{
-                 let p=try PackageImport.featured(item)
-                 let i=InstanceRecord(id:UUID(),packageID:p.id,name:p.name,overrides:[:],customDefinitions:[],revision:1)
-                 // A built-in preview is not the person's private component and
-                 // must not read their real global work profile or monthly pay.
-                 plan=try WidgetCompiler.compile(package:p,instance:i,globals:[:],component:[:],revision:1,
-                     publicationID:i.id,createdAt:Date(timeIntervalSince1970:0),workProfile:nil,monthlyPay:nil,workDate:Date())
-             }catch{issue=true}
-         }
+        }.frame(width:box.width,height:box.height).clipShape(RoundedRectangle(cornerRadius:11))
+            .accessibilityHidden(true).allowsHitTesting(false)
     }
 }
-
+@MainActor
+private struct LibraryCard:View{
+    @ObservedObject var store:HostStore
+    let package:ComponentPackage
+    let featured:Bool
+    private var row:InstanceRecord?{store.instances.first(where:{$0.packageID==package.id})}
+    private var typeDescription:String{
+        let mods=package.template.composition?.modules ?? []
+        if mods.contains(where:{$0.kind == .earnedToday}){return "工资估算"}
+        if mods.contains(where:{$0.kind == .offDutyCountdown}){return "下班倒计时"}
+        if NativePetSpecies.legacyPoster(package.poster) == .otter || package.template.kind == .rainWindow{return "天气"}
+        if package.template.kind == .composition{return "自定义"}
+        return "图文"
+    }
+    private var syncStatus:(String,String,Color){
+        guard let id=row?.id else{return ("待初始化","circle.dashed",.secondary)}
+        if store.bridgePending(id){return ("待自动更新","clock",.secondary)}
+        if let sent=store.bridgeSent(id){
+            let ack=store.bridgeReceipt(id)
+            if ack?.revision==sent.revision && ack?.sha256==sent.sha256 && ack?.deleted==false{
+                return ("桌面已接收","checkmark.circle.fill",.teal)
+            }
+            return ("待桌面接收","arrow.up.circle",.secondary)
+        }
+        return ("未发送","circle.dashed",.secondary)
+    }
+    var body:some View{
+        let wide=isWidePackage(package)
+        let status=syncStatus
+        HStack(spacing:10){
+            LibraryRowArt(plan:row.flatMap{store.renderPlan(for:$0.id)},wide:wide)
+            VStack(alignment:.leading,spacing:4){
+                HStack(alignment:.top,spacing:5){
+                    Text(package.name).font(.headline.weight(.medium)).lineLimit(2).foregroundStyle(.primary)
+                        .fixedSize(horizontal:false,vertical:true)
+                    Spacer(minLength:1)
+                    if featured{
+                        Text("内置精选").font(.caption2.weight(.medium)).foregroundStyle(hostAccent)
+                            .padding(.horizontal,6).padding(.vertical,3)
+                            .background(hostAccent.opacity(0.10),in:Capsule())
+                            .fixedSize().accessibilityHidden(true)
+                    }
+                }
+                Text((wide ? "横向":"方形")+" · "+typeDescription).font(.caption).foregroundStyle(.secondary)
+                Label(status.0,systemImage:status.1).font(.caption2).foregroundStyle(status.2)
+            }.frame(maxWidth:.infinity,alignment:.leading)
+        }.frame(minHeight:72).contentShape(Rectangle())
+            .accessibilityValue(Text(verbatim:(featured ? "内置精选，":"")+(wide ? "横向":"方形")+"，"+typeDescription+"，"+status.0))
+    }
+}
 private struct ErrorBanner: View {
     let message: String
     let dismiss: () -> Void
@@ -760,7 +878,7 @@ private struct CuratedPetWizard:View{
             Text(PersonalGlassDeployment.authorized ? "普通背景颜色在 App 的此组件外观中设置。修改颜色不会改变其他独立组件；原生玻璃入口不读普通底色。":"普通背景颜色在 App 的此组件外观中设置。修改颜色不会改变其他独立组件。")
                 .font(.caption).foregroundStyle(.secondary)
             Label("动物动画",systemImage:"pawprint.fill").font(.subheadline.weight(.medium))
-            Text("原小猪、企鹅、水獭使用已验证的原色逐姿态动画；精品工作主题的对应毛绒伙伴按班表自动播放：企鹅工作时踏步，下班、午休和休息日自然打游戏。其他画风保持原图；桌面编辑中可选静态或原示例的动作预览（不代表真实状态）。低电量/减少动态效果下优先完整静态。水獭天气示例的雨为本地动效，不是实时天气。")
+            Text("原小猪、企鹅、水獭使用已验证的原色逐姿态动画；精品工作主题的对应毛绒伙伴按班表自动播放：企鹅工作时踏步，下班、午休和休息日自然打游戏。其他画风保持原图；桌面编辑中可选静态或原示例的动作预览（不代表真实状态）。低电量/减少动态效果下优先完整静态。水獭启用真实天气后按中央气象台有效天气状态选择动作；未配置或无有效数据不假装下雨。")
                 .font(.caption).foregroundStyle(.secondary)
             if PersonalGlassDeployment.authorized{
                 Text("本次个人验收提供普通、透明玻璃、折射玻璃三个真实系统入口；都可选择同一组件。普通底色只在普通入口生效。")
@@ -876,15 +994,9 @@ private struct AddPackageSheet: View {
                             Label("不支持运行 SWT、JS 或 JSX。",systemImage:"info.circle").font(.caption).foregroundStyle(.secondary)
                         }.padding(.top,12)
                     }.font(.headline).hostPanel()
-                    DisclosureGroup("旧版示例（可选）",isExpanded:$legacy){
+                    DisclosureGroup("雨窗演示（可选）",isExpanded:$legacy){
                         VStack(alignment:.leading,spacing:8){
-                            Text("旧版静态图卡及雨窗演示不会自动加入组件库。它们不是实时工资、班表或天气数据。").font(.caption).foregroundStyle(.secondary)
-                            legacySample("Piggy",label:"小猪存钱罐",description:"旧版静态插画",symbol:"yensign.circle")
-                            Divider()
-                            legacySample("Penguin",label:"小企鹅回家",description:"旧版静态插画",symbol:"house")
-                            Divider()
-                            legacySample("Otter",label:"水獭天气日记",description:"旧版静态插画",symbol:"cloud")
-                            Divider()
+                            Text("手动数据的动画演示，不会自动加入组件库。三款可编辑内置组件请直接在内置精选查看。").font(.caption).foregroundStyle(.secondary)
                             Button{review=WidgetCompiler.example()}label:{
                                 Label("雨窗 · 原生动画演示",systemImage:"cloud.rain").frame(maxWidth:.infinity,alignment:.leading).frame(minHeight:44)
                             }.buttonStyle(.plain)
@@ -911,20 +1023,7 @@ private struct AddPackageSheet: View {
         }
         .presentationDragIndicator(.visible)
     }
-    private func legacySample(_ filename:String,label:String,description:String,symbol:String)->some View{
-        Button{
-            do{review=try PackageImport.loadSample(filename)}catch{message=error.localizedDescription}
-        }label:{
-            HStack(spacing:12){
-                Image(systemName:symbol).foregroundStyle(hostAccent).frame(width:30)
-                VStack(alignment:.leading,spacing:4){
-                    Text(label).font(.subheadline.weight(.medium))
-                    Text(description).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer();Image(systemName:"chevron.right").foregroundStyle(.tertiary).font(.caption)
-            }.frame(minHeight:44)
-        }.buttonStyle(.plain)
-    }
+
 }
 
 @MainActor
@@ -1477,6 +1576,7 @@ private struct InstanceDetailPage:View{
     @State private var custom=false
     @State private var rename=false
     @State private var delete=false
+    @State private var resetFeatured=false
     @State private var workOpen=false
     @State private var appearanceOpen=false
     @State private var weatherOpen=false
@@ -1501,7 +1601,14 @@ private struct InstanceDetailPage:View{
                         if let plan=store.renderPlan(for:instanceID){
                             let wide=isWidePackage(p)
                             HostCompositionSample(plan:plan,logicalSize:hostSampleSize(wide:wide)).frame(maxWidth:.infinity)
-                            Text("App 内预览 · 真实桌面比例").font(.caption).foregroundStyle(.secondary)
+                            HStack{
+                                Text("App 内预览 · 真实桌面比例").font(.caption).foregroundStyle(.secondary)
+                                Spacer()
+                                if store.isFeatured(packageID:p.id){
+                                    Label("内置精选",systemImage:"sparkles").font(.caption.weight(.medium)).foregroundStyle(hostAccent)
+                                        .padding(.horizontal,9).padding(.vertical,5).background(hostAccent.opacity(0.10),in:Capsule())
+                                }
+                            }
                         }else{Label("暂时无法预览，请检查组件设置。",systemImage:"exclamationmark.triangle").foregroundStyle(.orange)}
                         if let message{ErrorBanner(message:message,dismiss:{self.message=nil})}
                         VStack(alignment:.leading,spacing:10){
@@ -1522,6 +1629,10 @@ private struct InstanceDetailPage:View{
                             Button{editor=true}label:{SettingRow(icon:"hammer",title:"高级编辑",detail:"组装与 JSON 源码")}.buttonStyle(.plain)
                             Divider()
                             Button{versions=true}label:{SettingRow(icon:"clock.arrow.circlepath",title:"组件版本",detail:"当前 V\(p.version) · 历史声明可恢复")}.buttonStyle(.plain)
+                            if store.isFeatured(packageID:p.id){
+                                Divider()
+                                Button{resetFeatured=true}label:{SettingRow(icon:"arrow.counterclockwise",title:"重置为默认设计",detail:"保留名称、月薪、班表和已选城市")}.buttonStyle(.plain)
+                            }
                         }.hostPanel()
                         VStack(alignment:.leading,spacing:8){
                             Text("桌面自动更新").font(.headline)
@@ -1570,7 +1681,11 @@ private struct InstanceDetailPage:View{
                                 Button("重命名",systemImage:"pencil"){rename=true}
                                 Button("复制为独立组件",systemImage:"plus.square.on.square"){includePay=false;duplicate=true}
                                 Button("导出定义",systemImage:"square.and.arrow.up"){exportConfirm=true}
-                                Button("删除组件",systemImage:"trash",role:.destructive){delete=true}
+                                if store.isFeatured(packageID:p.id){
+                                    Button("重置为默认设计",systemImage:"arrow.counterclockwise"){resetFeatured=true}
+                                }else{
+                                    Button("删除组件",systemImage:"trash",role:.destructive){delete=true}
+                                }
                             }label:{Image(systemName:"ellipsis.circle")}
                         }
                     }
@@ -1602,6 +1717,12 @@ private struct InstanceDetailPage:View{
                             }.navigationTitle("复制为独立组件").toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){duplicate=false}}}
                         }.presentationDetents([.medium,.large])
                     }
+                    .confirmationDialog("恢复内置组件的默认设计？",isPresented:$resetFeatured,titleVisibility:.visible){
+                        Button("重置为默认设计",role:.destructive){run{try store.resetFeatured(packageID:p.id)}}
+                        Button("取消",role:.cancel){}
+                    }message:{
+                        Text("恢复此内置组件的默认声明、外观与自定义参数。保留当前名称、原桌面身份、本机月薪、班表、已选城市及全局值；不影响其他组件。")
+                    }
                     .confirmationDialog("删除组件？",isPresented:$delete,titleVisibility:.visible){
                         Button("删除",role:.destructive){run{try store.deletePackage(p.id);dismiss()}}
                         Button("取消",role:.cancel){}
@@ -1627,7 +1748,8 @@ private struct WeatherSettingsSheet:View{
     @State private var station:WeatherStation?
     @State private var provinces:[WeatherProvince]=[]
     @State private var stations:[WeatherStation]=[]
-    @State private var reading:WeatherReadout?
+    @ObservedObject private var weather=HostWeatherPreview.shared
+    private var reading:WeatherReadout?{enabled ? weather.reading(for:station):nil}
     @State private var issue:String?
     init(store:HostStore,instanceID:UUID){
         self.store=store;self.instanceID=instanceID
@@ -1644,14 +1766,16 @@ private struct WeatherSettingsSheet:View{
                             ForEach(provinces){p in Button(p.name){province=p;station=nil;Task{await loadCities(p)}}}
                         }
                         Menu(station?.city ?? "选择城市"){
-                            ForEach(stations){city in Button(city.city){station=city;reading=nil}}
+                            ForEach(stations){city in Button(city.city){station=city}}
                         }
-                        Button("选择杭州"){station = .hangzhou;reading=nil}
+                        Button("选择杭州"){station = .hangzhou}
                         Button(locator.busy ? "正在查找城市…" : "使用当前位置查找城市"){locator.locate()}.disabled(locator.busy)
                         Text("仅此次请求前台位置，使用 Apple 系统地理编码匹配省市；坐标不保存，不发送给中央气象台。匹配后仍由你确认保存。").font(.caption).foregroundStyle(.secondary)
                         if let issue=locator.issue{Text(issue).font(.caption).foregroundStyle(.orange)}
                         if provinces.isEmpty{Button("加载省市列表"){Task{await loadProvinces()}}}
-                        if let station{Button("查看真实天气"){Task{reading=await WeatherService.shared.read(station:station)}}}
+                        if let station{
+                            Button(weather.isLoading(station) ? "正在查询天气…" : "查看真实天气"){Task{await weather.refresh(station)}}.disabled(weather.isLoading(station))
+                        }
                     }
                 }
                 if let r=reading{
@@ -1661,8 +1785,18 @@ private struct WeatherSettingsSheet:View{
                         Text(r.status(at:Date())).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
+                if enabled,station != nil,reading==nil{
+                    Section("最近数据"){
+                        if weather.isLoading(station){ProgressView("正在查询中央气象台")}
+                        else if weather.isUnavailable(station){Text("暂无有效天气，请稍后重试。").foregroundStyle(.secondary)}
+                        else{Text("等待查询天气").foregroundStyle(.secondary)}
+                    }
+                }
                 if let issue{Text(issue).foregroundStyle(.orange)}
             }.navigationTitle("真实天气")
+                .task(id:enabled ? station:nil){
+                    if enabled,let station{await weather.refresh(station)}
+                }
                 .task{if enabled{await loadProvinces()}}
                 .onChange(of:enabled){_,v in if v{Task{await loadProvinces()}}else{locator.cancel()}}
                 .onChange(of:locator.city){_,city in if let city{Task{await chooseLocation(city)}}}
@@ -1690,7 +1824,7 @@ private struct WeatherSettingsSheet:View{
             province=p;stations=try await WeatherService.shared.stations(in:p.code)
             let cities=stations.filter{normalized($0.city)==normalized(result.city)}
             guard cities.count==1,let candidate=cities.first else{issue="已找到省份；请选择城市以确认";return}
-            station=candidate;reading=nil;issue="已匹配 "+candidate.city+"，请确认保存"
+            station=candidate;issue="已匹配 "+candidate.city+"，请确认保存"
         }catch{issue="城市匹配失败，请手动选择"}
     }
     @MainActor private func loadProvinces()async{
@@ -1891,7 +2025,7 @@ private struct CapabilityPage:View {
                 VStack(alignment:.leading,spacing:0){
                     capability("日历与提醒事项","未接入","尚未请求 EventKit 权限，也不读取日历和提醒事项。","calendar",.secondary)
                     Divider()
-                    capability("位置与天气","未接入","未请求位置权限；原天气角色仍是静态示例。","location",.secondary)
+                    capability("位置与天气","按需启用","可手选中央气象台城市；仅主动选择当前位置时请求前台定位，定位坐标不保存。","location",hostAccent)
                     capability("班表与工资估算","本机配置","班表可共享或自定义；月薪由组件单独设置。估算不等于入账，不读取银行或工资单。","yensign.circle",.green)
                     Divider()
                     capability("健康数据","未接入","尚未请求 HealthKit 权限或读取健康信息。","heart",.secondary)

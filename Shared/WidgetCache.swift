@@ -127,7 +127,7 @@ struct PlanCache {
         guard data.count<=fileLimit,WidgetCodec.validSHA(expectedSHA),WidgetCodec.sha256(data)==expectedSHA else{throw HostError.invalid("传输SHA或大小")}
         let plan=try WidgetCodec.decodePlan(data)
         guard plan.instanceID==expectedInstance,plan.revision==expectedRevision,plan.publicationID==expectedPublication,
-              !BuiltinCatalog.isReservedInstance(plan.instanceID),!BuiltinCatalog.isReservedPackage(plan.packageID) else{throw HostError.invalid("接收实例或发布身份不一致")}
+              BuiltinCatalog.isEditablePair(packageID:plan.packageID,instanceID:plan.instanceID) else{throw HostError.invalid("接收实例或发布身份不一致")}
         var idx=try index()
         guard idx.tombstones?[plan.instanceID]==nil else{throw HostError.conflict("组件已删除，拒绝旧计划")}
         let old=idx.items[plan.instanceID]
@@ -171,6 +171,7 @@ struct PlanCache {
         return receipt
     }
     func delete(instanceID:UUID,revision:Int)throws{
+        guard !BuiltinCatalog.isReservedInstance(instanceID) else{throw HostError.conflict("内置组件不可删除")}
         var index=try index()
         if let prior=index.tombstones?[instanceID],prior>=revision{return}
         if let live=index.items[instanceID],revision<=live.maxRevision{throw HostError.conflict("旧删除修订")}

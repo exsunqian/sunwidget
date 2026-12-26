@@ -1,5 +1,9 @@
 # SunWidget 最新架构设计
 
+### 0.7 Library management UI (candidate)
+- LibraryPage separates custom components from three editable fixed featured identities. New installations without custom components default to Featured. Search, size filters and recent/name/size sorting affect only the view. A single LazyVStack uses same-height rows: the 106 x 72 thumbnail lane fits the original widget proportion using HostCompositionSample, no stretching or independent weather fetching. Menu targets remain 44pt; row center opens detail. Reduced Motion disables explicit transitions.
+- HostStore is the sole persistence and reset authority. Featured reset restores design and independent settings with confirmation, preserving name, original desktop identity, private pay/schedule/city and global values. Featured entries cannot be deleted. Explicit independent copy and confirmed deletion for custom components remain unchanged. Acknowledgement denotes extension receipt, not a guaranteed visible home-screen render. User data, private art sources and device recordings are not committed.
+
 ## 0.7.0 — 单一组件及自动本地发布（最新候选）
 
 下述为最新版合同；后文旧版本用于回溯，不代表当前 UI 或容量。
@@ -29,6 +33,9 @@ Build22：组件库的视觉样张不单独参与无障碍树，固定裁切在�
 - **容量：** JSON/WPACK包及渲染计划分别4 MiB编码上限，Keychain共享队列原始计划12 MiB、单个envelope最多8 MiB（含base64），扩展缓存24 MiB，宿主状态上限80 MiB。所有图片单帧 PNG/JPEG、编码≤1 MiB、1024×1024像素上限、组合总解码≤2,000,000px；有限条目和 JSON 节点、严格 schema，SWT/任意脚本/ZIP未支持。合成探针已证实当前 Personal Team 双签名进程同设备共享1KiB/1MiB随机快照和扩展真实收据；用户本人报告4/8MiB及墓碑通过。不能据此担保任意大量组件并发或iOS未来配额。
 - **桌面：** 一个正式 WidgetKit kind，按系统尺寸添加；配置仅组件、动物、动画、外观。旧隐藏组件/实例/色值用于向后解码，旧已摆放桌面 UUID不变。自定义组合实际画布、图像按比例；文字角色不压盖。普通支持自定义六位 RGB 和色板，跟随系统采用当前系统外观，非针对某个桌面强制玻璃。独立 Style1 和 Style2 依旧是隔离实验 kind 级能力；单kind/多配置真机验证两种请求仍同一个 Style2，无法公开承诺一入口三种真实材质。无计划占位采用清透容器而不是错误普通实色；系统重配置时仍可能短暂展示旧归档或空内容。
 - **动画：** 完整透明彩字姿态：猪工作/午休/夜眠，企鹅踏步/游戏/睡眠，水獭日照/阴云/雨/雪/风/夜与未知静止。真实班表工作及加班最高优先；非工作时北京时间23:30–08:30可睡，旧手动示例按原文字，不假造班表。实际有限 timeline 提供班次/睡眠边界，自动、静止及省电同场景；十二生肖等其它材质是静态插画，不冒充全姿态。参考同步姿态字体与雨级遮罩见 [资源清单](NATIVE-PET-MOTION-ASSETS.json)；不包含用户原 SWT 或实录。
+- **固定内置目录与兼容迁移：** BuiltinCatalog 的三组固定 package/desktop UUID（原动物102/103/104）在一次 HostDiskStore 原子事务中以已有真实主题声明落盘，featuredCatalogVersion=1 后多次启动不重建。旧用户副本及引用不合并、删除、改名；新内置若撞名加“内置”后缀。初始化不设置私人金额/城市/定位/班表；继承已定义全局设置仍按原规则。Keychain目录、快照和扩展缓存仅接受精确一对固定身份，不接收外部同ID包覆盖或内置墓碑。旧桌面直接使用同一id接收真实快照；暂未同步只提示状态，不显示旧假数。旧雨窗仍兼容已摆放但不再是新选择项。内置恢复默认保持名称/UUID/业务设置/历史及其它组件的待接力快照，恢复声明和本地外观覆盖；不兼容全局定义或业务模块拒绝，不丢原值。用户创建上限等价56+3固定，宿主84MiB；4MiB包体、12MiB共享队列、24MiB扩展缓存不变。
+- **Build25 独立QA：** 实际模拟器库管理、内置固定身份、旧15组件逐字段迁移保留、当前天气自动读取、取消删除和减少动态分支均通过。复现见 [组件库管理独立QA](LIBRARY-MANAGEMENT-INDEPENDENT-QA.md)。仅合成用户白名单/公开杭州天气请求；独立签名与默认公开实际构建验证不代替真机桌面测试。
+- **App 天气预览：** App-only HostWeatherPreview @MainActor 共享只读展示状态，由 HostCompositionSample 统一注入已有 WeatherReadout；选择城市即时查询，保存后及 App 前台低频检查。城市码去重；有效缓存先显示、失败不丢有效读数，过期不展示，未配置不请求。WeatherService 仍负责原网络、缓存、预测来源和退避；扩展继续独立使用既有时间线。不改变 RenderPlan、Keychain桥、工资/定位权限。
 - **天气：** 仅用户明确启用并选择站码后，App或扩展定期访问中央气象台公开站点接口；默认无GPS，无API Key，不带工资/身份/原坐标。可主动一次Apple系统粗粒度前台定位，仅建议省市选择。缓存45分钟、2小时陈旧、24小时清除、失败退避15分钟；不明示实际观测的显示预报，未知静态。网络不可用保留有效缓存并标时效，WidgetKit调度非SLA。
 - **工时：** 旧工作日逻辑及法定节假日表保留，新增部分日常规段、加班独立段和用户倍率0…10默认1。月薪除当月实际有效常规工作日（部分日按该日常规工时比例折算），按日内有效分钟派生；当次加班只追加额外估算、不抬高分母。午休、未上班、下班、休息日不累计常规时间；跨月仅按当前月份。桌面14日有界快照可含今日/当月/加班派生，原月薪字段和用户编辑资料不进入 RenderPlan。派生金额可能等于原月薪数学值，不宣称金额不可推断；仅本地共享，不上传。
 - **签名/验证：** 默认正式 Debug/Release 不包含私有玻璃调用；专用隔离个人实验另需显式开关、精确身份/系统/读回校验，不合入公开发行。合成数据研究不是实际真实宿主验收；真机应验证保存后同已放置组件更新、复制隔离、旧数据升级、删除墓碑、3–4MiB包、班表/天气、三尺寸及连续动作、减少动态效果/省电与本地收据。不得提交个人签名材料、真实参数、原始导入或设备录屏；CI不重新启用。

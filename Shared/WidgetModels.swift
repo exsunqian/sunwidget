@@ -20,13 +20,13 @@ enum HostLimits {
     static let packageBytes=4*1_048_576
     static let publicationBytes=4*1_048_576
     static let imageBytes=1_048_576
-    static let maxPackages=56
-    static let maxInstances=56
+    static let maxPackages=59 // previous 56 user components + three permanent built-ins
+    static let maxInstances=59
     static let maxParameters=32
     static let maxCustom=16
     static let maxStrokes=96
     static let maxCacheBytes=24*1_048_576
-    static let maxHostStateBytes=80*1_048_576
+    static let maxHostStateBytes=84*1_048_576 // preserve old 80 MiB state plus fixed defaults
     static let maxImageDimension=1024
     static let maxImagePixels=1_048_576
     static let maxDecodedCompositionPixels=2_000_000
@@ -1254,6 +1254,15 @@ struct BuiltinExample {
                                    revision:1,publicationID:instance.id,createdAt:Date(timeIntervalSince1970:0))
     }
 }
+enum FeaturedComponent:String,CaseIterable,Identifiable{
+    case pig,penguin,otter
+    var id:Self{self}
+    var title:String{switch self{case .pig:return "小猪存钱罐";case .penguin:return "小企鹅回家";case .otter:return "水獭天气日记"}}
+    var description:String{switch self{case .pig:return "真实工作日收入";case .penguin:return "真实下班倒计时";case .otter:return "中央气象台天气"}}
+    var thumbnail:String{switch self{case .pig:return "PetStillPig";case .penguin:return "PetStillPenguinRest";case .otter:return "PetStillOtterUnknown"}}
+    var color:String{switch self{case .pig:return "#F5E4EA";case .penguin:return "#E1EBF5";case .otter:return "#294054"}}
+}
+
 enum BuiltinCatalog {
     // Fixed explicit UUIDs, not encoding data, hashes or secrets.
     private static let identities:[(String,UUID,UUID)] = [
@@ -1269,6 +1278,86 @@ enum BuiltinCatalog {
     }
     static func isReservedPackage(_ id:UUID)->Bool {identities.contains{$0.1==id}}
     static func isReservedInstance(_ id:UUID)->Bool {identities.contains{$0.2==id}}
+    private static func identity(_ item:FeaturedComponent)->(String,UUID,UUID){
+        identities[item == .pig ? 1 : item == .penguin ? 2 : 3]
+    }
+    static func featuredPackageID(_ item:FeaturedComponent)->UUID {identity(item).1}
+    static func featuredInstanceID(_ item:FeaturedComponent)->UUID {identity(item).2}
+    static func isFeaturedPackage(_ id:UUID)->Bool {FeaturedComponent.allCases.contains{featuredPackageID($0)==id}}
+    static func isFeaturedInstance(_ id:UUID)->Bool {FeaturedComponent.allCases.contains{featuredInstanceID($0)==id}}
+    static func isEditablePair(packageID:UUID,instanceID:UUID)->Bool {
+        if !isReservedPackage(packageID) && !isReservedInstance(instanceID){return true}
+        // Never allow a foreign/user ID to impersonate one of the three.
+        return FeaturedComponent.allCases.contains{featuredPackageID($0)==packageID && featuredInstanceID($0)==instanceID}
+    }
+    static func canPublish(_ id:UUID)->Bool {!isReservedInstance(id) || isFeaturedInstance(id)}
+    static var featuredRecords:[CatalogRecord] {
+        FeaturedComponent.allCases.map{item in
+            .init(packageID:featuredPackageID(item),packageName:item.title,instanceID:featuredInstanceID(item),instanceName:item.title)
+        }
+    }
+    // Shared directory rows contain names/UUIDs only. Before host migration
+    // completes the extension may still show the fixed choices; no fake
+    // salary or weather snapshot is rendered. Never list obsolete read-only
+    // examples in a new desktop chooser.
+    static func selectableRecords(_ actual:[CatalogRecord])->[CatalogRecord]{
+        var used=Set<UUID>()
+        return (actual+featuredRecords).filter{
+            isEditablePair(packageID:$0.packageID,instanceID:$0.instanceID) && used.insert($0.instanceID).inserted
+        }
+    }
+    static func editableDefaults(resourceDirectory:URL?=nil,bundle:Bundle = .main)throws->[BuiltinExample]{
+        try FeaturedComponent.allCases.map{try editableDefault($0,resourceDirectory:resourceDirectory,bundle:bundle)}
+    }
+    static func editableDefault(_ item:FeaturedComponent,resourceDirectory:URL?=nil,bundle:Bundle = .main)throws->BuiltinExample{
+        let (_,pid,iid)=identity(item)
+        var p:ComponentPackage
+        switch item{
+        case .pig,.penguin:
+            let animal=item == .pig ? "Pig":"Penguin",label=item == .pig ? "猪":"企鹅"
+            let kind:ModuleKind=item == .pig ? .earnedToday:.offDutyCountdown
+            let accent=item == .pig ? "#753F51":"#344A76"
+            let asset=resourceDirectory?.appendingPathComponent("AnimalAssets/Plush/"+animal+".png") ?? bundle.url(forResource:animal,withExtension:"png",subdirectory:"AnimalAssets/Plush")
+            guard let asset else{throw HostError.unavailable("内置伙伴素材暂不可用")}
+            let png=try AtomicFiles.read(asset,maxBytes:HostLimits.imageBytes)
+            guard png.starts(with:[137,80,78,71,13,10,26,10]) else{throw HostError.invalid("内置伙伴素材格式")}
+            try SchemaValidator.image(png)
+            let paper=ParameterDefinition(id:"pet.paper",key:"paper",label:"场景底色",type:.color,defaultValue:.hexColor(item.color),allowsGlobal:false,constraint:.init())
+            let ink=ParameterDefinition(id:"pet.ink",key:"ink",label:"场景强调色",type:.color,defaultValue:.hexColor(accent),allowsGlobal:false,constraint:.init())
+            let empty=BindingSpec(parameterID:nil,fallback:.string(""))
+            // Stable module IDs make a reset deterministic; they are local to
+            // a declaration, and independent copies still have fresh package IDs.
+            let prefix=item == .pig ? "B7200000-0000-4000-8000-0000000002":"B7200000-0000-4000-8000-0000000003"
+            let work=ModuleSpec(id:UUID(uuidString:prefix+"01")!,kind:kind,scale:.large)
+            let image=ModuleSpec(id:UUID(uuidString:prefix+"02")!,kind:.image,image:png,scale:.large)
+            let template=RenderTemplate(kind:.composition,title:.init(parameterID:nil,fallback:.string(label+"伙伴")),
+                metric:empty,subtitle:empty,footer:empty,accent:.init(parameterID:ink.id,fallback:ink.defaultValue),
+                background:.init(parameterID:paper.id,fallback:paper.defaultValue),intensity:.init(parameterID:nil,fallback:.choice("medium")),
+                animated:.init(parameterID:nil,fallback:.flag(false)),
+                composition:.init(layout:.petScene,spacing:6,appearance:.init(cornerRadius:20),modules:[work,image]))
+            p = .init(schemaVersion:1,id:pid,version:1,name:item.title,summary:label+" · 毛绒 · "+kind.label+"；角色为本机静态插画。",parameters:[paper,ink],template:template)
+        case .otter:
+            guard let source=try examples(resourceDirectory:resourceDirectory,bundle:bundle).first(where:{$0.package.id==pid})
+            else{throw HostError.unavailable("本机水獭素材暂不可用")}
+            p=source.package;p.id=pid;p.version=1;p.name=item.title
+            p.summary="中央气象台天气 · 先在此组件手动选择城市，不预设位置或气温。"
+            let values:[String:ParameterValue]=[
+                "scene.title":.string("水獭天气日记"),"scene.metric":.string("未选择城市"),
+                "scene.subtitle":.string("请先设置天气"),"scene.footer":.string("天气未配置 · 不联网")
+            ]
+            for j in p.parameters.indices{
+                p.parameters[j].allowsGlobal=false
+                if let value=values[p.parameters[j].id]{p.parameters[j].defaultValue=value}
+            }
+            p.template.title.fallback=values["scene.title"]!
+            p.template.metric.fallback=values["scene.metric"]!
+            p.template.subtitle.fallback=values["scene.subtitle"]!
+            p.template.footer.fallback=values["scene.footer"]!
+        }
+        try SchemaValidator.package(p)
+        let row=InstanceRecord(id:iid,packageID:pid,name:p.name,overrides:[:],customDefinitions:[],revision:0)
+        return .init(package:p,instance:row)
+    }
     static func examples(resourceDirectory:URL?=nil,bundle:Bundle = .main)throws->[BuiltinExample] {
         try identities.compactMap {name,pid,iid in
             var p:ComponentPackage

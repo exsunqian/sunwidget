@@ -905,7 +905,9 @@ struct NativeRenderView:View {
     private var separatedAnimal:UIImage? {
         guard hasAlternativeSurface else{return nil}
         if let pet=legacyPet,let still=NativeMotionFonts.still(contextualLegacyAction ?? pet.neutralStillAction){return still}
-        guard let name=BuiltinCatalog.foregroundAsset(plan.packageID),
+        // An editable built-in may now contain an arbitrary user-selected
+        // image. Only legacy, read-only identities may imply a fixed asset.
+        guard !BuiltinCatalog.isFeaturedPackage(plan.packageID),let name=BuiltinCatalog.foregroundAsset(plan.packageID),
               let url=Bundle.main.url(forResource:name,withExtension:"png")
         else{return nil}
         return UIImage(contentsOfFile:url.path)

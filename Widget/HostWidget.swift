@@ -41,8 +41,10 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
         guard let raw,raw.utf8.count==36,let id=UUID(uuidString:raw) else {
             return .init(componentID:componentID,message:"长按编辑，选择组件")
         }
-        // Read-only bundled examples never impersonate an editable instance.
-        if BuiltinCatalog.isReservedInstance(id) {
+        // Old Rain keeps its already-placed compatibility rendering. The
+        // three former static animal examples now use the exact same durable
+        // UUIDs as their editable installed records via the ordinary bridge.
+        if BuiltinCatalog.isReservedInstance(id) && !BuiltinCatalog.isFeaturedInstance(id) {
             do {
                 guard let example=try BuiltinCatalog.example(id),componentID==nil || componentID==example.package.id else{
                     return .init(id:id,componentID:componentID,message:"该示例不属于所选组件，请重选")
@@ -52,8 +54,9 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
                 return .init(id:id,componentID:componentID,message:"本机内置示例不可用")
             }
         }
-        if let componentID,BuiltinCatalog.isReservedPackage(componentID) {
-            return .init(id:id,componentID:componentID,message:"此组件只显示内置只读示例，请重选组件")
+        if let componentID,(BuiltinCatalog.isReservedPackage(componentID) || BuiltinCatalog.isReservedInstance(id)),
+           !BuiltinCatalog.isEditablePair(packageID:componentID,instanceID:id) {
+            return .init(id:id,componentID:componentID,message:"所选组件身份不匹配，请重选组件")
         }
         do{
             try? WidgetRepository.receiveLocalBridge(id)
@@ -65,7 +68,7 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
             // Legacy configuration selected only an instance. Its verified
             // existing cache remains visible with no selection migration.
             return .init(id:id,componentID:componentID ?? cached?.plan.packageID,state:cached,
-                         message:WidgetRepository.error(id),canSync:true)
+                         message:WidgetRepository.error(id) ?? (cached==nil && BuiltinCatalog.isFeaturedInstance(id) ? "请打开 SunWidget 完成内置组件首次自动更新":nil),canSync:true)
         }catch{
             return .init(id:id,componentID:componentID,message:(error as? HostError)?.errorDescription ?? "快照不可用",canSync:true)
         }

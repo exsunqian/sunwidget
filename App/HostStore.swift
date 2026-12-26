@@ -55,6 +55,18 @@ final class HostStore:ObservableObject {
         }
     }
     func package(for id:UUID)->ComponentPackage?{state.package(id)}
+    func isFeatured(packageID:UUID)->Bool{BuiltinCatalog.isFeaturedPackage(packageID)}
+    var featuredComponents:[ComponentPackage]{
+        FeaturedComponent.allCases.compactMap{state.package(BuiltinCatalog.featuredPackageID($0))}
+    }
+    func resetFeatured(packageID:UUID)throws{
+        guard let item=FeaturedComponent.allCases.first(where:{BuiltinCatalog.featuredPackageID($0)==packageID})
+        else{throw HostError.invalid("此组件不是内置精选")}
+        let defaults=try BuiltinCatalog.editableDefault(item)
+        // This scoped reset must not clear a different component's staged
+        // explicit fallback relay. HostState invalidates only its own pending.
+        try mutate{try $0.resetFeatured(defaults)}
+    }
     func componentOverrides(for packageID:UUID)->[String:ParameterValue]{
         state.instances.first(where:{$0.packageID==packageID})?.overrides ?? [:]
     }
@@ -63,6 +75,13 @@ final class HostStore:ObservableObject {
     func setWeatherStation(_ id:UUID,_ station:WeatherStation?)throws{
         if let station,!station.isValid{throw HostError.invalid("天气站")}
         try edited{s in guard s.instance(id) != nil else{throw HostError.unavailable("组件不存在")};s.weatherStations=s.weatherStations ?? [:];s.weatherStations?[id]=station}
+        if let station{Task{await HostWeatherPreview.shared.refresh(station)}}
+    }
+    // Explicitly configured cities only; never infer a station from prose,
+    // private parameters, IP, or location. The preview monitor deduplicates
+    // copies and the service applies its existing cache/backoff policy.
+    func refreshWeatherPreviews()async{
+        await HostWeatherPreview.shared.refreshConfigured(Array((state.weatherStations ?? [:]).values).sorted{$0.code<$1.code})
     }
     func appearance(for id:UUID)->ComponentAppearance{state.appearances?[id] ?? .init()}
     func revisions(for id:UUID)->[ComponentVersionRecord]{state.versions?[id] ?? []}
@@ -90,6 +109,7 @@ final class HostStore:ObservableObject {
     }
     func importPackage(_ p:ComponentPackage)throws{
         try SchemaValidator.package(p)
+        guard !BuiltinCatalog.isReservedPackage(p.id) else{throw HostError.conflict("内置组件身份不可导入覆盖，请复制为独立组件")}
         let id=UUID()
         try edited{s in
             guard s.package(p.id)==nil else{throw HostError.conflict("已有同一组件ID，请导入新的副本")}

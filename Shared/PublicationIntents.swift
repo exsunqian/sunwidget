@@ -8,19 +8,18 @@ import WidgetKit
 // lawful catalog storage; no arbitrary data is encoded in an entity.
 private enum ConfigurationCatalog {
     static func records()throws->[CatalogRecord] {
-        let builtin=(try? BuiltinCatalog.examples().map(\.catalog)) ?? []
         if ProcessIdentity.isHost{
             let host=try HostRepository.load()
             let actual=host.instances.compactMap{i->CatalogRecord? in
                 guard let p=host.package(i.packageID) else{return nil}
                 return .init(packageID:p.id,packageName:p.name,instanceID:i.id,instanceName:i.name)
             }
-            return actual+builtin
+            return BuiltinCatalog.selectableRecords(actual)
         }
         if ProcessIdentity.isWidget {
-            return ((try? LocalSnapshotBridge.catalog()) ?? (try? WidgetRepository.catalog()) ?? [])+builtin
+            return BuiltinCatalog.selectableRecords((try? LocalSnapshotBridge.catalog()) ?? (try? WidgetRepository.catalog()) ?? [])
         }
-        return builtin
+        return BuiltinCatalog.featuredRecords
     }
     static func components(_ records:[CatalogRecord])->[HostComponentEntity] {
         var seen=Set<UUID>()
@@ -243,7 +242,7 @@ struct StageAndPublishIntent:AppIntent {
     }
     func perform() async throws->some IntentResult & OpensIntent {
         guard ProcessIdentity.isHost,let id=UUID(uuidString:instanceID),
-              !BuiltinCatalog.isReservedInstance(id) else{throw HostError.unavailable("主应用身份或实例")}
+              BuiltinCatalog.canPublish(id) else{throw HostError.unavailable("主应用身份或实例")}
         let startedAt=Date(),attemptID=UUID()
         HostPublicationDiagnostics.record(.init(attemptID:attemptID,instanceID:id,startedAt:startedAt,updatedAt:startedAt,phase:.preparing))
         // A host-side failure cannot write into the extension's sandbox. Keep

@@ -160,14 +160,15 @@ struct LocalBridgeEnvelope:Codable,Equatable{
     var tombstone:Bool{data==nil}
     func validate()throws{
         guard (1...999_999).contains(revision),WidgetCodec.validSHA(sha256),
-              !BuiltinCatalog.isReservedInstance(instanceID) else{throw HostError.invalid("本地桥身份")}
+              BuiltinCatalog.canPublish(instanceID) else{throw HostError.invalid("本地桥身份")}
         if let data{
             guard let publicationID,(1...HostLimits.publicationBytes).contains(data.count),
                   WidgetCodec.sha256(data)==sha256 else{throw HostError.invalid("本地桥摘要")}
             let plan=try WidgetCodec.decodePlan(data)
-            guard plan.instanceID==instanceID,plan.revision==revision,plan.publicationID==publicationID else{throw HostError.invalid("本地桥修订")}
+            guard plan.instanceID==instanceID,plan.revision==revision,plan.publicationID==publicationID,
+                  BuiltinCatalog.isEditablePair(packageID:plan.packageID,instanceID:plan.instanceID) else{throw HostError.invalid("本地桥修订")}
         }else{
-            guard publicationID==nil,sha256==WidgetCodec.sha256(Data()) else{throw HostError.invalid("删除墓碑")}
+            guard !BuiltinCatalog.isReservedInstance(instanceID),publicationID==nil,sha256==WidgetCodec.sha256(Data()) else{throw HostError.invalid("删除墓碑")}
         }
     }
 }
@@ -293,7 +294,8 @@ enum LocalSnapshotBridge{
     }
     static func publishCatalog(_ records:[CatalogRecord])throws{
         #if os(iOS)
-        guard ProcessIdentity.isHost, records.count<=HostLimits.maxInstances else{throw HostError.invalid("本地目录容量")}
+        guard ProcessIdentity.isHost,records.count<=HostLimits.maxInstances,
+              records.allSatisfy({BuiltinCatalog.isEditablePair(packageID:$0.packageID,instanceID:$0.instanceID)}) else{throw HostError.invalid("本地目录容量")}
         try store(records,"catalog",max:65_536)
         #endif
     }
@@ -301,7 +303,7 @@ enum LocalSnapshotBridge{
         #if os(iOS)
         guard let records=try read([CatalogRecord].self,"catalog",max:65_536) else{return nil}
         guard records.count<=HostLimits.maxInstances,Set(records.map(\.instanceID)).count==records.count,
-              records.allSatisfy({!BuiltinCatalog.isReservedInstance($0.instanceID) && !BuiltinCatalog.isReservedPackage($0.packageID) &&
+              records.allSatisfy({BuiltinCatalog.isEditablePair(packageID:$0.packageID,instanceID:$0.instanceID) &&
                  SchemaValidator.cleanName($0.packageName,max:48) && SchemaValidator.cleanName($0.instanceName,max:48)}) else{throw HostError.invalid("本地目录不合法")}
         return records
         #else
@@ -335,6 +337,7 @@ struct HostState:Codable,Equatable {
     var privateMonthlyPay:[UUID:String]?=nil
     // Optional fields decode the untouched 0.6 state without data loss.
     var singleComponentModel:Bool?=nil
+    var featuredCatalogVersion:Int?=nil
     var legacyIdentity:[UUID:LegacyComponentIdentity]?=nil
     var appearances:[UUID:ComponentAppearance]?=nil
     var weatherStations:[UUID:WeatherStation]?=nil
@@ -356,9 +359,17 @@ struct HostState:Codable,Equatable {
     func validate()throws {
         guard schemaVersion==1,packages.count<=HostLimits.maxPackages,instances.count<=HostLimits.maxInstances,
               Set(packages.map(\.id)).count==packages.count,Set(instances.map(\.id)).count==instances.count,
-              !packages.contains(where:{BuiltinCatalog.isReservedPackage($0.id)}),
-              !instances.contains(where:{BuiltinCatalog.isReservedInstance($0.id)})
+              instances.allSatisfy({BuiltinCatalog.isEditablePair(packageID:$0.packageID,instanceID:$0.id)})
         else{throw HostError.invalid("本地状态版本、数量或重复ID")}
+        let reservedPackages=Set(packages.filter{BuiltinCatalog.isReservedPackage($0.id)}.map(\.id))
+        let reservedRows=Set(instances.filter{BuiltinCatalog.isReservedInstance($0.id)}.map(\.id))
+        if featuredCatalogVersion == 1{
+            guard singleComponentModel==true,
+                  reservedPackages==Set(BuiltinCatalog.featuredRecords.map(\.packageID)),
+                  reservedRows==Set(BuiltinCatalog.featuredRecords.map(\.instanceID)) else{throw HostError.invalid("内置组件身份不完整")}
+        }else{
+            guard featuredCatalogVersion==nil,reservedPackages.isEmpty,reservedRows.isEmpty else{throw HostError.invalid("内置组件身份冲突")}
+        }
         if singleComponentModel == true {
             guard packages.count==instances.count,
                   Set(instances.map(\.packageID))==Set(packages.map(\.id)),
@@ -374,7 +385,7 @@ struct HostState:Codable,Equatable {
             for old in r{guard old.package.id==id,old.package.version<current.version else{throw HostError.invalid("历史版本身份")};try SchemaValidator.package(old.package)}
         }
         guard (bridgeOutbox ?? []).allSatisfy({instance($0) != nil}), (bridgeSent ?? [:]).allSatisfy({instance($0.key) != nil && $0.value.instanceID==$0.key}),
-              (deletedComponents ?? [:]).count<=512, (deletedComponents ?? [:]).allSatisfy({instance($0.key)==nil && (1...999_999).contains($0.value)}) else{throw HostError.invalid("删除墓碑")}
+              (deletedComponents ?? [:]).count<=512, (deletedComponents ?? [:]).allSatisfy({!BuiltinCatalog.isReservedInstance($0.key) && instance($0.key)==nil && (1...999_999).contains($0.value)}) else{throw HostError.invalid("删除墓碑")}
         if let profile=sharedWorkProfile{_=try profile.engine()}
         for (id,profile) in instanceWorkProfiles ?? [:]{
             guard let i=instance(id),package(i.packageID)?.template.composition?.modules.contains(where:{$0.kind.isWork})==true else{throw HostError.invalid("无工作模块的实例班表")};_=try profile.engine()
@@ -457,6 +468,49 @@ struct HostState:Codable,Equatable {
         bridgeOutbox=Set(instances.map(\.id))
         try validate();return true
     }
+    /// One atomic migration. Older editable copies retain their original IDs,
+    /// names and private settings. The three legacy *desktop-only* UUIDs
+    /// become real editable components, with no fabricated business data.
+    @discardableResult mutating func migrateEditableFeatured(_ defaults:[BuiltinExample])throws->Bool{
+        guard featuredCatalogVersion==nil,!defaults.isEmpty else{return false}
+        guard singleComponentModel==true,defaults.count==3,
+              Set(defaults.map{$0.package.id})==Set(BuiltinCatalog.featuredRecords.map(\.packageID)),
+              defaults.allSatisfy({BuiltinCatalog.isFeaturedPackage($0.package.id) &&
+                  BuiltinCatalog.isEditablePair(packageID:$0.package.id,instanceID:$0.instance.id) &&
+                  package($0.package.id)==nil && instance($0.instance.id)==nil}) else{throw HostError.invalid("内置组件默认身份")}
+        var updated=self
+        for item in defaults{
+            var p=item.package,i=item.instance
+            // Never rename a pre-existing user component to make room.
+            p.name=updated.availableName(p.name)==p.name ? p.name:updated.availableName(p.name+" · 内置")
+            i.name=p.name
+            updated.packages.append(p);updated.instances.append(i)
+            updated.bridgeOutbox=updated.bridgeOutbox ?? [];updated.bridgeOutbox?.insert(i.id)
+        }
+        updated.featuredCatalogVersion=1
+        if updated.selected==nil{updated.selected=updated.instances.first?.id}
+        try updated.validate();self=updated;return true
+    }
+    mutating func resetFeatured(_ defaults:BuiltinExample)throws{
+        guard featuredCatalogVersion==1,BuiltinCatalog.isFeaturedPackage(defaults.package.id),
+              let j=packages.firstIndex(where:{$0.id==defaults.package.id}),
+              let i=instances.firstIndex(where:{$0.id==defaults.instance.id && $0.packageID==defaults.package.id}),
+              packages[j].version<999_999 else{throw HostError.unavailable("内置组件不存在或版本已达上限")}
+        var updated=self,restored=defaults.package
+        restored.name=packages[j].name;restored.version=packages[j].version+1
+        let modules=restored.template.composition?.modules ?? []
+        guard privateMonthlyPay?[defaults.instance.id]==nil || modules.contains(where:{$0.kind == .earnedToday}) else{throw HostError.conflict("恢复默认设计会移除已有工资模块，请先处理该组件工资设置")}
+        guard instanceWorkProfiles?[defaults.instance.id]==nil || modules.contains(where:{$0.kind.isWork}) else{throw HostError.conflict("恢复默认设计会移除已有班表模块，请先处理该组件班表设置")}
+        updated.packages[j]=restored
+        updated.instances[i].overrides=[:];updated.instances[i].customDefinitions=[]
+        updated.appearances?.removeValue(forKey:updated.instances[i].id)
+        if updated.pending?.request.instanceID==updated.instances[i].id {updated.pending=nil}
+        // A reset must not orphan any existing global value, nor drop
+        // saved work/pay or weather. Refuse invalid migrations atomically.
+        let allowed=Set(updated.packages.flatMap(\.parameters).filter(\.allowsGlobal).map(\.id))
+        guard updated.globalValues.keys.allSatisfy({allowed.contains($0)}) else{throw HostError.conflict("恢复默认会移除独有的全局参数定义，请先调整全局参数")}
+        try updated.validate();self=updated
+    }
     func availableName(_ proposed:String,except:UUID?=nil)->String{
         let occupied=Set(packages.filter{$0.id != except}.map(\.name))
         let base=String(proposed.prefix(48));if !occupied.contains(base){return base}
@@ -499,6 +553,7 @@ struct HostState:Codable,Equatable {
         try validate() // incompatible current overrides are never discarded silently
     }
     mutating func removeComponent(_ id:UUID)throws{
+        guard !BuiltinCatalog.isFeaturedPackage(id) else{throw HostError.conflict("内置组件不可删除，可恢复默认设计")}
         guard let p=package(id),let i=instances.first(where:{$0.packageID==p.id}),i.revision<999_999 else{throw HostError.unavailable("组件不存在或达到修订上限")}
         var tombstones=deletedComponents ?? [:];tombstones[i.id]=max(1,i.revision+1)
         guard tombstones.count<=512 else{throw HostError.conflict("待清理删除记录已达上限，请先清理桌面旧缓存")}
@@ -609,21 +664,24 @@ struct HostState:Codable,Equatable {
 
 struct HostDiskStore {
     let root:URL
+    var featuredDefaults:[BuiltinExample]=[]
     private var file:URL{root.appendingPathComponent("host-state.json")}
     func load()throws->HostState {
         try AtomicFiles.directory(root)
         if !FileManager.default.fileExists(atPath:file.path){
-            // New installations start without user-created projects. Existing
-            // files (including all previously imported examples) are untouched.
-            var initial=HostState();initial.singleComponentModel=true;try save(initial);return initial
+            // Only three real editable built-ins are seeded by the production
+            // repository; never create a user copy or personal business data.
+            var initial=HostState();initial.singleComponentModel=true
+            try initial.migrateEditableFeatured(featuredDefaults);try save(initial);return initial
         }
         let data=try AtomicFiles.read(file,maxBytes:HostLimits.maxHostStateBytes)
-        try WidgetCodec.inspectJSON(data,maxNodes:700_000)
+        try WidgetCodec.inspectJSON(data,maxNodes:720_000)
         var state=try WidgetCodec.decoder().decode(HostState.self,from:data)
         let migrated=try state.migrateTitleScopes()
         try state.validate()
         let split=try state.migrateSingleComponents()
-        if migrated || split {try save(state)}
+        let featured=try state.migrateEditableFeatured(featuredDefaults)
+        if migrated || split || featured {try save(state)}
         return state
     }
     func save(_ state:HostState)throws {
@@ -637,10 +695,11 @@ struct HostDiskStore {
 }
 enum HostRepository {
     private static let q=DispatchQueue(label:"WidgetHostMVP.host.transactions")
+    private static let builtinDefaults=Result{try BuiltinCatalog.editableDefaults()}
     private static func store()throws->HostDiskStore {
         guard ProcessIdentity.isHost else{throw HostError.unavailable("仅主应用可读取宿主数据")}
         guard let base=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first else{throw HostError.io("主应用目录")}
-        return HostDiskStore(root:base.appendingPathComponent("WidgetHostMVP",isDirectory:true))
+        return HostDiskStore(root:base.appendingPathComponent("WidgetHostMVP",isDirectory:true),featuredDefaults:try builtinDefaults.get())
     }
     private static var lastAutoPass=Date.distantPast
     static func load()throws->HostState { try q.sync{
@@ -716,6 +775,7 @@ enum HostRepository {
     static func deleteComponent(_ componentID:UUID)throws->HostState{
         try q.sync{
             let disk=try store();var s=try disk.load()
+            guard !BuiltinCatalog.isFeaturedPackage(componentID) else{throw HostError.conflict("内置组件不可删除，可恢复默认设计")}
             guard let row=s.instances.first(where:{$0.packageID==componentID}),row.revision<999_999 else{throw HostError.unavailable("组件不存在")}
             // Refuse to remove host data if we cannot create a signed
             // tombstone. The previous private snapshot remains visible until

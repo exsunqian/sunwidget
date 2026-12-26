@@ -829,6 +829,8 @@ enum HostRepository {
         guard let base=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first else{throw HostError.io("主应用目录")}
         return HostDiskStore(root:base.appendingPathComponent("WidgetHostMVP",isDirectory:true),featuredDefaults:try builtinDefaults.get())
     }
+    // Reading for backup must not publish or consume a desktop snapshot.
+    static func backupSnapshot()throws->HostState{try q.sync{try store().load()}}
     private static var lastAutoPass=Date.distantPast
     static func load()throws->HostState { try q.sync{
         let disk=try store();var s=try disk.load()

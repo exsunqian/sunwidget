@@ -158,6 +158,18 @@ final class HostStore:ObservableObject {
         }
         selectedInstanceID=id
     }
+    func applyPractical(_ id:UUID,action:PracticalTheme.Action,at:Date=Date())throws{
+        try edited{s in
+            guard let n=s.instances.firstIndex(where:{$0.id==id}),let p=s.package(s.instances[n].packageID),let theme=PracticalTheme.match(p) else{throw HostError.unavailable("组件不支持此操作")}
+            let fields=WidgetCompiler.resolve(package:p,instance:s.instances[n],globals:s.effectiveGlobals(for:p),component:s.componentValues[p.id] ?? [:])
+            let values=Dictionary(uniqueKeysWithValues:fields.map{($0.id,$0.value)})
+            let edits=try theme.delta(action,values:values,at:at)
+            for (key,value) in edits{
+                guard let d=p.parameters.first(where:{$0.id==key}) else{throw HostError.invalid("未声明的参数")}
+                try SchemaValidator.value(value,definition:d);s.instances[n].overrides[key]=value
+            }
+        }
+    }
     func createExample()throws{try importPackage(WidgetCompiler.example())}
     func duplicatePackage(_ packageID:UUID,includeSensitivePay:Bool=false,name:String?=nil)throws{
         let iid=UUID()

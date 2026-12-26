@@ -513,6 +513,12 @@ enum ModuleScale:String,Codable,CaseIterable,Identifiable {
     var id:String{rawValue}
     var label:String{switch self{case .small:return "小";case .medium:return "中";case .large:return "大"}}
 }
+/// Alignment inside an existing layout cell, not absolute position or z-order.
+/// Missing field preserves the original per-kind alignment in legacy packages.
+enum ModuleAlignment:String,Codable,CaseIterable {
+    case leading,center,trailing
+    var label:String{switch self{case .leading:return "靠左";case .center:return "居中";case .trailing:return "靠右"}}
+}
 enum ModuleKind:String,Codable,CaseIterable,Identifiable {
     case title,text,symbol,image,divider,space,linearProgress,ringProgress,date,weekday,clock,countdown
     case monthGrid,weekStrip,monthDots,sparkline,barChart,offDutyCountdown,earnedToday
@@ -538,6 +544,9 @@ enum ModuleKind:String,Codable,CaseIterable,Identifiable {
     var isChart:Bool{self == .sparkline || self == .barChart}
     var isCalendar:Bool{self == .monthGrid || self == .weekStrip || self == .monthDots}
     var supportsCaption:Bool{self == .linearProgress || self == .ringProgress || self == .countdown || isChart}
+    var defaultCellAlignment:ModuleAlignment?{
+        switch self {case .title,.text:return .leading;case .symbol,.date,.weekday,.clock:return .center;default:return nil}
+    }
     var supportsTint:Bool{self != .space && self != .image}
 }
 struct CompositionAppearance:Codable,Equatable {
@@ -553,6 +562,7 @@ struct ModuleSpec:Codable,Equatable,Identifiable {
     var image:Data?=nil
     var scale:ModuleScale = .medium
     var samples:[Double]?=nil
+    var alignment:ModuleAlignment?=nil
     static let allowedSymbols:[String]=[
         "sun.max.fill","moon.stars.fill","cloud.rain.fill","cloud.sun.fill","heart.fill","star.fill",
         "leaf.fill","clock","calendar","timer","bolt.fill","checkmark.circle.fill","book.fill",
@@ -592,6 +602,7 @@ struct ResolvedModule:Codable,Equatable,Identifiable {
     var image:Data?=nil
     let scale:ModuleScale
     var samples:[Double]?=nil
+    var alignment:ModuleAlignment?=nil
 }
 struct ResolvedComposition:Codable,Equatable {
     let layout:CompositionLayout
@@ -756,6 +767,7 @@ enum CompositionValidator {
         }
         var pixelBudget=0
         for m in c.modules{
+            guard m.alignment == nil || m.kind.defaultCellAlignment != nil else{throw HostError.invalid("此模块不支持单元格对齐："+m.kind.label)}
             try samples(m.samples,kind:m.kind)
             if let type=m.kind.valueType{
                 guard let b=m.value else{throw HostError.invalid("模块缺少值："+m.kind.label)}
@@ -789,6 +801,7 @@ enum CompositionValidator {
         }
         var pixelBudget=0
         for m in c.modules{
+            guard m.alignment == nil || m.kind.defaultCellAlignment != nil else{throw HostError.invalid("此模块不支持单元格对齐："+m.kind.label)}
             try samples(m.samples,kind:m.kind)
             if m.kind.valueType != nil{
                 guard let v=m.value else{throw HostError.invalid("模块缺少已解析值")}
@@ -819,7 +832,7 @@ enum CompositionValidator {
             ResolvedModule(id:m.id,kind:m.kind,value:try m.value.map(resolve),
                            caption:try m.caption.map{try resolve($0).display},
                            tint:try m.tint.map{try resolve($0).display},
-                           image:m.image,scale:m.scale,samples:m.samples)
+                           image:m.image,scale:m.scale,samples:m.samples,alignment:m.alignment)
         }
         let colors:[String]?
         if let bindings=c.appearance?.gradient {colors=try bindings.map{try resolve($0).display}}
@@ -1174,7 +1187,7 @@ enum WidgetCodec {
             }
         }
         for item in ms{
-            let m=try keys(item,["id","kind","value","caption","tint","image","scale","samples"])
+            let m=try keys(item,["id","kind","value","caption","tint","image","scale","samples","alignment"])
             if m.keys.contains("samples"){
                 guard let name=m["kind"] as? String,ModuleKind(rawValue:name)?.isChart==true,
                       let list=m["samples"] as? [Any],(1...ChartSeries.countLimit).contains(list.count)
@@ -1272,7 +1285,8 @@ enum WidgetCompiler {
                             kind:t.kind,intensity:mode,animationRequested:animation,
                             frames:(0..<count).map{frame(index:$0,intensity:mode)},poster:p.poster,
                             composition:try t.composition.map{definition in
-                                var out=try CompositionValidator.compile(definition,values:resolved)
+                                let displayed=PracticalTheme.match(p)?.composition(name:p.name,values:resolved,at:workDate ?? createdAt) ?? definition
+                                var out=try CompositionValidator.compile(displayed,values:resolved)
                                 if out.modules.contains(where:{$0.kind.isWork}){
                                     out.workReadout=try WorkReadout.make(profile:workProfile,monthlyPay:monthlyPay,
                                         needsPay:out.modules.contains(where:{$0.kind == .earnedToday}),at:workDate ?? createdAt)
@@ -1470,5 +1484,105 @@ enum BuiltinCatalog {
     static func example(_ id:UUID)throws->BuiltinExample? {
         guard isReservedInstance(id) else{return nil}
         return try examples().first{$0.instance.id==id}
+    }
+}
+
+// Practical themes are opt-in declarations. User activity is stored in the
+// existing per-component backing record, never in the exported definition.
+enum PracticalTheme:String,CaseIterable,Identifiable {
+    case counter, checklist, habit
+    var id:String{rawValue}
+    var label:String { switch self {case .counter:return "随手计数";case .checklist:return "口袋清单";case .habit:return "每日打卡"} }
+    var hint:String { switch self {case .counter:return "为一件事累计次数，可随时减回。";case .checklist:return "记下五件以内的小事，逐项勾选。";case .habit:return "每天留一个印记，回看近一周。"} }
+    var icon:String { switch self {case .counter:return "plus.forwardslash.minus";case .checklist:return "checklist";case .habit:return "calendar.badge.checkmark"} }
+    var palette:(String,String) { switch self {case .counter:return ("#D8EBED","#163E49");case .checklist:return ("#F5EADA","#64452C");case .habit:return ("#E6ECD9","#354C31")} }
+    var prefix:String{"practical.v1."+rawValue+"."}
+    func key(_ suffix:String)->String{prefix+suffix}
+    var defs:[ParameterDefinition] {
+        func field(_ s:String,_ label:String,_ value:ParameterValue,_ constraint:ParameterConstraint)->ParameterDefinition {
+            .init(id:key(s),key:key(s),label:label,type:value.type,defaultValue:value,allowsGlobal:false,constraint:constraint)
+        }
+        switch self {
+        case .counter:return [field("count","计数",.numeric(0),.init(minimum:0,maximum:999_999,step:1))]
+        case .habit:return [field("days","最近打卡日",.string(""),.init(maxLength:153))]
+        case .checklist:return (0..<5).flatMap{n in [field("item\(n)","事项 \(n+1)",.string(""),.init(maxLength:32)),field("done\(n)","完成 \(n+1)",.flag(false),.init())]}
+        }
+    }
+    static func match(_ p:ComponentPackage)->Self? {
+        guard p.template.kind == .composition, p.template.composition?.modules.first?.id == marker else{return nil}
+        return allCases.first{theme in theme.defs.allSatisfy{d in p.parameters.contains(d)}}
+    }
+    private static let marker=UUID(uuidString:"502321F0-AD2A-4F19-ABCE-000000000001")!
+    static func headerID(_ n:Int)->UUID{UUID(uuidString:String(format:"502321F0-AD2A-4F19-ABCE-%012d",n+1))!}
+    func names(_ values:[String:ParameterValue])->[(Int,String,Bool)] {
+        (0..<5).compactMap{i in guard let s=values[key("item\(i)")]?.text,!s.isEmpty else{return nil};return (i,s,values[key("done\(i)")]?.bool==true)}
+    }
+    static func dateKey(_ at:Date,zone:TimeZone = .current)->String {
+        var cal=Calendar(identifier:.gregorian);cal.timeZone=zone
+        let c=cal.dateComponents([.year,.month,.day],from:at)
+        return String(format:"%04d-%02d-%02d",c.year ?? 0,c.month ?? 0,c.day ?? 0)
+    }
+    func days(_ values:[String:ParameterValue])->[String] {
+        Array(Set((values[key("days")]?.text ?? "").split(separator:",").map(String.init).filter(SchemaValidator.date))).sorted()
+    }
+    func lastWeek(_ values:[String:ParameterValue],at:Date,zone:TimeZone = .current)->[Bool] {
+        var c=Calendar(identifier:.gregorian);c.timeZone=zone
+        let saved=Set(days(values))
+        return (-6...0).map{d in c.date(byAdding:.day,value:d,to:at).map{saved.contains(Self.dateKey($0,zone:zone))} ?? false}
+    }
+    enum Action {case step(Int), add(String), toggle(Int), remove(Int), markToday}
+    func delta(_ action:Action,values:[String:ParameterValue],at:Date,zone:TimeZone = .current)throws->[String:ParameterValue] {
+        switch (self,action){
+        case (.counter,.step(let s)):
+            let n=Int(values[key("count")]?.number ?? 0)
+            guard [-1,1].contains(s),(0...999_999).contains(n+s) else{throw HostError.invalid("已到计数边界")}
+            return [key("count"):.numeric(Double(n+s))]
+        case (.checklist,.add(let raw)):
+            let name=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard SchemaValidator.cleanName(name,max:32) else{throw HostError.invalid("请输入 1 至 32 个字")}
+            let occupied=Set(names(values).map{$0.0})
+            guard let i=(0..<5).first(where:{!occupied.contains($0)}) else{throw HostError.invalid("清单最多五项")}
+            return [key("item\(i)"):.string(name),key("done\(i)"):.flag(false)]
+        case (.checklist,.toggle(let i)),(.checklist,.remove(let i)):
+            guard let row=names(values).first(where:{$0.0==i}) else{throw HostError.invalid("事项已移除")}
+            if case .remove=action{return [key("item\(i)"):.string(""),key("done\(i)"):.flag(false)]}
+            return [key("done\(i)"):.flag(!row.2)]
+        case (.habit,.markToday):
+            let today=Self.dateKey(at,zone:zone),previous=days(values)
+            guard SchemaValidator.date(today) else{throw HostError.invalid("日期无效")}
+            if previous.contains(today){return [:]}
+            return [key("days"):.string((previous+[today]).sorted().suffix(14).joined(separator:","))]
+        default:throw HostError.invalid("操作不属于这个模板")
+        }
+    }
+    func composition(name:String,values:[String:ParameterValue],at:Date)->CompositionSpec {
+        func txt(_ k:ModuleKind,_ text:String,_ size:ModuleScale,_ pos:Int)->ModuleSpec {
+            .init(id:Self.headerID(pos),kind:k,value:.init(parameterID:nil,fallback:.string(text)),scale:size)
+        }
+        var m=[txt(.title,name,.medium,0)]
+        switch self {
+        case .counter:
+            m += [txt(.text,String(Int(values[key("count")]?.number ?? 0)),.large,1),txt(.text,"累计次数",.small,2)]
+        case .checklist:
+            let items=names(values),open=items.filter{!$0.2}
+            if items.isEmpty{m.append(txt(.text,"还没有事项",.medium,1))}
+            else {
+                m.append(.init(id:Self.headerID(1),kind:.linearProgress,value:.init(parameterID:nil,fallback:.numeric(Double(items.count-open.count)/Double(items.count))),caption:.init(parameterID:nil,fallback:.string("已完成 \(items.count-open.count)/\(items.count)"))))
+                if let next=open.first{m.append(txt(.text,"下一项 · "+next.1,.small,2))}else{m.append(txt(.text,"清单已完成",.small,2))}
+            }
+        case .habit:
+            let saved=days(values)
+            if let last=saved.last {
+                let week=lastWeek(values,at:at)
+                m.append(txt(.text,"近七日 \(week.filter{$0}.count)/7",.large,1))
+                m.append(txt(.text,"截至 \(Self.dateKey(at).suffix(5)) · 上次 \(last.suffix(5))",.small,2))
+            }else{m += [txt(.text,"尚未打卡",.medium,1),txt(.text,"每天一个印记",.small,2)]}
+        }
+        return .init(layout:.vertical,spacing:5,modules:m)
+    }
+    func make(name:String)->ComponentPackage {
+        func b(_ v:ParameterValue)->BindingSpec{.init(parameterID:nil,fallback:v)}
+        let e=b(.string("")),p=palette
+        return .init(schemaVersion:1,id:UUID(),version:1,name:name,summary:hint,parameters:defs,template:.init(kind:.composition,title:b(.string(name)),metric:e,subtitle:e,footer:e,accent:b(.hexColor(p.1)),background:b(.hexColor(p.0)),intensity:b(.choice("medium")),animated:b(.flag(false)),composition:composition(name:name,values:[:],at:Date())))
     }
 }

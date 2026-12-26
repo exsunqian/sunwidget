@@ -167,6 +167,9 @@ enum PackageImport {
                 let isSeries = ["sparkline","barChart"].contains(m["kind"] as? String ?? "")
                 var allowed: Set<String> = ["id","kind","value","caption","tint","image","scale"]
                 if isSeries { allowed.insert("samples") }
+                if let kind=(m["kind"] as? String).flatMap(ModuleKind.init(rawValue:)),kind.defaultCellAlignment != nil {
+                    allowed.insert("alignment")
+                }
                 try keys(m,allowed,path)
                 if isSeries {
                     guard let values=m["samples"] as? [Any], (1...31).contains(values.count) else {

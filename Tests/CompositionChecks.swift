@@ -51,6 +51,34 @@ import Foundation
             let i=instance ?? .init(id:UUID(),packageID:p.id,name:"组合实例",overrides:[:],customDefinitions:[],revision:0)
             return try WidgetCompiler.compile(package:p,instance:i,globals:globals,component:component,revision:rev,publicationID:UUID(),createdAt:at)
         }
+        // Draft -> strict import -> compiler -> strict snapshot decoding uses one field.
+        for kind in ModuleKind.allCases {
+            var module=ModuleSpec.example(kind:kind),p=fixture()
+            p.template.composition = .init(modules:[module])
+            let legacyData=try WidgetCodec.encodePackage(p)
+            let legacyGeometry=try make(p).composition.flatMap{CompositionGeometry.fit($0,width:250,height:130)}
+            check("alignment omitted for old "+kind.rawValue,!String(decoding:legacyData,as:UTF8.self).contains("\"alignment\""))
+            if let fallback=kind.defaultCellAlignment {
+                check("historical position "+kind.rawValue,fallback==([.title,.text].contains(kind) ? .leading:.center))
+                for alignment in ModuleAlignment.allCases {
+                    module.alignment=alignment;p.template.composition?.modules=[module]
+                    let round=try WidgetCodec.decodePackage(WidgetCodec.encodePackage(p))
+                    let desktop=try WidgetCodec.decodePlan(WidgetCodec.encodePlan(make(round)))
+                    check("roundtrip+compile "+kind.rawValue+alignment.rawValue,round.template.composition?.modules[0].alignment==alignment && desktop.composition?.modules[0].alignment==alignment)
+                    check("unmoved cell "+kind.rawValue+alignment.rawValue,desktop.composition.flatMap{CompositionGeometry.fit($0,width:250,height:130)}==legacyGeometry)
+                }
+            }else{
+                reject("unsupported alignment import "+kind.rawValue){_=try WidgetCodec.decodePackage(moduleMutation(legacyData){$0["alignment"]="leading"})}
+                let snapshot=try WidgetCodec.encodePlan(make(p))
+                reject("unsupported alignment snapshot "+kind.rawValue){_=try WidgetCodec.decodePlan(mutated(snapshot){obj in
+                    var c=obj["composition"] as! [String:Any],ms=c["modules"] as! [[String:Any]];ms[0]["alignment"]="center";c["modules"]=ms;obj["composition"]=c
+                })}
+            }
+        }
+        let invalidAlignment=try WidgetCodec.encodePackage(fixture())
+        for invalid:Any in ["diagonal",42,["leading"] as [String]] {
+            reject("unknown/ill-typed alignment"){_=try WidgetCodec.decodePackage(moduleMutation(invalidAlignment){$0["alignment"]=invalid})}
+        }
         let legacy=WidgetCompiler.example()
         let legacyBytes=try WidgetCodec.encodePackage(legacy)
         check("old v1 rain roundtrip with absent optional composition",try WidgetCodec.decodePackage(legacyBytes)==legacy)

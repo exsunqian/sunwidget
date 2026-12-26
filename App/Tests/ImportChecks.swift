@@ -85,6 +85,20 @@ struct ImportChecks {
         try state.validate()
         try check(true,"three example packages and A/B local state validate")
         let blank=PackageImport.blank(name:"空白组件")
+        for kind in [ModuleKind.title,.text,.symbol,.date,.weekday,.clock] {
+            for alignment in ModuleAlignment.allCases {
+                var package=blank,m=ModuleSpec.example(kind:kind);m.alignment=alignment
+                package.template.composition = .init(modules:[m])
+                let saved=try PackageImport.decode(WidgetCodec.encodePackage(package))
+                try check(saved.template.composition?.modules.first?.alignment==alignment,"real workbench importer "+kind.rawValue+" "+alignment.rawValue)
+            }
+        }
+        try rejected("workbench import rejects alignment on unsupported module"){
+            var package=blank,m=ModuleSpec.example(kind:.divider);m.alignment = .trailing
+            package.template.composition = .init(modules:[m])
+            _ = try PackageImport.decode(JSONEncoder().encode(package))
+        }
+
         let decodedBlank=try PackageImport.decode(PackageImport.encoded(blank))
         try check(decodedBlank==blank,"blank component encodes and imports")
         try check(blank.template.kind == .composition && blank.template.composition?.modules.map(\.kind)==[.space],"fresh canvas contains no demo text")

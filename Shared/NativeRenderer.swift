@@ -501,6 +501,28 @@ private struct WorkdayTile:View {
     }
 }
 
+private extension ModuleAlignment {
+    var swiftUI:Alignment{switch self{case .leading:return .leading;case .center:return .center;case .trailing:return .trailing}}
+    var textAlignment:TextAlignment{switch self{case .leading:return .leading;case .center:return .center;case .trailing:return .trailing}}
+    var stackAlignment:HorizontalAlignment{switch self{case .leading:return .leading;case .center:return .center;case .trailing:return .trailing}}
+}
+
+// Only surfaces single-cell settings. The same view also renders that cell in the
+// full app preview and in the WidgetKit extension. Uses fallback values in this draft.
+struct WorkshopAlignmentSample:View{
+    let module:ModuleSpec
+    var body:some View{
+        GeometryReader{g in
+            if let resolved=try? CompositionValidator.compile(.init(modules:[module]),values:[:]).modules.first{
+                NativeModuleView(module:resolved,date:.now,foreground:.primary,accent:.primary,width:g.size.width,height:g.size.height)
+                    .frame(width:g.size.width,height:g.size.height).clipped()
+            }
+        }.padding(.horizontal,12).frame(height:50)
+         .background(Color(uiColor:.tertiarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:9))
+         .accessibilityElement(children:.ignore).accessibilityLabel("单元格预览").accessibilityIdentifier("workshop.cell.preview")
+    }
+}
+
 private struct NativeModuleView:View {
     let module:ResolvedModule
     let date:Date
@@ -511,6 +533,7 @@ private struct NativeModuleView:View {
     var workReadout:WorkReadout?=nil
     private var scale:CGFloat{module.scale == .small ? 0.83:module.scale == .large ? 1.15:1}
     private var textColor:Color{accent}
+    private var cellAlignment:ModuleAlignment{module.alignment ?? module.kind.defaultCellAlignment ?? .center}
     private var textSize:CGFloat{max(9,min(16*scale,height*0.82,width*0.32))}
     private var titleSize:CGFloat{max(11,min(23*scale,height*0.86,width*0.45))}
     private var fraction:Double{module.value?.number ?? 0}
@@ -574,15 +597,18 @@ private struct NativeModuleView:View {
         case .title:
             Text(module.value?.text ?? "").font(.system(size:titleSize,weight:.semibold,design:.rounded))
                 .foregroundStyle(textColor).lineLimit(1).minimumScaleFactor(0.64)
-                .frame(maxWidth:.infinity,alignment:.leading)
+                .multilineTextAlignment(cellAlignment.textAlignment)
+                .frame(maxWidth:.infinity,alignment:cellAlignment.swiftUI)
         case .text:
             Text(module.value?.text ?? "").font(.system(size:textSize,weight:.regular,design:.rounded))
                 .foregroundStyle(textColor).lineLimit(height>30 ? 2:1).minimumScaleFactor(0.68)
-                .frame(maxWidth:.infinity,alignment:.leading)
+                .multilineTextAlignment(cellAlignment.textAlignment)
+                .frame(maxWidth:.infinity,alignment:cellAlignment.swiftUI)
         case .symbol:
             if let name=module.value?.text,ModuleSpec.allowedSymbols.contains(name){
                 Image(systemName:name).font(.system(size:max(11,min(30*scale,height*0.78,width*0.65)),weight:.medium))
                     .foregroundStyle(textColor).accessibilityLabel("图标 "+name)
+                    .frame(maxWidth:.infinity,alignment:cellAlignment.swiftUI)
             }
         case .image:
             if let image=module.image.flatMap({PosterCache.thumbnail($0)}){
@@ -596,13 +622,13 @@ private struct NativeModuleView:View {
         case .linearProgress:progressBar()
         case .ringProgress:progressRing()
         case .date,.weekday,.clock:
-            VStack(spacing:1){
+            VStack(alignment:cellAlignment.stackAlignment,spacing:1){
                 if module.kind == .clock{label("刷新时刻")}
                 Text(CompositionClock.display(module.kind,at:date))
                     .font(.system(size:titleSize,weight:.medium,design:.rounded))
                     .foregroundStyle(textColor).lineLimit(1).minimumScaleFactor(0.64)
                     .monospacedDigit()
-            }
+            }.frame(maxWidth:.infinity,alignment:cellAlignment.swiftUI)
         case .monthGrid,.weekStrip,.monthDots:CalendarTile(kind:module.kind,date:date,foreground:foreground,accent:accent,width:width,height:height)
         case .offDutyCountdown,.earnedToday:WorkdayTile(kind:module.kind,date:date,readout:workReadout,foreground:foreground,accent:accent,width:width,height:height,scale:scale)
         case .sparkline,.barChart:SampleTile(module:module,foreground:foreground,accent:accent,width:width,height:height)

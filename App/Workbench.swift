@@ -190,7 +190,7 @@ extension HostStore {
             // Keep user-created IDs and ordinary overrides; only revoke orphaned private work inputs.
             try s.validate()
             for i in s.instances where i.packageID==p.id {
-                _=try WidgetCompiler.compile(package:next,instance:i,globals:s.globalValues,component:s.componentValues[p.id] ?? [:],revision:max(1,i.revision),publicationID:i.id,createdAt:Date())
+                _=try WidgetCompiler.compile(package:next,instance:i,globals:s.effectiveGlobals(for:next),component:s.componentValues[p.id] ?? [:],revision:max(1,i.revision),publicationID:i.id,createdAt:Date())
             }
         }
         refresh()

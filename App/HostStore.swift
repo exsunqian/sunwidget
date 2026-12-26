@@ -135,11 +135,11 @@ final class HostStore:ObservableObject {
     }
     func resolvedParameters(for instanceID:UUID)->[ResolvedParameter]{
         guard let i=state.instance(instanceID),let p=state.package(i.packageID) else{return []}
-        return WidgetCompiler.resolve(package:p,instance:i,globals:state.globalValues,component:state.componentValues[p.id] ?? [:])
+        return WidgetCompiler.resolve(package:p,instance:i,globals:state.effectiveGlobals(for:p),component:state.componentValues[p.id] ?? [:])
     }
     func renderPlan(for instanceID:UUID,applyingSavedBackground:Bool=true)->RenderPlan?{
         guard let i=state.instance(instanceID),let p=state.package(i.packageID) else{return nil}
-        guard var plan=try? WidgetCompiler.compile(package:p,instance:i,globals:state.globalValues,component:state.componentValues[p.id] ?? [:],
+        guard var plan=try? WidgetCompiler.compile(package:p,instance:i,globals:state.effectiveGlobals(for:p),component:state.componentValues[p.id] ?? [:],
                                            revision:max(1,i.revision),publicationID:i.id,createdAt:Date(timeIntervalSinceReferenceDate:0),workProfile:state.instanceWorkProfiles?[i.id] ?? state.sharedWorkProfile,monthlyPay:state.privateMonthlyPay?[i.id],workDate:Date()) else{return nil}
         plan.appearance=state.appearances?[i.id];plan.legacyPackageID=state.legacyIdentity?[i.id]?.packageID;plan.weatherStation=state.weatherStations?[i.id]
         return applyingSavedBackground ? plan.withDesktopBackground(plan.appearance?.background):plan
@@ -198,6 +198,25 @@ final class HostStore:ObservableObject {
     func bridgePending(_ id:UUID)->Bool{state.bridgeOutbox?.contains(id)==true}
     func componentDeletionPending()->Int{state.deletedComponents?.count ?? 0}
     // nil is removal, NOT false, zero, empty string, or null sentinel.
+    var userGlobalParameters:[UserGlobalParameter]{(state.userGlobals ?? []).sorted{$0.label.localizedStandardCompare($1.label) == .orderedAscending}}
+    func globalUsage(_ entry:UserGlobalParameter)->GlobalParameterUsage{state.usage(of:entry)}
+    func effectiveGlobals(for p:ComponentPackage)->[String:ParameterValue]{state.effectiveGlobals(for:p)}
+    func saveUserGlobal(_ entry:UserGlobalParameter,editing key:String?)throws{
+        try mutate{s in
+            let previous=s
+            try s.saveUserGlobal(entry,editing:key)
+            if let id=s.pending?.request.instanceID,let i=s.instance(id),let p=s.package(i.packageID),
+               previous.effectiveGlobals(for:p) != s.effectiveGlobals(for:p){s.pending=nil}
+        }
+    }
+    func removeUserGlobal(_ key:String)throws{
+        try mutate{s in
+            let previous=s
+            try s.removeUserGlobal(key)
+            if let id=s.pending?.request.instanceID,let i=s.instance(id),let p=s.package(i.packageID),
+               previous.effectiveGlobals(for:p) != s.effectiveGlobals(for:p){s.pending=nil}
+        }
+    }
     func setGlobal(_ id:String,value:ParameterValue?)throws{
         try edited{s in
             let defs=s.packages.flatMap(\.parameters).filter{$0.id==id && $0.allowsGlobal}
@@ -238,7 +257,7 @@ final class HostStore:ObservableObject {
             guard let j=s.instances.firstIndex(where:{$0.id==instanceID}),let p=s.package(s.instances[j].packageID),s.instances[j].revision<999_999 else{throw HostError.invalid("实例或版本")}
             // Validate and persist the plan before making the new revision visible.
             let i=s.instances[j];let rev=i.revision+1;let publication=UUID();let now=Date()
-            var plan=try WidgetCompiler.compile(package:p,instance:i,globals:s.globalValues,component:s.componentValues[p.id] ?? [:],
+            var plan=try WidgetCompiler.compile(package:p,instance:i,globals:s.effectiveGlobals(for:p),component:s.componentValues[p.id] ?? [:],
                                                 revision:rev,publicationID:publication,createdAt:now,workProfile:s.instanceWorkProfiles?[i.id] ?? s.sharedWorkProfile,monthlyPay:s.privateMonthlyPay?[i.id])
             plan.appearance=s.appearances?[i.id];plan.legacyPackageID=s.legacyIdentity?[i.id]?.packageID;plan.weatherStation=s.weatherStations?[i.id]
             let data=try WidgetCodec.encodePlan(plan)

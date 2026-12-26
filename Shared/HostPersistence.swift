@@ -366,11 +366,44 @@ struct ComponentVersionRecord:Codable,Equatable,Identifiable{
     let package:ComponentPackage
     var id:Int{package.version}
 }
+// Local-only registry; it is not part of a package, render plan, bridge catalog or backup export.
+struct UserGlobalParameter: Codable, Equatable, Identifiable {
+    var key:String
+    var label:String
+    var value:ParameterValue
+    var id:String {key}
+
+    func validate() throws {
+        guard key.range(of:"^[A-Za-z][A-Za-z0-9_]{0,47}$",options:.regularExpression) != nil,
+              !["constructor","prototype","__proto__"].contains(key.lowercased()),
+              SchemaValidator.cleanName(label,max:40)
+        else {throw HostError.invalid("参数名称不能为空；键须以字母开头，最多 48 个字母、数字或下划线，且不可使用保留键")}
+        try SchemaValidator.value(value)
+    }
+    func matches(_ field:ParameterDefinition)->Bool {
+        field.allowsGlobal && field.key==key && field.type==value.type &&
+        (try? SchemaValidator.value(value,definition:field)) != nil
+    }
+}
+
+struct GlobalParameterUsage:Equatable {
+    var used=0,overridden=0,unused=0,incompatible=0
+    var description:String{
+        let parts=[used>0 ? "已关联 · "+String(used)+" 个组件采用" : nil,
+                   overridden>0 ? String(overridden)+" 个已有单独设置" : nil,
+                   unused>0 ? String(unused)+" 个模板未引用" : nil,
+                   incompatible>0 ? String(incompatible)+" 个类型或约束不符" : nil].compactMap{$0}
+        return parts.isEmpty ? "未关联组件":parts.joined(separator:" · ")
+    }
+}
+
 struct HostState:Codable,Equatable {
     var schemaVersion:Int=1
     var packages:[ComponentPackage]=[]
     var instances:[InstanceRecord]=[]
     var globalValues:[String:ParameterValue]=[:]
+    // Optional to decode every existing local state without a migration rewrite.
+    var userGlobals:[UserGlobalParameter]?=nil
     var componentValues:[UUID:[String:ParameterValue]]=[:]
     var sharedWorkProfile:LocalWorkProfile?=nil
     var instanceWorkProfiles:[UUID:LocalWorkProfile]?=nil
@@ -396,6 +429,57 @@ struct HostState:Codable,Equatable {
     func package(_ id:UUID)->ComponentPackage? {packages.first{$0.id==id}}
     func instance(_ id:UUID)->InstanceRecord? {instances.first{$0.id==id}}
 
+    mutating func saveUserGlobal(_ entry:UserGlobalParameter,editing existing:String?=nil)throws {
+        try entry.validate()
+        var entries=userGlobals ?? []
+        if let existing {
+            guard let index=entries.firstIndex(where:{$0.key==existing}) else{throw HostError.unavailable("该参数已删除")}
+            guard existing==entry.key,entries[index].value.type==entry.value.type else{throw HostError.invalid("已建立的参数键和类型不能更改")}
+            entries[index]=entry
+        }else{
+            guard entries.count<64 else{throw HostError.invalid("自定义全局参数最多 64 项")}
+            guard !entries.contains(where:{$0.key.caseInsensitiveCompare(entry.key) == .orderedSame}) else{throw HostError.conflict("该参数键已存在")}
+            entries.append(entry)
+        }
+        userGlobals=entries
+    }
+    mutating func removeUserGlobal(_ key:String)throws{
+        guard var entries=userGlobals,let index=entries.firstIndex(where:{$0.key==key}) else{throw HostError.unavailable("该参数已删除")}
+        entries.remove(at:index);userGlobals=entries.isEmpty ? nil:entries
+    }
+    // Only project into declared opt-in field IDs; arbitrary local keys never enter a plan.
+    // Existing ID-specific global values are more specific than a cross-package key.
+    func effectiveGlobals(for package:ComponentPackage)->[String:ParameterValue] {
+        var projected:[String:ParameterValue]=[:]
+        for field in package.parameters where field.allowsGlobal {
+            if let legacy=globalValues[field.id]{projected[field.id]=legacy}
+            else if let entry=userGlobals?.first(where:{$0.matches(field)}){projected[field.id]=entry.value}
+        }
+        return projected
+    }
+    private func referencedIDs(_ package:ComponentPackage)->Set<String>{
+        let t=package.template
+        var bindings=[t.title,t.metric,t.subtitle,t.footer,t.accent,t.background,t.intensity,t.animated]
+        for module in t.composition?.modules ?? []{bindings.append(contentsOf:[module.value,module.caption,module.tint].compactMap{$0})}
+        return Set(bindings.compactMap(\.parameterID))
+    }
+    func usage(of entry:UserGlobalParameter)->GlobalParameterUsage{
+        var result=GlobalParameterUsage()
+        for package in packages{
+            guard let field=package.parameters.first(where:{$0.key==entry.key && $0.allowsGlobal}) else{continue}
+            guard entry.matches(field) else{result.incompatible+=1;continue}
+            guard referencedIDs(package).contains(field.id) else{result.unused+=1;continue}
+            let row=instances.first(where:{$0.packageID==package.id})
+            if row?.overrides[field.id] != nil || componentValues[package.id]?[field.id] != nil || globalValues[field.id] != nil{result.overridden+=1}
+            else{result.used+=1}
+        }
+        return result
+    }
+    private func inheritedRenderValues(_ row:InstanceRecord)->[String:ParameterValue] {
+        guard let p=package(row.packageID) else{return [:]}
+        let ids=referencedIDs(p)
+        return effectiveGlobals(for:p).filter{ids.contains($0.key) && row.overrides[$0.key]==nil && componentValues[p.id]?[$0.key]==nil}
+    }
     func validate()throws {
         guard schemaVersion==1,packages.count<=HostLimits.maxPackages,instances.count<=HostLimits.maxInstances,
               Set(packages.map(\.id)).count==packages.count,Set(instances.map(\.id)).count==instances.count,
@@ -432,6 +516,10 @@ struct HostState:Codable,Equatable {
         }
         for (id,amount) in privateMonthlyPay ?? [:]{
             guard let i=instance(id),package(i.packageID)?.template.composition?.modules.contains(where:{$0.kind == .earnedToday})==true else{throw HostError.invalid("无工资模块的实例金额")};_=try MonthlyPay(cny:amount)
+        }
+        if let entries=userGlobals{
+            guard entries.count<=64,Set(entries.map{$0.key.lowercased()}).count==entries.count else{throw HostError.invalid("自定义全局参数重复或超限")}
+            for entry in entries{try entry.validate()}
         }
         var declarations:[String:ParameterDefinition]=[:]
         for p in packages{
@@ -611,7 +699,7 @@ struct HostState:Codable,Equatable {
         for i in instances{
             var now=i,prior=old.instance(i.id);now.revision=0;prior?.revision=0
             if prior != now || package(i.packageID) != old.package(i.packageID) ||
-                globalValues != old.globalValues || componentValues[i.packageID] != old.componentValues[i.packageID] ||
+                inheritedRenderValues(i) != old.inheritedRenderValues(i) || componentValues[i.packageID] != old.componentValues[i.packageID] ||
                 sharedWorkProfile != old.sharedWorkProfile || instanceWorkProfiles?[i.id] != old.instanceWorkProfiles?[i.id] ||
                 privateMonthlyPay?[i.id] != old.privateMonthlyPay?[i.id] || appearances?[i.id] != old.appearances?[i.id] || weatherStations?[i.id] != old.weatherStations?[i.id]{
                 dirty.insert(i.id)
@@ -623,7 +711,7 @@ struct HostState:Codable,Equatable {
         guard let index=instances.firstIndex(where:{$0.id==id}),let p=package(instances[index].packageID) else{throw HostError.unavailable("组件不存在")}
         let i=instances[index];guard i.revision<999_999 else{throw HostError.invalid("修订号上限")}
         let revision=i.revision+1,publication=UUID()
-        var plan=try WidgetCompiler.compile(package:p,instance:i,globals:globalValues,component:componentValues[p.id] ?? [:],revision:revision,publicationID:publication,createdAt:now,workProfile:instanceWorkProfiles?[id] ?? sharedWorkProfile,monthlyPay:privateMonthlyPay?[id])
+        var plan=try WidgetCompiler.compile(package:p,instance:i,globals:effectiveGlobals(for:p),component:componentValues[p.id] ?? [:],revision:revision,publicationID:publication,createdAt:now,workProfile:instanceWorkProfiles?[id] ?? sharedWorkProfile,monthlyPay:privateMonthlyPay?[id])
         plan.appearance=appearances?[id];plan.legacyPackageID=legacyIdentity?[id]?.packageID;plan.weatherStation=weatherStations?[id]
         let data=try WidgetCodec.encodePlan(plan)
         let req=PublicationRequest(instanceID:id,revision:revision,publicationID:publication,byteCount:data.count,sha256:WidgetCodec.sha256(data),stagedAt:now)
@@ -670,7 +758,7 @@ struct HostState:Codable,Equatable {
             let i=instances[j]
             guard i.revision<999_999 else{throw HostError.invalid("实例版本上限")}
             let revision=i.revision+1, publication=UUID()
-            var plan=try WidgetCompiler.compile(package:p,instance:i,globals:globalValues,component:componentValues[p.id] ?? [:],
+            var plan=try WidgetCompiler.compile(package:p,instance:i,globals:effectiveGlobals(for:p),component:componentValues[p.id] ?? [:],
                                                 revision:revision,publicationID:publication,createdAt:now,workProfile:instanceWorkProfiles?[i.id] ?? sharedWorkProfile,monthlyPay:privateMonthlyPay?[i.id])
             plan.appearance=appearances?[i.id];plan.legacyPackageID=legacyIdentity?[i.id]?.packageID;plan.weatherStation=weatherStations?[i.id]
             let bytes=try WidgetCodec.encodePlan(plan)

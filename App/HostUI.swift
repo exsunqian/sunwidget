@@ -247,6 +247,10 @@ private enum LibrarySort:String,CaseIterable,Identifiable{
 private struct LibraryPage:View{
     @ObservedObject var store:HostStore
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @Environment(\.colorScheme) private var shelfScheme
+    private var shelfControlInk:Color{
+        shelfScheme == .dark ? Color(red:0.62,green:0.79,blue:0.93):hostAccent
+    }
     @State private var search=""
     @State private var grid=false
     @State private var centeredID:UUID?
@@ -316,6 +320,15 @@ private struct LibraryPage:View{
         guard grid || !deckMoving else{return}
         openedPackageID=p.id
     }
+    private var focusedStyle:LibraryEdition?{
+        guard let id=centeredID,let p=store.package(for:id) else{return nil}
+        return LibraryEdition(package:p,store:store)
+    }
+    private var shelfCount:String{
+        let total=allPackages.count,featured=allPackages.filter{store.isFeatured(packageID:$0.id)}.count
+        let own=total-featured
+        return own>0 ? "\(featured) 款内置 · \(own) 款自建" : (featured>0 ? "\(featured) 款内置组件" : "")
+    }
     var body:some View{
         GeometryReader{screen in
         VStack(spacing:0){
@@ -336,6 +349,11 @@ private struct LibraryPage:View{
                             }
                         }else{
                             collection(visiblePackages,viewport:screen.size)
+                            if !grid,let edition=focusedStyle{
+                                LibraryEditionNote(edition:edition)
+                                    .padding(.top,max(22,min(45,screen.size.height*0.048)))
+                                    .padding(.horizontal,5)
+                            }
                         }
                     }.padding(.horizontal,18).padding(.top,grid ? 12:3).padding(.bottom,grid ? 90:28)
                 }.scrollDismissesKeyboard(.interactively)
@@ -346,7 +364,7 @@ private struct LibraryPage:View{
             }
         }
         }
-        .hostPageBackground()
+        .background{LibraryPagePaper(edition:focusedStyle).ignoresSafeArea()}
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden,for:.navigationBar)
@@ -372,7 +390,7 @@ private struct LibraryPage:View{
     private var header:some View{
         VStack(alignment:.leading,spacing:12){
             HStack(alignment:.center,spacing:8){
-                HostPageTitle(title:"组件库",subtitle:"")
+                HostPageTitle(title:"组件库",subtitle:shelfCount)
                 Button{
                     searching=false
                     withAnimation(transitionAnimation){
@@ -382,11 +400,11 @@ private struct LibraryPage:View{
                     }
                 }label:{
                     Image(systemName:grid ? "rectangle.on.rectangle.angled":"square.grid.2x2")
-                        .font(.body.weight(.medium)).foregroundStyle(hostAccent).frame(width:24,height:24)
+                        .font(.body.weight(.medium)).foregroundStyle(shelfControlInk).frame(width:24,height:24)
                 }.buttonStyle(.glass).frame(minWidth:44,minHeight:44)
                     .accessibilityIdentifier("library.viewMode").accessibilityLabel(grid ? "卡片视图":"网格视图")
                 Button{searching=false;showAdd=true}label:{
-                    Image(systemName:"plus").font(.title3.weight(.medium)).foregroundStyle(hostAccent).frame(width:28,height:28)
+                    Image(systemName:"plus").font(.title3.weight(.medium)).foregroundStyle(shelfControlInk).frame(width:28,height:28)
                 }.buttonStyle(.glass).controlSize(.regular).frame(minWidth:44,minHeight:44)
                     .accessibilityLabel("新建或导入组件")
             }
@@ -421,7 +439,7 @@ private struct LibraryPage:View{
             }
         }label:{
             Image(systemName:filter == .all ? "line.3.horizontal.decrease":"line.3.horizontal.decrease.circle.fill")
-                .font(.subheadline.weight(.medium)).foregroundStyle(hostAccent).frame(width:21,height:21)
+                .font(.subheadline.weight(.medium)).foregroundStyle(shelfControlInk).frame(width:21,height:21)
         }.buttonStyle(.glass).controlSize(.small).frame(minWidth:44,minHeight:44)
             .accessibilityLabel("组件尺寸").accessibilityValue(filter.title)
     }
@@ -434,7 +452,7 @@ private struct LibraryPage:View{
                 }
             }
         }label:{
-            Image(systemName:"arrow.up.arrow.down").font(.subheadline.weight(.medium)).foregroundStyle(hostAccent)
+            Image(systemName:"arrow.up.arrow.down").font(.subheadline.weight(.medium)).foregroundStyle(shelfControlInk)
         }.buttonStyle(.glass).controlSize(.small).frame(minWidth:44,minHeight:44)
             .accessibilityLabel("组件排序").accessibilityValue(sort.title)
     }
@@ -484,6 +502,107 @@ private struct LibraryPage:View{
         // Preserve the system push/pop animation; do not capture the
         // transformed transparent cover-flow card as a zoom snapshot.
         PackageDetailPage(store:store,packageID:p.id)
+    }
+}
+
+/// Read only the palette bindings and the declaration; no publication, live
+/// weather, inferred usage, or user-entered salary is needed for this page.
+private struct LibraryEdition {
+    let paper:String
+    let ink:String
+    let symbol:String
+    let headline:String
+    let detail:String
+
+    @MainActor init(package:ComponentPackage,store:HostStore){
+        let row=store.instances.first{$0.packageID==package.id}
+        let parameters=row.map{store.resolvedParameters(for:$0.id)} ?? []
+        func hex(_ spec:BindingSpec,_ fallback:String)->String{
+            let value=spec.parameterID.flatMap{id in parameters.first{$0.id==id}?.value.text}
+            return value ?? spec.fallback.text ?? fallback
+        }
+        paper=row.flatMap{store.appearance(for:$0.id).background} ?? hex(package.template.background,"#E4EAF0")
+        ink=hex(package.template.accent,"#415C71")
+        let modules=package.template.composition?.modules ?? []
+        if modules.contains(where:{$0.kind == .earnedToday}){
+            symbol="sun.and.horizon";headline="收入跟着工作时间走"
+            detail="按当月工作日折算，只累计班表中的工作时段。"
+        }else if modules.contains(where:{$0.kind == .offDutyCountdown}){
+            symbol="clock";headline="看看还有多久下班"
+            detail="按班表区分工作、午休和下班，到点切换状态。"
+        }else if package.id == BuiltinCatalog.featuredPackageID(.otter) || row.flatMap({store.weatherStation(for:$0.id)}) != nil{
+            symbol="cloud.rain";headline="把当地天气放在桌面"
+            detail="先选择地区，再查看当地的天气和降雨变化。"
+        }else if package.template.kind == .rainWindow{
+            symbol="drop";headline="窗前的雨景"
+            detail="按组件设定的雨量呈现雨景。"
+        }else{
+            let kinds=modules.compactMap{module->String? in
+                [.space,.divider].contains(module.kind) ? nil:module.kind.label}
+            var seen=Set<String>()
+            let labels=kinds.filter{seen.insert($0).inserted}
+            symbol=package.template.kind == .metric ? "number":"square.grid.2x2"
+            headline=package.template.kind == .metric ? "一眼读懂指标":(labels.isEmpty ? "留白画布":"组合画布")
+            detail = !labels.isEmpty ? "包含"+labels.prefix(5).joined(separator:"、")+(labels.count>5 ? "等内容。":"。")
+                : (package.summary.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? "在编辑器中配置组件内容和配色。" : package.summary)
+        }
+    }
+}
+
+/// Full-bleed printed-paper wash. Not a widget shell, snapshot or imitation
+/// of the system glass. Contrast stays independent of arbitrary user colors.
+private struct LibraryPagePaper:View{
+    let edition:LibraryEdition?
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    var body:some View{
+        let dark=scheme == .dark
+        let paper=edition?.paper ?? "#D6E2E3"
+        let tint=ThemeColor.color(paper)
+        // A midnight widget must not turn the light navigation area slate
+        // grey or drown the page title and its system controls.
+        let wash=0.27+0.73*ThemeColor.luminance(paper)
+        let accent=ThemeColor.color(edition?.ink ?? "#617A80")
+        ZStack{
+            (dark ? Color(red:0.083,green:0.093,blue:0.106):Color(red:0.979,green:0.969,blue:0.945))
+            LinearGradient(stops:[
+                .init(color:tint.opacity(dark ? 0.10:0.56*wash),location:0),
+                .init(color:tint.opacity(dark ? 0.21:0.70*wash),location:0.37),
+                .init(color:accent.opacity(dark ? 0.10:0.12),location:0.70),
+                .init(color:.clear,location:1)],startPoint:.topTrailing,endPoint:.bottomLeading)
+        }.animation(reduce ? nil:.easeInOut(duration:0.4),value:edition?.paper)
+            .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+/// A single, noninteractive colophon. No duplicate gallery, page control
+/// or edit action. The color swatches are the actual declared paper and ink.
+private struct LibraryEditionNote:View{
+    let edition:LibraryEdition
+    var body:some View{
+        VStack(alignment:.leading,spacing:9){
+            Rectangle().fill(Color.primary.opacity(0.17)).frame(height:1)
+                .accessibilityHidden(true)
+            HStack(spacing:6){
+                Image(systemName:edition.symbol).font(.footnote)
+                Text("场景速览").font(.footnote.weight(.medium))
+                Spacer(minLength:8)
+                Text("主题配色").font(.caption)
+                HStack(spacing:4){
+                    ForEach(Array([edition.paper,edition.ink].enumerated()),id:\.offset){_,hex in
+                        Circle().fill(ThemeColor.color(hex)).frame(width:16,height:16)
+                            .overlay{Circle().strokeBorder(Color.primary.opacity(0.22),lineWidth:0.8)}
+                    }
+                }.accessibilityLabel("底色与强调色")
+            }.foregroundStyle(.secondary).padding(.top,4)
+            Text(edition.headline)
+                .font(.custom("PingFangSC-Medium",size:19,relativeTo:.headline))
+                .foregroundStyle(.primary).fixedSize(horizontal:false,vertical:true)
+            Text(edition.detail).font(.subheadline).foregroundStyle(.secondary)
+                .fixedSize(horizontal:false,vertical:true)
+        }.frame(maxWidth:.infinity,alignment:.leading)
+            .accessibilityElement(children:.combine)
+            .accessibilityIdentifier("library.editionNote")
     }
 }
 
@@ -756,16 +875,18 @@ private struct LibraryCoverFlow:View{
                     if let selectedPackage,ready,!moving,selectedPackage.id==physicalID{onOpen(selectedPackage)}
                 }label:{
                     Text("编辑组件").font(.subheadline.weight(.medium))
+                        .foregroundStyle(ready && !moving
+                            ? (colorScheme == .dark ? Color(red:0.62,green:0.79,blue:0.93):hostAccent)
+                            : Color.secondary)
                         .frame(minWidth:172,minHeight:34)
-                }.buttonStyle(.glassProminent)
+                }.buttonStyle(.glass)
                     .controlSize(.regular)
                     .accessibilityLabel(selectedPackage.map{"编辑"+$0.name} ?? "编辑组件")
                     .disabled(!ready || moving)
             }
-            // Distribute the remaining height between the header and
-            // bottom tab bar instead of leaving one large blank block
-            // underneath the editor, especially with a wide component.
-            .padding(.top,max(12,min(118,(viewport.height-geometryHeight-290)*0.46)))
+            // Native widget scale/stride are unchanged. Use the previously
+            // empty stage margin for an editorial note outside the scroller.
+            .padding(.top,max(8,min(38,(viewport.height-geometryHeight-320)*0.14)))
             // The glow is behind the entire content group, not a clipped
             // rectangular strip beneath the artwork. Its final stop is clear.
             .background{
@@ -970,7 +1091,7 @@ private enum CuratedPetPreview{
         let colors=palette.colors
         let package=try PackageImport.curatedPet(name:name,animal:animal,finish:finish,kind:theme.kind,background:colors.background,accent:colors.accent)
         let instance=InstanceRecord(id:UUID(),packageID:package.id,name:package.name,overrides:[:],customDefinitions:[],revision:1)
-        let plan=try WidgetCompiler.compile(package:package,instance:instance,globals:store.globalValues,component:[:],revision:1,publicationID:instance.id,createdAt:Date(timeIntervalSince1970:0),workProfile:store.sharedWorkProfile(),monthlyPay:nil,workDate:Date())
+        let plan=try WidgetCompiler.compile(package:package,instance:instance,globals:store.effectiveGlobals(for:package),component:[:],revision:1,publicationID:instance.id,createdAt:Date(timeIntervalSince1970:0),workProfile:store.sharedWorkProfile(),monthlyPay:nil,workDate:Date())
         guard let composition=plan.composition,CompositionGeometry.fit(composition,width:118,height:104) != nil else{
             throw HostError.invalid("该模板在代表性小号桌面尺寸下放不下，请选择另一主题")
         }
@@ -1063,7 +1184,7 @@ private struct CuratedPetWizard:View{
             let instance=store.instances.first(where:{$0.packageID==package.id && $0.id==store.selectedInstanceID})
                 ?? store.instances.first(where:{$0.packageID==package.id})
                 ?? InstanceRecord(id:UUID(),packageID:package.id,name:package.name,overrides:[:],customDefinitions:[],revision:1)
-            let plan=try WidgetCompiler.compile(package:package,instance:instance,globals:store.globalValues,
+            let plan=try WidgetCompiler.compile(package:package,instance:instance,globals:store.effectiveGlobals(for:package),
                 component:store.componentOverrides(for:package.id),revision:max(1,instance.revision),publicationID:instance.id,
                 createdAt:Date(timeIntervalSince1970:0),
                 workProfile:store.instanceWorkProfile(instance.id) ?? store.sharedWorkProfile(),
@@ -1437,6 +1558,7 @@ private struct ParameterCenterPage: View {
     @State private var renameInstance=false
     @State private var createInstance=false
     @State private var didPreviewColor=false
+    @State private var userGlobalSheet:GlobalSheetRoute?
     @State private var workTarget:WorkEditTarget?
     private var chosenPackage:UUID? {
         if let p=packageID,store.package(for:p) != nil{return p}
@@ -1487,6 +1609,9 @@ private struct ParameterCenterPage: View {
                 }.font(.subheadline).hostPanel(17)
             }.padding(.horizontal,18).padding(.top,12).padding(.bottom,82)
         }.hostPageBackground().navigationTitle("").navigationBarTitleDisplayMode(.inline).toolbar(.hidden,for:.navigationBar)
+        .sheet(item:$userGlobalSheet){route in
+            UserGlobalSheet(store:store,entry:route.entry)
+        }
         .sheet(item:$edit){r in ParameterEditSheet(request:r,onSave:{v in try save(r,v)},onReset:r.hasOverride ? {try save(r,nil)}:nil)}
         .sheet(isPresented:$custom){if let id=chosenInstance {CustomParameterSheet{d in try store.addCustomParameter(instanceID:id,definition:d)}}}
         .sheet(item:$workTarget){WorkSettingsSheet(store:store,target:$0)}
@@ -1508,17 +1633,45 @@ private struct ParameterCenterPage: View {
         }
     }
     @ViewBuilder private var globalContent:some View {
+        HStack{
+            Text("我的全局参数").font(.headline.weight(.medium))
+            Spacer()
+            Button{userGlobalSheet=GlobalSheetRoute(entry:nil)}label:{Label("新增参数",systemImage:"plus")}
+                .buttonStyle(.glass).accessibilityIdentifier("global.create")
+        }
+        if store.userGlobalParameters.isEmpty{
+            Text("设置一次，让使用同一参数键的组件共享颜色、文字或其他值。")
+                .font(.footnote).foregroundStyle(.secondary)
+        }else{
+            VStack(spacing:0){
+                ForEach(store.userGlobalParameters){entry in
+                    Button{userGlobalSheet=GlobalSheetRoute(entry:entry)}label:{
+                        HStack(spacing:12){
+                            Image(systemName:"link").foregroundStyle(hostAccent)
+                            VStack(alignment:.leading,spacing:3){
+                                Text(entry.label).font(.body)
+                                Text(entry.key+" · "+store.globalUsage(entry).description).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer();Text(entry.value.display).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                            Image(systemName:"chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                        }.padding(.vertical,8).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityIdentifier("global.row."+entry.key)
+                    if entry.id != store.userGlobalParameters.last?.id{Divider()}
+                }
+            }.hostPanel()
+        }
         WorkSettingsLink(title:"共享工作班表",subtitle:store.sharedWorkProfile() == nil ? "未设置 · 选择工作日、工作时段与午休" : "已设置 · 按年循环，可单列请假与补班",run:{workTarget = .shared})
         if globalDefinitions.isEmpty {empty("暂无可共享的通用参数")}
         else {
-            HStack{Text("通用参数").font(.headline.weight(.medium));Spacer();Text("\(store.globalValues.count) 项已设置").font(.caption).foregroundStyle(.secondary)}
+            HStack{Text("组件声明的共享字段").font(.headline.weight(.medium));Spacer();Text("\(store.globalValues.count) 项已设置").font(.caption).foregroundStyle(.secondary)}
             VStack(spacing:0){
                 ForEach(globalDefinitions){d in
                     let own=store.globalValues[d.id]
+                    let customValue=store.userGlobalParameters.first(where:{$0.matches(d)})?.value
                     let others=store.packages.flatMap(\.parameters).filter{$0.id==d.id && $0.allowsGlobal}
                     let differs=others.contains{$0.defaultValue != d.defaultValue}
-                    ParameterValueRow(definition:d,value:own ?? d.defaultValue,source:own==nil ? .schema:.global,displayOverride:own==nil && differs ? "各组件默认":nil){
-                        edit=EditRequest(definition:d,value:own ?? d.defaultValue,source:own==nil ? .schema:.global,hasOverride:own != nil,scope:.global,ownerID:nil)
+                    ParameterValueRow(definition:d,value:own ?? customValue ?? d.defaultValue,source:(own ?? customValue)==nil ? .schema:.global,displayOverride:(own ?? customValue)==nil && differs ? "各组件默认":nil){
+                        edit=EditRequest(definition:d,value:own ?? customValue ?? d.defaultValue,source:(own ?? customValue)==nil ? .schema:.global,hasOverride:own != nil,scope:.global,ownerID:nil)
                     }
                     if d.id != globalDefinitions.last?.id{Divider()}
                 }
@@ -1535,7 +1688,7 @@ private struct ParameterCenterPage: View {
             VStack(spacing:0){
                 ForEach(p.parameters){d in
                     let own=overrides[d.id]
-                    let shared=d.allowsGlobal ? store.globalValues[d.id]:nil
+                    let shared=store.effectiveGlobals(for:p)[d.id]
                     let source:ParameterSource=own != nil ? .component:(shared != nil ? .global:.schema)
                     ParameterValueRow(definition:d,value:own ?? shared ?? d.defaultValue,source:source){
                         edit=EditRequest(definition:d,value:own ?? shared ?? d.defaultValue,source:source,hasOverride:own != nil,scope:.component,ownerID:id)
@@ -1579,6 +1732,103 @@ private struct ParameterCenterPage: View {
         }
     }
     private func empty(_ title:String)->some View{ContentUnavailableView(title,systemImage:"slider.horizontal.3")}
+}
+
+private struct GlobalSheetRoute:Identifiable {
+    let id=UUID()
+    var entry:UserGlobalParameter?
+}
+
+@MainActor
+private struct UserGlobalSheet:View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var store:HostStore
+    let entry:UserGlobalParameter?
+    @State private var name:String
+    @State private var key:String
+    @State private var type:ParameterType
+    @State private var input:String
+    @State private var flag:Bool
+    @State private var errorMessage:String?
+    @State private var deleting=false
+    init(store:HostStore,entry:UserGlobalParameter?){
+        self.store=store;self.entry=entry
+        _name=State(initialValue:entry?.label ?? "");_key=State(initialValue:entry?.key ?? "")
+        _type=State(initialValue:entry?.value.type ?? .text)
+        _input=State(initialValue:entry?.value.text ?? entry?.value.number.map{String($0)} ?? "")
+        _flag=State(initialValue:entry?.value.bool ?? false)
+    }
+    private var suggested:[ParameterDefinition]{
+        var seen=Set<String>()
+        let existing=Set(store.userGlobalParameters.map{$0.key.lowercased()})
+        return store.packages.flatMap(\.parameters).filter{
+            $0.allowsGlobal && !existing.contains($0.key.lowercased()) && seen.insert($0.key).inserted
+        }.sorted{$0.label.localizedStandardCompare($1.label) == .orderedAscending}
+    }
+    private var draft:UserGlobalParameter?{
+        guard let v=try? editedValue(type,input,flag) else{return nil}
+        return .init(key:key.trimmingCharacters(in:.whitespacesAndNewlines),label:name.trimmingCharacters(in:.whitespacesAndNewlines),value:v)
+    }
+    private func resetValue(_ t:ParameterType){
+        type=t;flag=false
+        switch t{
+        case .number:input="0"
+        case .color:input="#547E9D"
+        case .date:
+            let f=DateFormatter();f.locale=Locale(identifier:"en_US_POSIX");f.calendar=Calendar(identifier:.gregorian);f.dateFormat="yyyy-MM-dd";input=f.string(from:Date())
+        default:input=""
+        }
+    }
+    var body:some View{
+        NavigationStack{
+            Form{
+                if entry==nil && !suggested.isEmpty{
+                    Section{
+                        Menu{
+                            ForEach(suggested){d in
+                                Button(d.label+" · "+d.key){
+                                    name=d.label;key=d.key;type=d.type;flag=d.defaultValue.bool ?? false
+                                    input=d.defaultValue.text ?? d.defaultValue.number.map{String($0)} ?? ""
+                                }
+                            }
+                        }label:{Label("从可共享的组件字段选取",systemImage:"link.badge.plus")}
+                    }
+                }
+                Section("参数"){
+                    TextField("显示名称",text:$name).accessibilityIdentifier("global.name")
+                    TextField("参数键，如 accent",text:$key).textInputAutocapitalization(.never).autocorrectionDisabled().disabled(entry != nil).accessibilityIdentifier("global.key")
+                    Picker("类型",selection:Binding(get:{type},set:resetValue)){
+                        ForEach(ParameterType.allCases){t in Text(t.label).tag(t)}
+                    }.disabled(entry != nil)
+                }
+                Section("值"){
+                    TypedValueInput(type:type,text:$input,flag:$flag,constraint:.init())
+                }
+                Section("影响范围"){
+                    if let draft,!draft.key.isEmpty{Text(store.globalUsage(draft).description).font(.subheadline)}
+                    Text("仅允许共享、键和类型一致且值符合约束的字段会采用。已有单独设置的组件不变；未关联的参数仅保存在本机。").font(.footnote).foregroundStyle(.secondary)
+                }
+                if let errorMessage{Section{Text(errorMessage).foregroundStyle(.red).accessibilityIdentifier("global.error")}}
+                if entry != nil{Section{Button("删除全局参数",role:.destructive){deleting=true}.accessibilityIdentifier("global.remove")}}
+            }
+            .navigationTitle(entry==nil ? "新增全局参数":"编辑全局参数").navigationBarTitleDisplayMode(.inline)
+            .toolbar{
+                ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}
+                ToolbarItem(placement:.confirmationAction){Button("保存"){
+                    do{
+                        guard let draft else{throw ValueEditError.invalidNumber}
+                        try store.saveUserGlobal(draft,editing:entry?.key);dismiss()
+                    }catch{errorMessage=error.localizedDescription}
+                }.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || key.isEmpty).accessibilityIdentifier("global.save")}
+            }
+            .confirmationDialog("删除此全局参数？",isPresented:$deleting,titleVisibility:.visible){
+                Button("确认删除",role:.destructive){
+                    if let entry{do{try store.removeUserGlobal(entry.key);dismiss()}catch{errorMessage=error.localizedDescription}}
+                }
+                Button("取消",role:.cancel){}
+            }message:{Text("当前采用它的 "+String(entry.map{store.globalUsage($0).used} ?? 0)+" 个组件将回到各自默认值。组件的单独设置不受影响。")}
+        }.presentationDragIndicator(.visible)
+    }
 }
 
 private enum ValueEditError:LocalizedError {

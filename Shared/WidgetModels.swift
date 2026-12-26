@@ -218,6 +218,59 @@ enum DesktopMaterial:Int,CaseIterable {
     }
 }
 
+// Recognize only approved original illustration bytes; package titles and
+// user-supplied text are never an asset identifier. Animation is a
+// presentation choice, outside the persisted RenderPlan/WPACK schema.
+enum NativePetSpecies:String,CaseIterable {
+    case pig,penguin,otter
+    var label:String {switch self {case .pig:return "小猪";case .penguin:return "企鹅";case .otter:return "水獭"}}
+    var font:String {"PetPose"+rawValue.capitalized+"-Regular"}
+    static func legacyPoster(_ bytes:Data?)->Self? {
+        guard let bytes else{return nil}
+        switch WidgetCodec.sha256(bytes) {
+        case "1ed887c2572a9f9bd701dec4a077b80352915fdbdfcd42cd3683b7eae00a77d5":return .pig
+        case "053d01466218dc1e8e59a0f03f4de53c3358c248f9c93e114b62fe7ee839046a":return .penguin
+        case "daa6005f77a2aa109c445f7d70d28b39838a1e4293cfcb7a25ea613ae13f6497":return .otter
+        default:return nil
+        }
+    }
+    static func curatedImage(_ bytes:Data?)->Self?{
+        guard let bytes else{return nil}
+        switch WidgetCodec.sha256(bytes) {
+        case "c7a8f9e2b8b33adc38e9b0877956fabb34f83c5cb0e360345b2d0b1b8858bfbc":return .pig
+        case "01e331fcf3fb7ad429cc7d654ffe82aa84321720fd09b597eea4a50415558b41":return .penguin
+        case "7774cbcb67723efa74077f312d3b7bbb0ad34042c08e2b3c9c7a6d23c294a76a":return .otter
+        default:return nil
+        }
+    }
+    func weatherIsRain(_ text:String)->Bool {
+        // Legacy weather is a user-editable illustration, NOT a live weather
+        // feed. Never put a rain scene behind an explicit non-rain condition.
+        self != .otter || (text.contains("雨") && !["无雨","未下雨","不下雨","非雨"].contains(where:text.contains))
+    }
+    func legacyMotion(title:String,metric:String,subtitle:String)->Bool{
+        let status=title+" "+metric+" "+subtitle
+        switch self {
+        case .pig:
+            return !["已下班","下班啦","睡觉","休息日","休息中"].contains(where:status.contains)
+                && ["工作","上班","累计","工资","预估","估算"].contains(where:status.contains)
+        case .penguin:
+            if ["已下班","下班啦","放松时间","游戏","睡觉"].contains(where:status.contains){return false}
+            return ["距下班","距离下班","工作中","上班中","快下班"].contains(where:status.contains)
+        case .otter:return weatherIsRain(subtitle)
+        }
+    }
+    func workMotion(kind:ModuleKind,working:Bool,resting:Bool)->Bool{
+        (self == .pig && kind == .earnedToday && working) ||
+        (self == .penguin && kind == .offDutyCountdown && (working || resting))
+    }
+}
+enum DesktopPetMotion:String,CaseIterable,Sendable {
+    /// Known legacy scenes follow their existing text; actual curated work
+    /// scenes honor work schedule. Incompatible scenes remain stationary.
+    case automatic,preview,still
+}
+
 extension RenderPlan {
     func withDesktopBackground(_ color:String?)->RenderPlan {
         guard let hex=DesktopMaterial.rgb(color) else{return self}

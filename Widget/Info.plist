@@ -31,6 +31,10 @@
 	<key>UIAppFonts</key>
 	<array>
 		<string>RainBlink-Regular.ttf</string>
+		<string>PetPosePig-Regular.ttf</string>
+		<string>PetPosePenguin-Regular.ttf</string>
+		<string>PetPoseOtter-Regular.ttf</string>
+		<string>PetRainFast-Regular.ttf</string>
 	</array>
 	<key>NSExtension</key>
 	<dict>

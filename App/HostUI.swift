@@ -621,7 +621,7 @@ private struct CuratedPetWizard:View{
             }
             Text("小号桌面预览 · 已预留系统边距与收据栏")
                 .font(.caption2).foregroundStyle(.secondary)
-            Label("真实本机数据 · 静态动物插画",systemImage:"checkmark.shield")
+            Label("真实本机数据 · 排版预览（桌面适用时播放）",systemImage:"checkmark.shield")
                 .font(.caption2).foregroundStyle(.secondary)
         }.frame(maxWidth:.infinity)
     }
@@ -659,6 +659,9 @@ private struct CuratedPetWizard:View{
         VStack(alignment:.leading,spacing:13){
             Text("普通背景配色").font(.headline)
             Text("桌面长按 → 编辑小组件，可以为这个位置选预设色或输入 #RRGGBB。主题与其他位置不受影响。")
+                .font(.caption).foregroundStyle(.secondary)
+            Label("动物动画",systemImage:"pawprint.fill").font(.subheadline.weight(.medium))
+            Text("原小猪、企鹅、水獭使用已验证的原色逐姿态动画；精品工作主题的对应毛绒伙伴按班表自动播放。其他画风保持原图；桌面编辑中可选静态或原示例的动作预览（不代表真实状态）。低电量/减少动态效果下优先完整静态。水獭天气示例的雨为本地动效，不是实时天气。")
                 .font(.caption).foregroundStyle(.secondary)
             #if DEBUG && SUNWIDGET_GLASS_CANDIDATE
             Text("透明玻璃、折射玻璃是独立的桌面组件；从系统组件库添加对应材质，再选择组件和实例。不必改变桌面图标。")

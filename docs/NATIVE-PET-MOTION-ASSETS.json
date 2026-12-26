@@ -1,0 +1,34 @@
+{
+  "PetPoseOtter-Regular.ttf": {
+    "bytes": 943160,
+    "sha256": "73fc09ae87ba22be43f39052ecd59c2b030d72ae81b7db974d5808d6b2093429"
+  },
+  "PetPosePenguin-Regular.ttf": {
+    "bytes": 631328,
+    "sha256": "8fe529d945ffaad392087d08b4c6df2273ab57f21f00cbb05868403f51e5b223"
+  },
+  "PetPosePig-Regular.ttf": {
+    "bytes": 523444,
+    "sha256": "7eaf231af8049d38547e2457498f56775abfd7a251965b836290a833588bb381"
+  },
+  "PetRainFast-Regular.ttf": {
+    "bytes": 18864,
+    "sha256": "25753ae72021ddb68ad935bd7eb24e76ce49332f2e3c2bea56167a230f931961"
+  },
+  "PetRainTones.png": {
+    "bytes": 392,
+    "sha256": "f4e3b8d3f3c9795228cf57eff02737c31243e8c1f8f88078953e932635725106"
+  },
+  "PetStillOtter.png": {
+    "bytes": 31129,
+    "sha256": "03c5a805acd78ef7af7da73124b79fd2c52c7c0c350d65531f4387ad1070bd7a"
+  },
+  "PetStillPenguin.png": {
+    "bytes": 21034,
+    "sha256": "e4afa666be2d353675dd0a8134083de08a632d7fe463ad208bab497102345a7d"
+  },
+  "PetStillPig.png": {
+    "bytes": 17736,
+    "sha256": "566f5e209768458871c5645eb397dfc6d1198cf396a28cef651153c892d3eb3a"
+  }
+}

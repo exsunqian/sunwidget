@@ -86,6 +86,10 @@ enum DesktopColorPreset:String,AppEnum {
         .theme:"沿用组件",.cream:"奶油白",.peach:"蜜桃粉",.mist:"雾蓝",.forest:"森林绿",.midnight:"午夜蓝"]
     var hex:String?{switch self{case .theme:return nil;case .cream:return "#FFF2DD";case .peach:return "#F5DFE6";case .mist:return "#DBEAF8";case .forest:return "#2A5042";case .midnight:return "#223344"}}
 }
+extension DesktopPetMotion:AppEnum {
+    static var typeDisplayRepresentation:TypeDisplayRepresentation = "动物动画"
+    static var caseDisplayRepresentations:[Self:DisplayRepresentation] = [.automatic:"自动（适用时播放）",.preview:"动作预览（原示例）",.still:"静态"]
+}
 struct HostWidgetConfiguration:WidgetConfigurationIntent {
     static let title:LocalizedStringResource="组件实例"
     static let description=IntentDescription("先选组件，再选实例。内置示例与已同步实例直接显示。")
@@ -95,11 +99,14 @@ struct HostWidgetConfiguration:WidgetConfigurationIntent {
     @Parameter(title:"备用实例ID（选不到时）") var fallbackID:String?
     @Parameter(title:"普通背景 · 预设色") var ordinaryPreset:DesktopColorPreset?
     @Parameter(title:"普通背景 · 自定义色（如 #30465A）") var ordinaryHex:String?
+    @Parameter(title:"动物动画") var petMotion:DesktopPetMotion?
+    var resolvedPetMotion:DesktopPetMotion{petMotion ?? .automatic}
     var resolvedDesktopColor:String?{DesktopMaterial.rgb(ordinaryHex) ?? ordinaryPreset?.hex}
     static var parameterSummary:some ParameterSummary {
         Summary("显示 \(\.$component) 的 \(\.$instance)") {
             \.$ordinaryPreset
             \.$ordinaryHex
+            \.$petMotion
             \.$fallbackID
         }
     }

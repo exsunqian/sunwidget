@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 python3 Scripts/check-animal-assets.py
+python3 Scripts/check-native-pet-motion.py
+xcrun swift Scripts/check-native-pet-shaping.swift Resources/NativePetMotion
 ./Scripts/check-workday.sh
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

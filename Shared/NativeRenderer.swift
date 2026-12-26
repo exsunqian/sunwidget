@@ -8,9 +8,91 @@ enum RenderMode:Equatable {case appPreview,widget}
 
 private struct DesktopMaterialKey:EnvironmentKey {static let defaultValue=DesktopMaterial.ordinary}
 private struct DesktopCustomSurfaceKey:EnvironmentKey {static let defaultValue=false}
+private struct DesktopPetMotionKey:EnvironmentKey {static let defaultValue=DesktopPetMotion.automatic}
 extension EnvironmentValues {
     var desktopMaterial:DesktopMaterial {get {self[DesktopMaterialKey.self]} set {self[DesktopMaterialKey.self]=newValue}}
     var desktopCustomSurface:Bool {get {self[DesktopCustomSurfaceKey.self]} set {self[DesktopCustomSurfaceKey.self]=newValue}}
+    var desktopPetMotion:DesktopPetMotion {get {self[DesktopPetMotionKey.self]} set {self[DesktopPetMotionKey.self]=newValue}}
+}
+
+// Bundled, vetted synthetic bitmap-font faces. WidgetKit updates native
+// date Text while the extension is suspended; this renderer does not request
+// ten timeline entries per second, run a background loop, or translate crops.
+private enum NativeMotionFonts {
+    static let ready:Set<String> = Set((NativePetSpecies.allCases.map(\.font)+["PetRainFast-Regular"]).filter { name in
+        guard let url=Bundle.main.url(forResource:name,withExtension:"ttf") else{return false}
+        _=CTFontManagerRegisterFontsForURL(url as CFURL,.process,nil)
+        let face=CTFontCreateWithName(name as CFString,18,nil)
+        return CTFontCopyPostScriptName(face) as String == name
+            && (!name.hasPrefix("PetPose") || CTFontGetSymbolicTraits(face).contains(.traitColorGlyphs))
+    })
+    static func still(_ animal:NativePetSpecies)->UIImage? {
+        guard let url=Bundle.main.url(forResource:"PetStill"+animal.rawValue.capitalized,withExtension:"png") else{return nil}
+        return UIImage(contentsOfFile:url.path)
+    }
+    static let rain:UIImage?={
+        guard let u=Bundle.main.url(forResource:"PetRainTones",withExtension:"png") else{return nil}
+        return UIImage(contentsOfFile:u.path)
+    }()
+}
+private struct NativePoseGlyph:View {
+    let fontName:String,start:Date,size:CGFloat,pigment:Color,accented:Bool
+    private var glyph:some View {
+        Text(.currentDate,format:.stopwatch(startingAt:start,maxPrecision:.milliseconds(100)))
+            .font(.custom(fontName,fixedSize:size))
+            .foregroundStyle(pigment)
+            .lineLimit(1).frame(width:size*17,height:size,alignment:.trailing)
+            .multilineTextAlignment(.trailing).offset(x:-size*8)
+            .frame(width:size,height:size).clipped()
+            .environment(\.locale,Locale(identifier:"en_US_POSIX"))
+    }
+    @ViewBuilder var body:some View {
+        if accented {glyph.widgetAccentable(false)} else{glyph}
+    }
+}
+private struct NativePetMotionView:View {
+    let species:NativePetSpecies,size:CGFloat,anchor:Date
+    var fallback:UIImage?=nil
+    @Environment(\.desktopMaterial) private var material
+    @Environment(\.desktopPetMotion) private var motionAllowed
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    private var active:Bool {
+        motionAllowed != .still && !reduceMotion && !ProcessInfo.processInfo.isLowPowerModeEnabled
+            && renderingMode == .fullColor && NativeMotionFonts.ready.contains(species.font)
+            && (species != .otter || (NativeMotionFonts.ready.contains("PetRainFast-Regular") && NativeMotionFonts.rain != nil))
+    }
+    var body:some View {
+        let side=max(1,min(size,160))
+        ZStack {
+            if active {
+                if species == .otter,let rain=NativeMotionFonts.rain {
+                    Image(uiImage:rain).renderingMode(.original).resizable()
+                        .widgetAccentedRenderingMode(.fullColor).scaledToFit().frame(width:side,height:side)
+                        .mask{NativePoseGlyph(fontName:"PetRainFast-Regular",start:anchor,size:side,pigment:.white,accented:false)}
+                }
+                // Exactly the verified Build12/13 routes. The refractive
+                // wrapper's white alpha mask keeps the original bitmap RGB
+                // but changes the system's dynamic compositing path.
+                if material == .refractive {
+                    NativePoseGlyph(fontName:species.font,start:anchor,size:side,pigment:.purple,accented:false)
+                        .mask{Color.white}
+                }else{
+                    NativePoseGlyph(fontName:species.font,start:anchor,size:side,pigment:.primary,accented:true)
+                }
+            }else if let image=NativeMotionFonts.still(species) ?? fallback {
+                Image(uiImage:image).renderingMode(.original).resizable().widgetAccentedRenderingMode(.fullColor)
+                    .scaledToFit().frame(width:side,height:side)
+            }else{
+                Image(systemName:"photo").foregroundStyle(.secondary).frame(width:side,height:side)
+            }
+        }.frame(width:size,height:size)
+            .accessibilityElement(children:.ignore)
+            .accessibilityLabel(species.label)
+    }
+}
+private func nativePetAnchor(_ date:Date)->Date {
+    Calendar(identifier:.gregorian).startOfDay(for:date).addingTimeInterval(-60)
 }
 
 // Style 2 flattens ordinary SwiftUI date text on the tested device, but
@@ -502,6 +584,8 @@ private struct NativeModuleView:View {
 private struct PetSceneIllustration:View {
     let module:ResolvedModule, kind:ModuleKind, ink:Color, night:Bool, animalLabel:String
     let width:CGFloat,height:CGFloat
+    var motionSpecies:NativePetSpecies?=nil
+    var motionAnchor:Date=Date(timeIntervalSince1970:0)
     private func ridge(_ y:CGFloat,_ swell:CGFloat)->Path {
         Path { p in
             p.move(to:CGPoint(x:0,y:height*y))
@@ -535,9 +619,14 @@ private struct PetSceneIllustration:View {
             Ellipse().fill(ink.opacity(0.13))
                 .frame(width:square*0.59,height:max(3,square*0.058))
                 .position(x:x,y:y+square*0.394)
-            if let bytes=module.image,let ui=PosterCache.thumbnail(bytes){
-                Image(uiImage:ui).resizable().widgetAccentedRenderingMode(.desaturated).scaledToFit()
-                    .frame(width:square,height:square).position(x:x,y:y)
+            if let bytes=module.image,let ui=PosterCache.thumbnail(bytes) {
+                if let motionSpecies{
+                    NativePetMotionView(species:motionSpecies,size:square,anchor:motionAnchor,fallback:ui)
+                        .position(x:x,y:y)
+                }else{
+                    Image(uiImage:ui).resizable().widgetAccentedRenderingMode(.desaturated).scaledToFit()
+                        .frame(width:square,height:square).position(x:x,y:y)
+                }
             }else {
                 Image(systemName:"photo").foregroundStyle(ink).position(x:x,y:y)
             }
@@ -555,6 +644,7 @@ private struct CompositionNativeView:View {
     @Environment(\.widgetRenderingMode) private var renderingMode
     @Environment(\.desktopMaterial) private var material
     @Environment(\.desktopCustomSurface) private var customSurface
+    @Environment(\.desktopPetMotion) private var petMotion
     private var fullColor:Bool{mode == .appPreview || renderingMode == .fullColor}
     private var foreground:Color{
         fullColor && material == .ordinary ? ThemeColor.foreground(plan.background):.primary
@@ -588,9 +678,14 @@ private struct CompositionNativeView:View {
                let scene=PetSceneGeometry.fit(width:Double(g.size.width),height:Double(g.size.height)){
                 let data=scene.data,art=scene.illustration,work=composition.modules[0],picture=composition.modules[1]
                 let hour=CivilDay.calendar.component(.hour,from:renderedAt)
+                let reading=composition.workReadout?.reading(at:renderedAt)
+                let known=NativePetSpecies.curatedImage(picture.image)
+                let compatible=known?.workMotion(kind:work.kind,working:reading?.phase == .working,resting:reading?.phase == .onBreak) == true
+                let motionSpecies=mode == .widget && petMotion != .still && compatible ? known:nil
                 ZStack(alignment:.topLeading){
                     PetSceneIllustration(module:picture,kind:work.kind,ink:ink(work),night:hour<6 || hour>=19,
-                                         animalLabel:plan.title.isEmpty ? "伙伴插画":plan.title,width:art.width,height:art.height)
+                                         animalLabel:plan.title.isEmpty ? "伙伴插画":plan.title,width:art.width,height:art.height,
+                                         motionSpecies:motionSpecies,motionAnchor:nativePetAnchor(renderedAt))
                         .offset(x:art.x,y:art.y)
                     WorkdayTile(kind:work.kind,date:renderedAt,readout:composition.workReadout,foreground:foreground,
                                 accent:ink(work),width:data.width,height:data.height,scale:1,petStyle:true)
@@ -637,6 +732,7 @@ struct NativeRenderView:View {
     @Environment(\.widgetRenderingMode) private var renderingMode
     @Environment(\.desktopMaterial) private var material
     @Environment(\.desktopCustomSurface) private var customSurface
+    @Environment(\.desktopPetMotion) private var petMotion
     private let anchor=Date(timeIntervalSinceReferenceDate:floor(Date().timeIntervalSinceReferenceDate)-60)
     private var animate:Bool{
         plan.animationAvailable && !reducedMotion && (mode == .appPreview || !ProcessInfo.processInfo.isLowPowerModeEnabled)
@@ -709,15 +805,33 @@ struct NativeRenderView:View {
             }
         }.frame(maxWidth:.infinity,alignment:.leading).accessibilityElement(children:.combine)
     }
-    private var hasAlternativeSurface:Bool {mode == .widget && (material != .ordinary || customSurface)}
+    private var legacyPet:NativePetSpecies? {NativePetSpecies.legacyPoster(plan.poster)}
+    private var activeLegacyPet:NativePetSpecies? {
+        guard mode == .widget,petMotion != .still,let pet=legacyPet else{return nil}
+        // The explicit preview shows the original action independently of the
+        // example's textual state. Automatic never marches a sleeping penguin.
+        return (petMotion == .preview || pet.legacyMotion(title:plan.title,metric:plan.metric,subtitle:plan.subtitle)) ? pet:nil
+    }
+    private var hasAlternativeSurface:Bool {mode == .widget && (material != .ordinary || customSurface || activeLegacyPet != nil)}
     private var separatedAnimal:UIImage? {
         // Replace only the three known read-only bundled scene posters with
         // their exact approved transparent species asset. Imported/custom
         // posters remain intact; opaque artwork cannot reveal wallpaper.
-        guard hasAlternativeSurface,let name=BuiltinCatalog.foregroundAsset(plan.packageID),
+        guard hasAlternativeSurface else{return nil}
+        if let pet=legacyPet,let still=NativeMotionFonts.still(pet){return still}
+        guard let name=BuiltinCatalog.foregroundAsset(plan.packageID),
               let url=Bundle.main.url(forResource:name,withExtension:"png")
         else{return nil}
         return UIImage(contentsOfFile:url.path)
+    }
+    @ViewBuilder private func separatedArt(_ image:UIImage,side:CGFloat)->some View {
+        let staticImage=separatedAnimal ?? image
+        if let pet=activeLegacyPet {
+            NativePetMotionView(species:pet,size:side,anchor:nativePetAnchor(renderedAt ?? Date()),fallback:staticImage)
+        }else{
+            Image(uiImage:staticImage).renderingMode(.original).resizable().widgetAccentedRenderingMode(.fullColor)
+                .scaledToFit().frame(width:side,height:side)
+        }
     }
     private func posterScene(_ image:UIImage,width:CGFloat,height:CGFloat)->some View{
         let wide=width>height*1.35
@@ -733,15 +847,26 @@ struct NativeRenderView:View {
                 let compact=width<210
                 let side=min(height*(compact ? 0.58:0.92),width*(compact ? 0.65:0.44))
                 // Never tint/redraw a character or key out live frame pixels.
-                let art=Image(uiImage:separatedAnimal ?? image).resizable().scaledToFit().frame(width:side,height:side)
+                let art=separatedArt(image,side:side)
                 let text=posterText(fg,ac,metricSize:small ? 23:29,small:small,detail:!compact)
                     .shadow(color:material == .ordinary ? .clear:.white.opacity(0.80),radius:1)
                     .shadow(color:material == .ordinary ? .clear:.black.opacity(0.45),radius:1)
                 if compact {
-                    VStack(alignment:.leading,spacing:1){text; Spacer(minLength:0); art.frame(maxWidth:.infinity)}
+                    VStack(alignment:.leading,spacing:1){
+                        text
+                        if petMotion == .preview,activeLegacyPet != nil {
+                            Text("动作预览").font(.system(size:8)).foregroundStyle(fg.opacity(0.70))
+                        }
+                        Spacer(minLength:0);art.frame(maxWidth:.infinity)
+                    }
                         .padding(3).frame(width:width,height:height)
                 }else{
-                    HStack(spacing:5){text;art}.padding(4).frame(width:width,height:height)
+                    HStack(spacing:5){
+                        VStack(alignment:.leading,spacing:2){
+                            text
+                            if petMotion == .preview,activeLegacyPet != nil{Text("动作预览 · 非实时状态").font(.system(size:8)).foregroundStyle(fg.opacity(0.70))}
+                        };art
+                    }.padding(4).frame(width:width,height:height)
                 }
             }else if wide == panoramic {
                 Image(uiImage:image).resizable().scaledToFill()
@@ -787,7 +912,7 @@ struct NativeRenderView:View {
                     CompositionNativeView(plan:plan,composition:composition,renderedAt:renderedAt ?? Date(),mode:mode)
                 }
             }else if let bytes=plan.poster,let image=PosterCache.thumbnail(bytes),
-               mode == .appPreview || renderingMode == .fullColor {
+               mode == .appPreview || renderingMode == .fullColor || hasAlternativeSurface {
                 posterScene(image,width:max(1,g.size.width),height:max(1,g.size.height))
                     .clipShape(RoundedRectangle(cornerRadius:mode == .appPreview ? 20:8))
             }else{

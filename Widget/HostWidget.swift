@@ -13,6 +13,7 @@ struct HostEntry:TimelineEntry{
         self.date=date;self.id=id;self.componentID=componentID;self.state=state;self.builtin=builtin;self.message=message;self.canSync=canSync
     }
     var ordinaryColor:String? = nil
+    var petMotion:DesktopPetMotion = .automatic
     var plan:RenderPlan? {state?.plan ?? builtin}
 }
 struct HostTimelineProvider:AppIntentTimelineProvider {
@@ -20,6 +21,7 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
     private func entry(_ config:HostWidgetConfiguration)->HostEntry{
         var result=selectedEntry(config)
         result.ordinaryColor=config.resolvedDesktopColor
+        result.petMotion=config.resolvedPetMotion
         return result
     }
     private func selectedEntry(_ config:HostWidgetConfiguration)->HostEntry{
@@ -85,6 +87,7 @@ struct HostEntryView:View {
                 NativeRenderView(plan:plan,mode:.widget,renderedAt:entry.date)
                     .environment(\.desktopMaterial,material)
                     .environment(\.desktopCustomSurface,color != nil)
+                    .environment(\.desktopPetMotion,entry.petMotion)
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
                 if let msg=entry.message {
                     Text(msg).font(.system(size:8)).foregroundStyle(.red).lineLimit(1).minimumScaleFactor(0.6)
@@ -109,7 +112,7 @@ struct HostEntryView:View {
                         }
                     }
                 }else{
-                    Text("内置示例 · 只读").foregroundStyle(secondary).font(.system(size:8)).lineLimit(1)
+                    Text(entry.petMotion == .preview ? "动作预览 · 不代表状态":"内置示例 · 只读").foregroundStyle(secondary).font(.system(size:8)).lineLimit(1)
                 }
             }else{
                 Spacer(minLength:0)

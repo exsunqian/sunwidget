@@ -65,6 +65,23 @@ import Foundation
             check("reserved animal foreground "+expected,BuiltinCatalog.foregroundAsset(UUID(uuidString:"B7200000-0000-4000-8000-00000000000"+String(n))!)==expected)
         }
         check("unknown imported artwork is not substituted",BuiltinCatalog.foregroundAsset(UUID())==nil)
+        check("no motion for absent or custom art",NativePetSpecies.legacyPoster(nil)==nil && NativePetSpecies.curatedImage(Data([1,2,3]))==nil)
+        check("salary pet follows actual work state",NativePetSpecies.pig.workMotion(kind:.earnedToday,working:true,resting:false) && !NativePetSpecies.pig.workMotion(kind:.earnedToday,working:false,resting:true))
+        check("countdown pet can animate during break",NativePetSpecies.penguin.workMotion(kind:.offDutyCountdown,working:false,resting:true))
+        check("no work-rain false interpretation",!NativePetSpecies.otter.workMotion(kind:.earnedToday,working:true,resting:false))
+        check("legacy penguin resting is stationary",!NativePetSpecies.penguin.legacyMotion(title:"放松时间",metric:"下班啦",subtitle:"游戏和休息"))
+        check("legacy penguin explicit countdown compatible",NativePetSpecies.penguin.legacyMotion(title:"距离下班",metric:"01:25:00",subtitle:"工作中"))
+        check("legacy pig no fake accumulation during rest",!NativePetSpecies.pig.legacyMotion(title:"今日工资",metric:"¥ 100",subtitle:"休息日"))
+        check("weather respects explicit condition",NativePetSpecies.otter.weatherIsRain("小雨 · 体感5°") && !NativePetSpecies.otter.weatherIsRain("晴 · 无雨"))
+        let res=URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent("App/Resources")
+        for (name,species) in [("Piggy",NativePetSpecies.pig),("Penguin",.penguin),("Otter",.otter)] {
+            let pkg=try WidgetCodec.decodePackage(Data(contentsOf:res.appendingPathComponent(name+".wpack")))
+            check("verified original poster "+name,NativePetSpecies.legacyPoster(pkg.poster)==species)
+            let image=try Data(contentsOf:res.appendingPathComponent("AnimalAssets/Plush/"+species.rawValue.capitalized+".png"))
+            check("verified approved plush "+name,NativePetSpecies.curatedImage(image)==species)
+            let pixel=try Data(contentsOf:res.appendingPathComponent("AnimalAssets/Pixel/"+species.rawValue.capitalized+".png"))
+            check("don't override alternate style "+name,NativePetSpecies.curatedImage(pixel)==nil)
+        }
         check("A override beats shared",a1.0.title=="独立A" && a1.0.accent=="#446677")
         check("B component beats global",b1.0.title=="组件" && b1.0.accent=="#334455")
         check("global accent beats schema",try make(b,1,globals:global).0.accent=="#223344")

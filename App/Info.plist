@@ -4,34 +4,29 @@
 <dict>
 	<key>CFBundleDisplayName</key>
 	<string>$(SUNWIDGET_DISPLAY_NAME)</string>
-	<key>SunWidgetHostBundleID</key>
-	<string>$(SUNWIDGET_HOST_BUNDLE_ID)</string>
-	<key>SunWidgetWidgetKind</key>
-	<string>$(SUNWIDGET_WIDGET_KIND)</string>
-	<key>SunWidgetPackageUTI</key>
-	<string>$(SUNWIDGET_PACKAGE_UTI)</string>
-	<key>SunWidgetConfigProbeKind</key>
-	<string>$(SUNWIDGET_CONFIG_PROBE_KIND)</string>
-	<key>UTExportedTypeDeclarations</key>
+	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
-			<key>UTTypeIdentifier</key>
-			<string>$(SUNWIDGET_PACKAGE_UTI)</string>
-			<key>UTTypeDescription</key>
-			<string>SunWidget declarative package</string>
-			<key>UTTypeConformsTo</key>
+			<key>CFBundleURLName</key>
+			<string>SunWidget Component</string>
+			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>public.json</string>
+				<string>$(SUNWIDGET_HOST_BUNDLE_ID)</string>
 			</array>
-			<key>UTTypeTagSpecification</key>
-			<dict>
-				<key>public.filename-extension</key>
-				<array>
-					<string>wpack</string>
-				</array>
-			</dict>
 		</dict>
 	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>仅当你主动使用当前位置查找天气城市时，使用系统粗粒度地理编码；坐标不保存，不发送到中央气象台。</string>
+	<key>SunWidgetBridgeAccessGroup</key>
+	<string>$(AppIdentifierPrefix)$(SUNWIDGET_HOST_BUNDLE_ID).snapshotbridge</string>
+	<key>SunWidgetConfigProbeKind</key>
+	<string>$(SUNWIDGET_CONFIG_PROBE_KIND)</string>
+	<key>SunWidgetHostBundleID</key>
+	<string>$(SUNWIDGET_HOST_BUNDLE_ID)</string>
+	<key>SunWidgetPackageUTI</key>
+	<string>$(SUNWIDGET_PACKAGE_UTI)</string>
+	<key>SunWidgetWidgetKind</key>
+	<string>$(SUNWIDGET_WIDGET_KIND)</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>RainBlink-Regular.ttf</string>
@@ -40,6 +35,36 @@
 		<string>PetPosePenguinRest-Regular.ttf</string>
 		<string>PetPoseOtter-Regular.ttf</string>
 		<string>PetRainFast-Regular.ttf</string>
+		<string>PetPoseOtterCloud-Regular.ttf</string>
+		<string>PetPoseOtterNight-Regular.ttf</string>
+		<string>PetPoseOtterSnow-Regular.ttf</string>
+		<string>PetPoseOtterSun-Regular.ttf</string>
+		<string>PetPoseOtterWind-Regular.ttf</string>
+		<string>PetPosePenguinSleep-Regular.ttf</string>
+		<string>PetPosePigNap-Regular.ttf</string>
+		<string>PetPosePigSleep-Regular.ttf</string>
+		<string>PetRainHeavy-Regular.ttf</string>
+		<string>PetRainLight-Regular.ttf</string>
+	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>SunWidget declarative package</string>
+			<key>UTTypeIdentifier</key>
+			<string>$(SUNWIDGET_PACKAGE_UTI)</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>wpack</string>
+				</array>
+			</dict>
+		</dict>
 	</array>
 </dict>
 </plist>

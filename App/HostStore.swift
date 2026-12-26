@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import WidgetKit
 
 @MainActor
 final class HostStore:ObservableObject {
@@ -54,15 +55,38 @@ final class HostStore:ObservableObject {
         }
     }
     func package(for id:UUID)->ComponentPackage?{state.package(id)}
-    func componentOverrides(for packageID:UUID)->[String:ParameterValue]{state.componentValues[packageID] ?? [:]}
+    func componentOverrides(for packageID:UUID)->[String:ParameterValue]{
+        state.instances.first(where:{$0.packageID==packageID})?.overrides ?? [:]
+    }
+    func componentID(for instanceID:UUID)->UUID?{state.instance(instanceID)?.packageID}
+    func weatherStation(for id:UUID)->WeatherStation?{state.weatherStations?[id]}
+    func setWeatherStation(_ id:UUID,_ station:WeatherStation?)throws{
+        if let station,!station.isValid{throw HostError.invalid("天气站")}
+        try edited{s in guard s.instance(id) != nil else{throw HostError.unavailable("组件不存在")};s.weatherStations=s.weatherStations ?? [:];s.weatherStations?[id]=station}
+    }
+    func appearance(for id:UUID)->ComponentAppearance{state.appearances?[id] ?? .init()}
+    func revisions(for id:UUID)->[ComponentVersionRecord]{state.versions?[id] ?? []}
+    func deletedComponents()->[UUID:Int]{state.deletedComponents ?? [:]}
+    func setAppearance(_ id:UUID,_ appearance:ComponentAppearance)throws{
+        try appearance.validate()
+        try edited{s in
+            guard s.instance(id) != nil else{throw HostError.unavailable("组件不存在")}
+            s.appearances = s.appearances ?? [:];s.appearances?[id]=appearance
+        }
+    }
+    func restoreVersion(componentID:UUID,version:Int)throws{
+        try edited{s in try s.restoreDeclaration(componentID,oldVersion:version)}
+    }
     func resolvedParameters(for instanceID:UUID)->[ResolvedParameter]{
         guard let i=state.instance(instanceID),let p=state.package(i.packageID) else{return []}
         return WidgetCompiler.resolve(package:p,instance:i,globals:state.globalValues,component:state.componentValues[p.id] ?? [:])
     }
     func renderPlan(for instanceID:UUID)->RenderPlan?{
         guard let i=state.instance(instanceID),let p=state.package(i.packageID) else{return nil}
-        return try? WidgetCompiler.compile(package:p,instance:i,globals:state.globalValues,component:state.componentValues[p.id] ?? [:],
-                                           revision:max(1,i.revision),publicationID:i.id,createdAt:Date(timeIntervalSinceReferenceDate:0),workProfile:state.instanceWorkProfiles?[i.id] ?? state.sharedWorkProfile,monthlyPay:state.privateMonthlyPay?[i.id],workDate:Date())
+        guard var plan=try? WidgetCompiler.compile(package:p,instance:i,globals:state.globalValues,component:state.componentValues[p.id] ?? [:],
+                                           revision:max(1,i.revision),publicationID:i.id,createdAt:Date(timeIntervalSinceReferenceDate:0),workProfile:state.instanceWorkProfiles?[i.id] ?? state.sharedWorkProfile,monthlyPay:state.privateMonthlyPay?[i.id],workDate:Date()) else{return nil}
+        plan.appearance=state.appearances?[i.id];plan.legacyPackageID=state.legacyIdentity?[i.id]?.packageID;plan.weatherStation=state.weatherStations?[i.id]
+        return plan.withDesktopBackground(plan.appearance?.background)
     }
     func importPackage(_ p:ComponentPackage)throws{
         try SchemaValidator.package(p)
@@ -70,52 +94,52 @@ final class HostStore:ObservableObject {
         try edited{s in
             guard s.package(p.id)==nil else{throw HostError.conflict("已有同一组件ID，请导入新的副本")}
             guard s.packages.count<HostLimits.maxPackages,s.instances.count<HostLimits.maxInstances else{throw HostError.invalid("组件或实例数量已满")}
-            s.packages.append(p)
-            s.instances.append(.init(id:id,packageID:p.id,name:p.name,overrides:[:],customDefinitions:[],revision:0))
+            var copy=p;copy.name=s.availableName(p.name)
+            s.packages.append(copy)
+            s.instances.append(.init(id:id,packageID:copy.id,name:copy.name,overrides:[:],customDefinitions:[],revision:0))
             s.selected=id
         }
         selectedInstanceID=id
     }
     func createExample()throws{try importPackage(WidgetCompiler.example())}
-    func duplicatePackage(_ packageID:UUID)throws{
-        guard var p=state.package(packageID) else{throw HostError.unavailable("组件已删除")}
-        p.id=UUID();p.name=String((p.name+" 副本").prefix(48));p.version=1
-        try importPackage(p)
-    }
-    func createInstance(packageID:UUID,name:String)throws{
-        let id=UUID()
+    func duplicatePackage(_ packageID:UUID,includeSensitivePay:Bool=false,name:String?=nil)throws{
+        let iid=UUID()
         try edited{s in
-            guard s.package(packageID) != nil else{throw HostError.unavailable("组件已删除")}
-            guard s.instances.count<HostLimits.maxInstances,SchemaValidator.cleanName(name,max:48) else{throw HostError.invalid("实例名或数量")}
-            s.instances.append(.init(id:id,packageID:packageID,name:name,overrides:[:],customDefinitions:[],revision:0));s.selected=id
-        };selectedInstanceID=id
-    }
-    func renameInstance(_ id:UUID,name:String)throws{
-        try edited{s in
-            guard SchemaValidator.cleanName(name,max:48),let index=s.instances.firstIndex(where:{$0.id==id}) else{throw HostError.invalid("实例名或ID")}
-            s.instances[index].name=name
+            guard var p=s.package(packageID),let old=s.instances.first(where:{$0.packageID==packageID}),
+                  s.instances.count<HostLimits.maxInstances,s.packages.count<HostLimits.maxPackages else{throw HostError.unavailable("组件不存在或数量已满")}
+            p.id=UUID();p.name=s.availableName(name ?? p.name+" 副本");p.version=1
+            var i=old;i.id=iid;i.packageID=p.id;i.name=p.name;i.revision=0
+            s.packages.append(p);s.instances.append(i);s.selected=iid
+            if let own=s.instanceWorkProfiles?[old.id]{s.instanceWorkProfiles=s.instanceWorkProfiles ?? [:];s.instanceWorkProfiles?[iid]=own}
+            if let appearance=s.appearances?[old.id]{s.appearances=s.appearances ?? [:];s.appearances?[iid]=appearance}
+            if let station=s.weatherStations?[old.id]{s.weatherStations=s.weatherStations ?? [:];s.weatherStations?[iid]=station}
+            if includeSensitivePay,let pay=s.privateMonthlyPay?[old.id]{s.privateMonthlyPay=s.privateMonthlyPay ?? [:];s.privateMonthlyPay?[iid]=pay}
         }
+        selectedInstanceID=iid
+    }
+    func createInstance(packageID:UUID,name:String)throws{try duplicatePackage(packageID,name:name)}
+    func renameInstance(_ id:UUID,name:String)throws{
+        guard let p=state.instance(id)?.packageID else{throw HostError.unavailable("组件已删除")}
+        try renamePackage(p,name:name)
     }
     func deleteInstance(_ id:UUID)throws{
-        try edited{s in
-            guard s.instance(id) != nil else{throw HostError.unavailable("实例已删除")}
-            s.instances.removeAll{$0.id==id};s.instanceWorkProfiles?.removeValue(forKey:id);s.privateMonthlyPay?.removeValue(forKey:id)
-            if s.selected==id{s.selected=s.instances.first?.id}
-        }
+        guard let p=state.instance(id)?.packageID else{throw HostError.unavailable("组件已删除")}
+        try deletePackage(p)
     }
     func renamePackage(_ id:UUID,name:String)throws{
         try edited{s in
-            guard SchemaValidator.cleanName(name,max:48),let index=s.packages.firstIndex(where:{$0.id==id}),s.packages[index].version<999_999 else{throw HostError.invalid("组件名、ID或版本")}
-            s.packages[index].name=name;s.packages[index].version+=1
+            guard SchemaValidator.cleanName(name,max:48),let index=s.packages.firstIndex(where:{$0.id==id}),
+                let row=s.instances.firstIndex(where:{$0.packageID==id}),s.packages[index].version<999_999 else{throw HostError.invalid("组件名称或版本")}
+            guard s.availableName(name,except:id)==name else{throw HostError.conflict("已有同名组件")}
+            if s.packages[index].name != name{s.packages[index].name=name;s.instances[row].name=name;s.packages[index].version+=1}
         }
     }
-    func deletePackage(_ id:UUID)throws{
-        try edited{s in
-            guard s.package(id) != nil else{throw HostError.unavailable("组件已删除")}
-            guard !s.instances.contains(where:{$0.packageID==id}) else{throw HostError.conflict("先处理此组件的独立实例（桌面旧快照需手动移除）")}
-            s.packages.removeAll{$0.id==id};s.componentValues.removeValue(forKey:id);s.pruneGlobals()
-        }
-    }
+    func deletePackage(_ id:UUID)throws{apply(try HostRepository.deleteComponent(id))}
+    func retryAutomatic(_ id:UUID)throws{apply(try HostRepository.retryBridge(id))}
+    func bridgeReceipt(_ id:UUID)->LocalBridgeReceipt?{LocalSnapshotBridge.receipt(id)}
+    func bridgeSent(_ id:UUID)->PublicationReceipt?{state.bridgeSent?[id]}
+    func bridgePending(_ id:UUID)->Bool{state.bridgeOutbox?.contains(id)==true}
+    func componentDeletionPending()->Int{state.deletedComponents?.count ?? 0}
     // nil is removal, NOT false, zero, empty string, or null sentinel.
     func setGlobal(_ id:String,value:ParameterValue?)throws{
         try edited{s in
@@ -126,12 +150,8 @@ final class HostStore:ObservableObject {
         }
     }
     func setComponent(packageID:UUID,id:String,value:ParameterValue?)throws{
-        try edited{s in
-            guard let d=s.package(packageID)?.parameters.first(where:{$0.id==id}) else{throw HostError.invalid("组件参数未定义")}
-            var vals=s.componentValues[packageID] ?? [:]
-            if let value{try SchemaValidator.value(value,definition:d);vals[id]=value}else{vals.removeValue(forKey:id)}
-            s.componentValues[packageID]=vals
-        }
+        guard let i=state.instances.first(where:{$0.packageID==packageID}) else{throw HostError.unavailable("组件不存在")}
+        try setInstance(instanceID:i.id,id:id,value:value)
     }
     func setInstance(instanceID:UUID,id:String,value:ParameterValue?)throws{
         try edited{s in
@@ -161,8 +181,9 @@ final class HostStore:ObservableObject {
             guard let j=s.instances.firstIndex(where:{$0.id==instanceID}),let p=s.package(s.instances[j].packageID),s.instances[j].revision<999_999 else{throw HostError.invalid("实例或版本")}
             // Validate and persist the plan before making the new revision visible.
             let i=s.instances[j];let rev=i.revision+1;let publication=UUID();let now=Date()
-            let plan=try WidgetCompiler.compile(package:p,instance:i,globals:s.globalValues,component:s.componentValues[p.id] ?? [:],
+            var plan=try WidgetCompiler.compile(package:p,instance:i,globals:s.globalValues,component:s.componentValues[p.id] ?? [:],
                                                 revision:rev,publicationID:publication,createdAt:now,workProfile:s.instanceWorkProfiles?[i.id] ?? s.sharedWorkProfile,monthlyPay:s.privateMonthlyPay?[i.id])
+            plan.appearance=s.appearances?[i.id];plan.legacyPackageID=s.legacyIdentity?[i.id]?.packageID;plan.weatherStation=s.weatherStations?[i.id]
             let data=try WidgetCodec.encodePlan(plan)
             let r=PublicationRequest(instanceID:i.id,revision:rev,publicationID:publication,byteCount:data.count,sha256:WidgetCodec.sha256(data),stagedAt:now)
             s.instances[j].revision=rev;s.pending=StagedPublication(request:r,data:data);s.selected=i.id

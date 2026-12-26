@@ -182,7 +182,11 @@ extension HostStore {
         _=try HostRepository.update{s in
             guard let j=s.packages.firstIndex(where:{$0.id==p.id}),s.packages[j].version==expectedVersion,
                   p.version==expectedVersion,expectedVersion<999_999 else{throw HostError.conflict("版本已变化，请重开工作台；草稿仍保留。")}
-            var next=p;next.version=expectedVersion+1;s.packages[j]=next;s.pruneWorkSettings(for:p.id);s.pending=nil
+            if s.packages[j]==p{return}
+            guard s.availableName(p.name,except:p.id)==p.name,let i=s.instances.firstIndex(where:{$0.packageID==p.id}) else{throw HostError.conflict("组件名称重复或已删除")}
+            var next=p;next.version=expectedVersion+1;s.packages[j]=next;s.instances[i].name=p.name;s.pending=nil
+            // If new declaration cannot continue using current private inputs,
+            // validation rejects rather than silently discarding their values.
             // Keep user-created IDs and ordinary overrides; only revoke orphaned private work inputs.
             try s.validate()
             for i in s.instances where i.packageID==p.id {
@@ -829,7 +833,7 @@ private enum WorkshopLocalPhoto{
             CGImageDestinationAddImage(dest,cg,[kCGImageDestinationLossyCompressionQuality:quality] as CFDictionary)
             if CGImageDestinationFinalize(dest),(try? SchemaValidator.image(output as Data)) != nil{return output as Data}
         }
-        throw HostError.invalid("图片压缩后仍超过256KiB")
+        throw HostError.invalid("图片压缩后仍超过1MiB")
     }
 }
 private struct WorkshopModuleEditor:View{
@@ -925,7 +929,7 @@ private struct WorkshopModuleEditor:View{
                 if let bytes=module.image,let image=UIImage(data:bytes){Image(uiImage:image).resizable().scaledToFit().frame(maxHeight:164).frame(maxWidth:.infinity)}
                 Button{pickAnimal=true}label:{Label("从动物素材库替换",systemImage:"pawprint.fill")}.buttonStyle(.glass)
                 Button{pickImage=true}label:{Label("选择 PNG/JPEG 图片",systemImage:"photo.badge.plus")}.buttonStyle(.glass)
-                Text("仅导入选中的单张图片，将缩短到600px及256KiB以内并去除元数据；大图可能转成JPEG。").font(.caption).foregroundStyle(.secondary)
+                Text("仅导入选中的单张图片，将缩短到600px及1MiB以内并去除元数据；大图可能转成JPEG。").font(.caption).foregroundStyle(.secondary)
             }
         case .linearProgress,.ringProgress:
             Section("进度"){

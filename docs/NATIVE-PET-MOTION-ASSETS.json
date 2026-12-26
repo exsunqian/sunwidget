@@ -3,6 +3,26 @@
     "bytes": 943160,
     "sha256": "73fc09ae87ba22be43f39052ecd59c2b030d72ae81b7db974d5808d6b2093429"
   },
+  "PetPoseOtterCloud-Regular.ttf": {
+    "bytes": 1027024,
+    "sha256": "86baadf522c383732c72c96debd0fb6e24a7988db00b030efd228a81397c8a97"
+  },
+  "PetPoseOtterNight-Regular.ttf": {
+    "bytes": 655860,
+    "sha256": "a13d8a9788e35845e24d77c89562cc41a749d6e5b74dc0e5994f4230d380504e"
+  },
+  "PetPoseOtterSnow-Regular.ttf": {
+    "bytes": 1094208,
+    "sha256": "e7074cfc4d587a75726f9ae60187dea11df83a7ebedac922e7f34d800a978449"
+  },
+  "PetPoseOtterSun-Regular.ttf": {
+    "bytes": 1071264,
+    "sha256": "0731b75e0099cfac17966b78d70fa746e4d420eb325eebf05695d039c1151ead"
+  },
+  "PetPoseOtterWind-Regular.ttf": {
+    "bytes": 739392,
+    "sha256": "4ce1c4ad0acfeb2cef94dd6b7ddf7a3d418bc489d4c10d1da7b6c0aadfa17296"
+  },
   "PetPosePenguin-Regular.ttf": {
     "bytes": 631328,
     "sha256": "8fe529d945ffaad392087d08b4c6df2273ab57f21f00cbb05868403f51e5b223"
@@ -11,13 +31,33 @@
     "bytes": 1001848,
     "sha256": "d5545808b5be67165cf48f571c8de49920f1f67cfa80d0e7a3a48a34131128b9"
   },
+  "PetPosePenguinSleep-Regular.ttf": {
+    "bytes": 736472,
+    "sha256": "8eba630fd99283b05801aae26271796182eaf73ddb9a5492de249ffcff857b94"
+  },
   "PetPosePig-Regular.ttf": {
     "bytes": 523444,
     "sha256": "7eaf231af8049d38547e2457498f56775abfd7a251965b836290a833588bb381"
   },
+  "PetPosePigNap-Regular.ttf": {
+    "bytes": 925520,
+    "sha256": "7198f1ebbbf53ddd536d72df147e9d5b89a8e2195c4a43a32388a356e6a1eade"
+  },
+  "PetPosePigSleep-Regular.ttf": {
+    "bytes": 713492,
+    "sha256": "90e4a5e29ab76bfb98a23fe83362057f8649ef1b085f723eb7a54a122841b661"
+  },
   "PetRainFast-Regular.ttf": {
     "bytes": 18864,
     "sha256": "25753ae72021ddb68ad935bd7eb24e76ce49332f2e3c2bea56167a230f931961"
+  },
+  "PetRainHeavy-Regular.ttf": {
+    "bytes": 36792,
+    "sha256": "5ae03f608e1052772f411a1f7844a77dac90c8e876163e28838ddc6681294548"
+  },
+  "PetRainLight-Regular.ttf": {
+    "bytes": 10372,
+    "sha256": "15afc27d9f47adca2676c150320675223b21390a2d2976070a0e1997e1f4218a"
   },
   "PetRainTones.png": {
     "bytes": 392,
@@ -27,6 +67,30 @@
     "bytes": 31129,
     "sha256": "03c5a805acd78ef7af7da73124b79fd2c52c7c0c350d65531f4387ad1070bd7a"
   },
+  "PetStillOtterCloud.png": {
+    "bytes": 34036,
+    "sha256": "93c664670488b26e7b1f655e74f76395115ca59883b3a58887974bda166d3632"
+  },
+  "PetStillOtterNight.png": {
+    "bytes": 21730,
+    "sha256": "0ffc63d193eb3d62dd1470a18813f312ab303a244548c42457104f598d98ffc6"
+  },
+  "PetStillOtterSnow.png": {
+    "bytes": 36325,
+    "sha256": "c1330ebd557d3d1e6157b07eefd96dc129328125c7d907c2d1509d87aa3a527d"
+  },
+  "PetStillOtterSun.png": {
+    "bytes": 35575,
+    "sha256": "3a73e3fc0b2bd4c7d49908f34b220aeb7959002ff2900c986c009e866da5dc00"
+  },
+  "PetStillOtterUnknown.png": {
+    "bytes": 31857,
+    "sha256": "edba6716f1877495a92017bd7b3ad59ef971bf24cba72faee3b1f1145d2ebd0e"
+  },
+  "PetStillOtterWind.png": {
+    "bytes": 24647,
+    "sha256": "fff860dc897a638301154d086af1990c462939c11d3ab268a205c1f211692d78"
+  },
   "PetStillPenguin.png": {
     "bytes": 21034,
     "sha256": "e4afa666be2d353675dd0a8134083de08a632d7fe463ad208bab497102345a7d"
@@ -35,8 +99,20 @@
     "bytes": 33330,
     "sha256": "7335d55d62e1177f3a111d25695a34229e1b52181006efabd5db4ef276ef72e3"
   },
+  "PetStillPenguinSleep.png": {
+    "bytes": 24389,
+    "sha256": "79bc7593eae2c3d18b58f1b439c669d98f558291f4c441e799568deab6dc8a82"
+  },
   "PetStillPig.png": {
     "bytes": 17736,
     "sha256": "566f5e209768458871c5645eb397dfc6d1198cf396a28cef651153c892d3eb3a"
+  },
+  "PetStillPigNap.png": {
+    "bytes": 30694,
+    "sha256": "4f68debfed62e8b7d24cb343c6411a1f1b4ecba9e8dd314c1fa713ae281eb003"
+  },
+  "PetStillPigSleep.png": {
+    "bytes": 23631,
+    "sha256": "c7bd0601d10670a30bee0d463de12086823072e532d24c00b17d470840a077a4"
   }
 }

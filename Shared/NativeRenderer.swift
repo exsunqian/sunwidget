@@ -23,13 +23,18 @@ extension EnvironmentValues {
 // date Text while the extension is suspended; this renderer does not request
 // ten timeline entries per second, run a background loop, or translate crops.
 private enum NativeMotionFonts {
-    static let ready:Set<String> = Set((NativePetAction.allCases.map(\.font)+["PetRainFast-Regular"]).filter { name in
-        guard let url=Bundle.main.url(forResource:name,withExtension:"ttf") else{return false}
+    private static let lock=NSLock()
+    private static var tested:[String:Bool]=[:]
+    static func ready(_ name:String)->Bool{
+        lock.lock();defer{lock.unlock()}
+        if let verified=tested[name]{return verified}
+        guard let url=Bundle.main.url(forResource:name,withExtension:"ttf") else{tested[name]=false;return false}
         _=CTFontManagerRegisterFontsForURL(url as CFURL,.process,nil)
         let face=CTFontCreateWithName(name as CFString,18,nil)
-        return CTFontCopyPostScriptName(face) as String == name
-            && (!name.hasPrefix("PetPose") || CTFontGetSymbolicTraits(face).contains(.traitColorGlyphs))
-    })
+        let valid=CTFontCopyPostScriptName(face) as String == name &&
+            (!name.hasPrefix("PetPose") || CTFontGetSymbolicTraits(face).contains(.traitColorGlyphs))
+        tested[name]=valid;return valid
+    }
     static func still(_ action:NativePetAction)->UIImage? {
         guard let url=Bundle.main.url(forResource:action.still,withExtension:"png") else{return nil}
         return UIImage(contentsOfFile:url.path)
@@ -62,19 +67,21 @@ private struct NativePetMotionView:View {
     @Environment(\.desktopPetMotion) private var motionAllowed
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.widgetRenderingMode) private var renderingMode
+    @Environment(\.desktopRainLevel) private var rainLevel
+    private var rainFont:String?{rainLevel.nativeMotionFont}
     private var active:Bool {
-        play && motionAllowed != .still && !reduceMotion && !ProcessInfo.processInfo.isLowPowerModeEnabled
-            && renderingMode == .fullColor && NativeMotionFonts.ready.contains(action.font)
-            && (!action.drawsRain || (NativeMotionFonts.ready.contains("PetRainFast-Regular") && NativeMotionFonts.rain != nil))
+        play && action.hasMotionGlyph && motionAllowed != .still && !reduceMotion && !ProcessInfo.processInfo.isLowPowerModeEnabled
+            && renderingMode == .fullColor && NativeMotionFonts.ready(action.font)
+            && (!action.drawsRain || rainFont == nil || (rainFont.map{NativeMotionFonts.ready($0)} == true && NativeMotionFonts.rain != nil))
     }
     var body:some View {
         let side=max(1,min(size,240))
         ZStack {
             if active {
-                if action.drawsRain,let rain=NativeMotionFonts.rain {
+                if action.drawsRain,let rain=NativeMotionFonts.rain,let rainFont {
                     Image(uiImage:rain).renderingMode(.original).resizable()
                         .widgetAccentedRenderingMode(.fullColor).scaledToFit().frame(width:side,height:side)
-                        .mask{NativePoseGlyph(fontName:"PetRainFast-Regular",start:anchor,size:side,pigment:.white,accented:false)}
+                        .mask{NativePoseGlyph(fontName:rainFont,start:anchor,size:side,pigment:.white,accented:false)}
                 }
                 // Exactly the verified Build12/13 routes. The refractive
                 // wrapper's white alpha mask keeps the original bitmap RGB
@@ -463,7 +470,7 @@ private struct WorkdayTile:View {
         VStack(alignment:.leading,spacing:2){
             if showHeading{self.heading(heading)}
             Text(verbatim:value).font(typ).monospacedDigit().foregroundStyle(accent)
-            if showNote{Text(verbatim:note).font(.system(size:9,weight:.regular,design:.rounded)).foregroundStyle(foreground)}
+            if showNote || (kind == .earnedToday && readout?.reading(at:date)?.monthAmount != nil && height>=36){Text(verbatim:note).font(.system(size:9,weight:.regular,design:.rounded)).foregroundStyle(foreground)}
         }.lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth:.infinity,alignment:.leading)
          .accessibilityElement(children:.ignore).accessibilityLabel(Text(verbatim:heading))
          .accessibilityValue(Text(verbatim:value+"，"+note))
@@ -474,7 +481,7 @@ private struct WorkdayTile:View {
                 if !readout.salaryEnabled{lines("今日工资估算","未设置月薪","在本实例填写月薪后启用")}
                 else if let n=r.amount {
                     let state:String = r.phase == .onBreak ? "休息中 · 暂停累计":r.phase == .afterWork ? "已下班":r.phase == .dayOff ? "休息日":r.phase == .beforeWork ? "未上班":"工作中"
-                    lines("今日工资 · 估算",cash(n),state+" · 截至"+clock(date)).privacySensitive()
+                    lines("今日工资 · 估算",cash(n),(r.monthAmount.map{"本月 "+cash($0)+" · "} ?? "")+state+" · 截至"+clock(date)).privacySensitive()
                 }else{lines("今日工资估算","本月无有效工作日","无法按月薪估算")}
             }else if (r.phase == .working || r.phase == .onBreak),let stop=r.stops,stop>date{
                 VStack(alignment:.leading,spacing:2){
@@ -613,6 +620,7 @@ private struct PetSceneIllustration:View {
     var motionAction:NativePetAction?=nil
     var motionCanvas:CGSize = .zero
     var motionAnchor:Date=Date(timeIntervalSince1970:0)
+    var selectedAnimal:NativePetSpecies?=nil
     private func ridge(_ y:CGFloat,_ swell:CGFloat)->Path {
         Path { p in
             p.move(to:CGPoint(x:0,y:height*y))
@@ -648,7 +656,7 @@ private struct PetSceneIllustration:View {
                 .frame(width:square*0.59,height:max(3,square*0.058))
                 .position(x:x,y:y+square*0.394)
             }
-            if let bytes=module.image,let ui=PosterCache.thumbnail(bytes) {
+            if let ui=selectedAnimal.flatMap({UIImage(named:$0.rawValue.capitalized)}) ?? module.image.flatMap({PosterCache.thumbnail($0)}) {
                 if let motionAction{
                     NativePetStageView(action:motionAction,canvas:motionCanvas,region:CGSize(width:width,height:height),
                                        bottomInset:3,anchor:motionAnchor,fallback:ui)
@@ -666,6 +674,20 @@ private struct PetSceneIllustration:View {
     }
 }
 
+private struct DesktopRainLevelKey:EnvironmentKey{static let defaultValue:WeatherRainLevel = .medium}
+extension EnvironmentValues{
+    var desktopRainLevel:WeatherRainLevel{get{self[DesktopRainLevelKey.self]}set{self[DesktopRainLevelKey.self]=newValue}}
+}
+private struct DesktopWeatherKey:EnvironmentKey{static let defaultValue:WeatherReadout?=nil}
+extension EnvironmentValues{
+    var desktopWeather:WeatherReadout?{get{self[DesktopWeatherKey.self]}set{self[DesktopWeatherKey.self]=newValue}}
+}
+private struct DesktopPetSelectionKey:EnvironmentKey{
+    static let defaultValue:ComponentAnimalPreference = .inherit
+}
+extension EnvironmentValues{
+    var desktopPetSelection:ComponentAnimalPreference{get{self[DesktopPetSelectionKey.self]}set{self[DesktopPetSelectionKey.self]=newValue}}
+}
 private struct CompositionNativeView:View {
     let plan:RenderPlan
     let composition:ResolvedComposition
@@ -675,6 +697,7 @@ private struct CompositionNativeView:View {
     @Environment(\.desktopMaterial) private var material
     @Environment(\.desktopCustomSurface) private var customSurface
     @Environment(\.desktopPetMotion) private var petMotion
+    @Environment(\.desktopPetSelection) private var petSelection
     @Environment(\.desktopNativeCanvas) private var nativeCanvas
     @Environment(\.desktopArtworkFooterInset) private var footerInset
     private var fullColor:Bool{mode == .appPreview || renderingMode == .fullColor}
@@ -711,15 +734,16 @@ private struct CompositionNativeView:View {
                     height:Double(max(1,g.size.height-(nativeCanvas ? footerInset:0))),
                     nativeMotion:nativeCanvas){
                 let data=scene.data,art=scene.illustration,work=composition.modules[0],picture=composition.modules[1]
+                let shownPet=petSelection.species
                 let hour=CivilDay.calendar.component(.hour,from:renderedAt)
                 let reading=composition.workReadout?.reading(at:renderedAt)
-                let known=NativePetSpecies.curatedImage(picture.image)
-                let action=known?.workAction(kind:work.kind,phase:reading?.phase)
-                let motionAction=mode == .widget && petMotion != .still ? action:nil
+                let known=shownPet ?? NativePetSpecies.curatedImage(picture.image)
+                let action=known?.stateAction(kind:work.kind,phase:reading?.phase,at:renderedAt)
+                let motionAction=mode == .widget ? action:nil
                 ZStack(alignment:.topLeading){
                     PetSceneIllustration(module:picture,kind:work.kind,ink:ink(work),night:hour<6 || hour>=19,
                                          animalLabel:plan.title.isEmpty ? "伙伴插画":plan.title,width:art.width,height:art.height,
-                                         motionAction:motionAction,motionCanvas:g.size,motionAnchor:nativePetAnchor(renderedAt))
+                                         motionAction:motionAction,motionCanvas:g.size,motionAnchor:nativePetAnchor(renderedAt),selectedAnimal:shownPet)
                         .offset(x:art.x,y:art.y)
                     WorkdayTile(kind:work.kind,date:renderedAt,readout:composition.workReadout,foreground:foreground,
                                 accent:ink(work),width:data.width,height:data.height,scale:1,petStyle:true)
@@ -767,6 +791,11 @@ struct NativeRenderView:View {
     @Environment(\.desktopMaterial) private var material
     @Environment(\.desktopCustomSurface) private var customSurface
     @Environment(\.desktopPetMotion) private var petMotion
+    @Environment(\.desktopWeather) private var liveWeather
+    private var visibleTitle:String{plan.weatherStation?.city ?? plan.title}
+    private var visibleMetric:String{plan.weatherStation == nil ? plan.metric:(liveWeather?.temperatureText(at:renderedAt ?? Date()) ?? "暂无实况")}
+    private var visibleSubtitle:String{plan.weatherStation == nil ? plan.subtitle:(liveWeather?.conditionText(at:renderedAt ?? Date()) ?? "暂无有效天气")}
+    private var visibleFooter:String{plan.weatherStation == nil ? plan.footer:(liveWeather?.status(at:renderedAt ?? Date()) ?? "中央气象台 · 数据待更新")}
     @Environment(\.desktopNativeCanvas) private var nativeCanvas
     @Environment(\.desktopArtworkFooterInset) private var footerInset
     private let anchor=Date(timeIntervalSinceReferenceDate:floor(Date().timeIntervalSinceReferenceDate)-60)
@@ -783,16 +812,16 @@ struct NativeRenderView:View {
     }
     private func textStack(_ compact:Bool,_ metricSize:CGFloat)->some View{
         VStack(alignment:.leading,spacing:compact ? 2:5){
-            Text(plan.title).font(.system(size:compact ? 11:13,weight:.medium,design:.rounded))
+            Text(visibleTitle).font(.system(size:compact ? 11:13,weight:.medium,design:.rounded))
                 .lineLimit(1).minimumScaleFactor(0.75).foregroundStyle(foreground)
-            Text(plan.metric).font(.system(size:metricSize,weight:.semibold,design:.rounded))
+            Text(visibleMetric).font(.system(size:metricSize,weight:.semibold,design:.rounded))
                 .lineLimit(1).minimumScaleFactor(0.4).foregroundStyle(accent).widgetAccentable()
-            if !plan.subtitle.isEmpty{
-                Text(plan.subtitle).font(.system(size:compact ? 9:12,weight:.medium,design:.rounded))
+            if !visibleSubtitle.isEmpty{
+                Text(visibleSubtitle).font(.system(size:compact ? 9:12,weight:.medium,design:.rounded))
                     .lineLimit(compact ? 1:2).minimumScaleFactor(0.65).foregroundStyle(foreground.opacity(0.86))
             }
-            if !compact && !plan.footer.isEmpty{
-                Text(plan.footer).font(.system(size:9,design:.rounded)).lineLimit(1).minimumScaleFactor(0.6)
+            if (!compact || plan.weatherStation != nil) && !visibleFooter.isEmpty{
+                Text(visibleFooter).font(.system(size:9,design:.rounded)).lineLimit(1).minimumScaleFactor(0.6)
                     .foregroundStyle(foreground.opacity(0.68))
             }
         }
@@ -800,7 +829,17 @@ struct NativeRenderView:View {
         .accessibilityElement(children:.combine)
     }
     @ViewBuilder private func graphic(_ size:CGFloat)->some View {
-        if let bytes=plan.poster,let image=PosterCache.thumbnail(bytes){
+        if plan.kind == .rainWindow,plan.weatherStation != nil,
+           (liveWeather?.scene(at:renderedAt ?? Date()) ?? .unknown) != .rain{
+            let scene=liveWeather?.scene(at:renderedAt ?? Date()) ?? .unknown
+            let symbol:String = {
+                switch scene{case .sun:return "sun.max";case .cloud:return "cloud";case .snow:return "snowflake";case .wind:return "wind";case .night:return "moon.stars";case .unknown:return "cloud.questionmark";case .rain:return "cloud.rain"}
+            }()
+            ZStack{
+                Circle().fill(accent.opacity(0.08))
+                Image(systemName:symbol).font(.system(size:size*0.38,weight:.light)).foregroundStyle(accent)
+            }.frame(width:size*0.78,height:size*0.78).accessibilityLabel(visibleSubtitle)
+        }else if let bytes=plan.poster,let image=PosterCache.thumbnail(bytes){
             ZStack {
                 RoundedRectangle(cornerRadius:16).fill(ThemeColor.color(plan.accent).opacity(0.08))
                 Image(uiImage:image).resizable().widgetAccentedRenderingMode(.desaturated).scaledToFit()
@@ -831,29 +870,41 @@ struct NativeRenderView:View {
     // use the simpler, adaptive composition rather than simulating glass.
     private func posterText(_ fg:Color,_ ac:Color,metricSize:CGFloat,small:Bool,detail:Bool)->some View{
         VStack(alignment:.leading,spacing:small ? 2:4){
-            Text(plan.title).font(.system(size:small ? 10:13,weight:.medium,design:.rounded))
+            Text(visibleTitle).font(.system(size:small ? 10:13,weight:.medium,design:.rounded))
                 .lineLimit(1).minimumScaleFactor(0.67).foregroundStyle(fg.opacity(0.91))
-            Text(plan.metric).font(.system(size:metricSize,weight:.semibold,design:.rounded))
+            Text(visibleMetric).font(.system(size:metricSize,weight:.semibold,design:.rounded))
                 .lineLimit(1).minimumScaleFactor(0.43).foregroundStyle(ac).widgetAccentable()
-            if detail && !plan.subtitle.isEmpty {
-                Text(plan.subtitle).font(.system(size:small ? 9:11,weight:.medium,design:.rounded))
+            if (detail || plan.weatherStation != nil) && !visibleSubtitle.isEmpty {
+                Text(visibleSubtitle).font(.system(size:small ? 9:11,weight:.medium,design:.rounded))
                     .lineLimit(1).minimumScaleFactor(0.66).foregroundStyle(fg.opacity(0.88))
+            }
+                    if plan.weatherStation != nil && !visibleFooter.isEmpty{
+                Text(visibleFooter).font(.system(size:small ? 7:9)).lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(fg.opacity(0.70))
             }
         }.frame(maxWidth:.infinity,alignment:.leading).accessibilityElement(children:.combine)
     }
     private var legacyPet:NativePetSpecies? {NativePetSpecies.legacyPoster(plan.poster)}
     private var contextualLegacyAction:NativePetAction?{
-        legacyPet?.legacyAction(title:plan.title,metric:plan.metric,subtitle:plan.subtitle)
+        guard let pet=legacyPet else{return nil}
+        if pet == .otter && plan.weatherStation==nil{
+            return pet.legacyAction(title:plan.title,metric:plan.metric,subtitle:plan.subtitle) ?? .otterUnknown
+        }
+        return pet.stateAction(title:plan.title,metric:plan.metric,subtitle:plan.subtitle,at:renderedAt ?? Date(),weather:liveWeather)
     }
-    private var activeLegacyAction:NativePetAction? {
+    private var selectedRainLevel:WeatherRainLevel{
+        if plan.weatherStation != nil{return liveWeather?.rainLevel(at:renderedAt ?? Date()) ?? .none}
+        return WeatherRainLevel(rawValue:plan.intensity) ?? .medium
+    }
+    private var activeLegacyAction:NativePetAction?{
         guard mode == .widget,petMotion != .still,let pet=legacyPet else{return nil}
-        return petMotion == .preview ? (contextualLegacyAction ?? pet.defaultAction):contextualLegacyAction
+        let action=petMotion == .preview ? (contextualLegacyAction ?? pet.neutralStillAction):contextualLegacyAction
+        return action?.hasMotionGlyph == true ? action:nil
     }
     private var activeLegacyPet:NativePetSpecies?{activeLegacyAction?.species}
-    private var hasAlternativeSurface:Bool {mode == .widget && (material != .ordinary || customSurface || activeLegacyAction != nil)}
+    private var hasAlternativeSurface:Bool {mode == .widget && (material != .ordinary || customSurface || contextualLegacyAction != nil || activeLegacyAction != nil || plan.weatherStation != nil)}
     private var separatedAnimal:UIImage? {
         guard hasAlternativeSurface else{return nil}
-        if let pet=legacyPet,let still=NativeMotionFonts.still(contextualLegacyAction ?? pet.defaultAction){return still}
+        if let pet=legacyPet,let still=NativeMotionFonts.still(contextualLegacyAction ?? pet.neutralStillAction){return still}
         guard let name=BuiltinCatalog.foregroundAsset(plan.packageID),
               let url=Bundle.main.url(forResource:name,withExtension:"png")
         else{return nil}
@@ -862,7 +913,7 @@ struct NativeRenderView:View {
     @ViewBuilder private func separatedArt(_ image:UIImage,side:CGFloat)->some View {
         let staticImage=separatedAnimal ?? image
         if let action=activeLegacyAction {
-            NativePetMotionView(action:action,size:side,anchor:nativePetAnchor(renderedAt ?? Date()),fallback:staticImage)
+            NativePetMotionView(action:action,size:side,anchor:nativePetAnchor(renderedAt ?? Date()),fallback:staticImage).environment(\.desktopRainLevel,selectedRainLevel)
         }else{
             Image(uiImage:staticImage).renderingMode(.original).resizable().widgetAccentedRenderingMode(.fullColor)
                 .scaledToFit().frame(width:side,height:side)
@@ -876,9 +927,9 @@ struct NativeRenderView:View {
         let inset:CGFloat=wide ? 13:10
         let textTop:CGFloat=wide ? 13:5
         let footer=max(8,footerInset)
-        let header=min(51,max(43,height*0.25)+(petMotion == .preview ? 6:0))
+        let header=plan.weatherStation != nil && !wide ? min(67,max(56,height*0.36)):min(51,max(43,height*0.25)+(petMotion == .preview ? 6:0))
         let textWidth=wide ? width*0.45-inset:width-2*inset
-        let action=activeLegacyAction ?? contextualLegacyAction ?? species.defaultAction
+        let action=activeLegacyAction ?? contextualLegacyAction ?? species.neutralStillAction
         let play=activeLegacyAction != nil
         let bg=material == .ordinary ? ThemeColor.color(plan.background):.clear
         let fg=foreground,ac=accent
@@ -894,6 +945,7 @@ struct NativeRenderView:View {
                 NativePetStageView(action:action,canvas:canvas,region:artRegion,
                                    bottomInset:footer,anchor:nativePetAnchor(renderedAt ?? Date()),
                                    fallback:separatedAnimal ?? image,play:play)
+                    .environment(\.desktopRainLevel,selectedRainLevel)
                     .offset(x:split,y:wide ? 0:header)
             }else{
                 // Full original poster behind editable text. Square-scene

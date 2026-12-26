@@ -17,18 +17,19 @@ enum HostError: LocalizedError {
     }
 }
 enum HostLimits {
-    static let packageBytes=1_048_576
-    static let publicationBytes=1_048_576
-    static let imageBytes=262_144
-    static let maxPackages=24
-    static let maxInstances=32
+    static let packageBytes=4*1_048_576
+    static let publicationBytes=4*1_048_576
+    static let imageBytes=1_048_576
+    static let maxPackages=56
+    static let maxInstances=56
     static let maxParameters=32
     static let maxCustom=16
     static let maxStrokes=96
-    static let maxCacheBytes=12*1_048_576
-    static let maxHostStateBytes=12*1_048_576
-    static let maxImageDimension=768
-    static let maxImagePixels=400_000
+    static let maxCacheBytes=24*1_048_576
+    static let maxHostStateBytes=80*1_048_576
+    static let maxImageDimension=1024
+    static let maxImagePixels=1_048_576
+    static let maxDecodedCompositionPixels=2_000_000
 }
 
 enum ParameterType:String,Codable,CaseIterable,Identifiable {
@@ -195,6 +196,9 @@ struct RenderPlan:Codable,Equatable,Identifiable {
     let frames:[RenderFrame]
     let poster:Data?
     var composition:ResolvedComposition?=nil
+    var appearance:ComponentAppearance?=nil
+    var legacyPackageID:UUID?=nil
+    var weatherStation:WeatherStation?=nil
     var id:UUID{publicationID}
     var animationAvailable:Bool {
         animationRequested && kind == .rainWindow && poster == nil && frames.count==16
@@ -218,6 +222,34 @@ enum DesktopMaterial:Int,CaseIterable {
     }
 }
 
+// User-facing appearance belongs to the single logical component, not the
+// system kind. Independent system glass remains isolated by the existing gate.
+enum ComponentMaterialPreference:String,Codable,CaseIterable,Identifiable,Sendable{
+    case ordinary,system
+    var id:String{rawValue}
+    var title:String{self == .ordinary ? "普通":"跟随系统外观"}
+}
+enum ComponentAnimalPreference:String,Codable,CaseIterable,Identifiable,Sendable{
+    case inherit,pig,penguin,otter
+    var id:String{rawValue}
+    var title:String{switch self{case .inherit:return "沿用组件";case .pig:return "小猪";case .penguin:return "企鹅";case .otter:return "水獭"}}
+    var species:NativePetSpecies?{NativePetSpecies(rawValue:rawValue)}
+}
+enum ComponentMotionPreference:String,Codable,CaseIterable,Identifiable{
+    case automatic,still,preview
+    var id:String{rawValue}
+    var title:String{switch self{case .automatic:return "自动";case .still:return "静态";case .preview:return "动作预览"}}
+    var motion:DesktopPetMotion{DesktopPetMotion(rawValue:rawValue) ?? .automatic}
+}
+struct ComponentAppearance:Codable,Equatable{
+    var background:String?=nil
+    var material:ComponentMaterialPreference = .ordinary
+    var animal:ComponentAnimalPreference = .inherit
+    var motion:ComponentMotionPreference = .automatic
+    func validate()throws{
+        if let background,DesktopMaterial.rgb(background) != background{throw HostError.invalid("组件背景颜色")}
+    }
+}
 // Recognize only approved original illustration bytes; package titles and
 // user-supplied text are never an asset identifier. Animation is a
 // presentation choice, outside the persisted RenderPlan/WPACK schema.
@@ -289,31 +321,6 @@ struct NativePoseBounds:Equatable {
     var height:Double{bottom-top}
     var centerX:Double{(left+right)/2}
 }
-enum NativePetAction:String,CaseIterable {
-    case pig,penguinStep,penguinRest,otter
-    var species:NativePetSpecies {
-        switch self{case .pig:return .pig;case .penguinStep,.penguinRest:return .penguin;case .otter:return .otter}
-    }
-    var font:String{self == .penguinRest ? "PetPosePenguinRest-Regular":species.font}
-    var still:String{self == .penguinRest ? "PetStillPenguinRest":"PetStill"+species.rawValue.capitalized}
-    var drawsRain:Bool{self == .otter}
-    var fullBounds:NativePoseBounds {
-        switch self{
-        case .pig:return .init(left:30,top:19,right:130,bottom:158)
-        case .penguinStep:return .init(left:34,top:12,right:132,bottom:148)
-        case .penguinRest:return .init(left:3,top:36,right:158,bottom:158)
-        case .otter:return .init(left:17,top:11,right:143,bottom:156)
-        }
-    }
-    var bodyBounds:NativePoseBounds {
-        switch self{
-        case .pig:return .init(left:33,top:41,right:127,bottom:155)
-        case .penguinStep:return .init(left:37,top:15,right:129,bottom:146)
-        case .penguinRest:return .init(left:44,top:37,right:130,bottom:133)
-        case .otter:return .init(left:20,top:13,right:141,bottom:154)
-        }
-    }
-}
 // Pre-plan a small number of valid cached shift boundaries for the
 // recognized penguin countdown only. No extra reads of the user's calendar
 // and no changes to financial update cadence.
@@ -371,7 +378,7 @@ extension RenderPlan {
             packageVersion:packageVersion,publicationID:publicationID,revision:revision,createdAt:createdAt,
             instanceName:instanceName,packageName:packageName,title:title,metric:metric,subtitle:subtitle,
             footer:footer,accent:accent,background:hex,kind:kind,intensity:intensity,animationRequested:animationRequested,
-            frames:frames,poster:poster,composition:composition)
+            frames:frames,poster:poster,composition:composition,appearance:appearance,legacyPackageID:legacyPackageID,weatherStation:weatherStation)
     }
 }
 
@@ -630,6 +637,7 @@ enum CompositionValidator {
             guard (2...3).contains(colors.count) else{throw HostError.invalid("渐变只接受2–3个颜色")}
             for b in colors{try binding(b,definitions:definitions,type:.color){try tint($0.text ?? "")}}
         }
+        var pixelBudget=0
         for m in c.modules{
             try samples(m.samples,kind:m.kind)
             if let type=m.kind.valueType{
@@ -646,7 +654,8 @@ enum CompositionValidator {
             }
             if m.kind == .image{
                 guard let image=m.image else{throw HostError.invalid("图像模块缺少本地图像")}
-                try SchemaValidator.image(image)
+                pixelBudget += try SchemaValidator.image(image)
+                guard pixelBudget<=HostLimits.maxDecodedCompositionPixels else{throw HostError.invalid("组合图片解码像素预算超限")}
             }else if m.image != nil{throw HostError.invalid("非图像模块不可含图像")}
         }
     }
@@ -661,6 +670,7 @@ enum CompositionValidator {
             guard (2...3).contains(colors.count) else{throw HostError.invalid("渐变数量")}
             for color in colors{try tint(color)}
         }
+        var pixelBudget=0
         for m in c.modules{
             try samples(m.samples,kind:m.kind)
             if m.kind.valueType != nil{
@@ -677,7 +687,8 @@ enum CompositionValidator {
             }
             if m.kind == .image{
                 guard let image=m.image else{throw HostError.invalid("图像模块缺少已解析图像")}
-                try SchemaValidator.image(image)
+                pixelBudget += try SchemaValidator.image(image)
+                guard pixelBudget<=HostLimits.maxDecodedCompositionPixels else{throw HostError.invalid("组合图片解码像素预算超限")}
             }else if m.image != nil{throw HostError.invalid("非图像模块不可含图像")}
         }
     }
@@ -847,9 +858,9 @@ enum SchemaValidator {
         } else if c.options != nil {throw HostError.invalid("非选项字段不能有候选项")}
         try value(d.defaultValue,definition:d)
     }
-    static func image(_ bytes:Data?)throws {
-        guard let bytes else{return}
-        guard !bytes.isEmpty,bytes.count<=HostLimits.imageBytes else{throw HostError.invalid("图片超过 256 KiB")}
+    @discardableResult static func image(_ bytes:Data?)throws -> Int {
+        guard let bytes else{return 0}
+        guard !bytes.isEmpty,bytes.count<=HostLimits.imageBytes else{throw HostError.invalid("图片超过 1 MiB")}
         guard let source=CGImageSourceCreateWithData(bytes as CFData,[kCGImageSourceShouldCache:false] as CFDictionary),
               CGImageSourceGetCount(source)==1,
               let t=CGImageSourceGetType(source) as String?,
@@ -859,6 +870,7 @@ enum SchemaValidator {
               let h=(p[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
               (1...HostLimits.maxImageDimension).contains(w),(1...HostLimits.maxImageDimension).contains(h),
               w*h<=HostLimits.maxImagePixels else{throw HostError.invalid("图片须为受限单帧PNG/JPEG")}
+        return w*h
     }
     static func package(_ p:ComponentPackage)throws {
         guard p.schemaVersion==1,(1...999_999).contains(p.version),
@@ -892,7 +904,7 @@ enum SchemaValidator {
             try CompositionValidator.spec(c,definitions:map)
         }else if t.composition != nil {throw HostError.invalid("仅组合场景接受模块")}
         if let bytes=try? WidgetCodec.encoder().encode(p),bytes.count<=HostLimits.packageBytes {return}
-        throw HostError.invalid("声明式包超过1MiB")
+        throw HostError.invalid("声明式包超过4MiB")
     }
     static func plan(_ p:RenderPlan)throws {
         guard p.schemaVersion==1,(1...999_999).contains(p.revision),(1...999_999).contains(p.packageVersion),
@@ -902,6 +914,8 @@ enum SchemaValidator {
               hex(p.accent),hex(p.background),["light","medium","heavy"].contains(p.intensity)
         else{throw HostError.invalid("渲染计划字段或版本")}
         try image(p.poster)
+        try p.appearance?.validate()
+        if let station=p.weatherStation {guard station.isValid else{throw HostError.invalid("天气站")}}
         if p.kind == .composition{
             guard let c=p.composition,p.poster==nil,p.frames.isEmpty,!p.animationRequested else{
                 throw HostError.invalid("组合RenderPlan禁止海报、雨帧或循环动画")
@@ -1027,9 +1041,12 @@ enum WidgetCodec {
             let w=try keys(incoming,["start","days","salaryEnabled"])
             guard let days=w["days"] as? [Any], days.count<=WorkReadout.limit else{throw HostError.invalid("班次缓存超过14日")}
             for anyDay in days{
-                let day=try keys(anyDay,["date","shifts","dailyEstimate"])
+                let day=try keys(anyDay,["date","shifts","dailyEstimate","monthBefore","paySegments","estimateUnavailable"])
                 guard let shifts=day["shifts"] as? [Any],shifts.count<=8 else{throw HostError.invalid("班次片段上限")}
                 for shift in shifts{_=try keys(shift,["start","end"])}
+                if let incoming=nonNull(day["paySegments"]){guard let pay=incoming as? [Any],pay.count<=8 else{throw HostError.invalid("工资时段数量")}
+                    for item in pay{_=try keys(item,["start","end","amount","isOvertime"])}
+                }
             }
         }
         if !resolved,let appearance=nonNull(c["appearance"]){
@@ -1056,7 +1073,7 @@ enum WidgetCodec {
         }
     }
     static func decodePackage(_ data:Data)throws->ComponentPackage {
-        guard !data.isEmpty,data.count<=HostLimits.packageBytes else{throw HostError.invalid("声明式包1MiB上限")}
+        guard !data.isEmpty,data.count<=HostLimits.packageBytes else{throw HostError.invalid("声明式包4MiB上限")}
         try inspectJSON(data)
         let p=try keys(JSONSerialization.jsonObject(with:data),["schemaVersion","id","version","name","summary","parameters","template","poster"])
         guard let defs=p["parameters"] as? [Any] else{throw HostError.invalid("参数数组")}
@@ -1079,13 +1096,15 @@ enum WidgetCodec {
     static func encodePlan(_ plan:RenderPlan)throws->Data {
         try SchemaValidator.plan(plan)
         let data=try encoder().encode(plan)
-        guard data.count<=HostLimits.publicationBytes else{throw HostError.invalid("发布计划超过1MiB")}
+        guard data.count<=HostLimits.publicationBytes else{throw HostError.invalid("发布计划超过4MiB")}
         return data
     }
     static func decodePlan(_ data:Data)throws->RenderPlan {
         guard !data.isEmpty,data.count<=HostLimits.publicationBytes else{throw HostError.invalid("RenderPlan传输范围")}
         try inspectJSON(data)
-        let p=try keys(JSONSerialization.jsonObject(with:data),["schemaVersion","instanceID","packageID","packageVersion","publicationID","revision","createdAt","instanceName","packageName","title","metric","subtitle","footer","accent","background","kind","intensity","animationRequested","frames","poster","composition"])
+        let p=try keys(JSONSerialization.jsonObject(with:data),["schemaVersion","instanceID","packageID","packageVersion","publicationID","revision","createdAt","instanceName","packageName","title","metric","subtitle","footer","accent","background","kind","intensity","animationRequested","frames","poster","composition","appearance","legacyPackageID","weatherStation"])
+        if let appearance=nonNull(p["appearance"]){_=try keys(appearance,["background","material","animal","motion"])}
+        if let station=nonNull(p["weatherStation"]){_=try keys(station,["code","province","city"])}
         guard let frames=p["frames"] as? [Any] else{throw HostError.invalid("帧数组")}
         for f in frames{
             let d=try keys(f,["index","drops"])
@@ -1193,7 +1212,7 @@ enum WidgetCompiler {
 // Read-only bundled examples have their own reserved, stable UUIDs. They
 // never share identities with editable/imported host instances, even when
 // names and visual designs match. No user data or mutable default fallback.
-struct CatalogRecord:Equatable {
+struct CatalogRecord:Codable,Equatable {
     let packageID:UUID
     let packageName:String
     let instanceID:UUID

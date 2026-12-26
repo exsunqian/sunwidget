@@ -368,7 +368,10 @@ import Foundation
         let wgReading=workplan.composition?.workReadout
         check("actual stage uses instance work profile",wgReading?.days.first?.shifts.first?.start==475)
         check("gives active work estimate only to opted-in instance",wgReading?.reading(at:wt)?.amount != nil)
-        check("wire omits raw month input",!String(decoding:staged.data,as:UTF8.self).contains("3739.31"))
+        let wire=String(decoding:staged.data,as:UTF8.self)
+        // Derived cumulative display values can equal the original input at
+        // month end; raw amount/settings fields are never serialized.
+        check("wire omits raw salary field and profile",!wire.contains("\"privateMonthlyPay\"") && !wire.contains("\"monthlyPay\"") && !wire.contains("\"rawSalary\"") && !wire.contains("\"instanceWorkProfiles\""))
         let receiptWork=try cache.commit(staged.data,expectedSHA:staged.request.sha256,expectedInstance:wid,expectedRevision:staged.request.revision,expectedPublication:staged.request.publicationID)
         var ws=hs;ws.pending=nil;ws.instanceWorkProfiles=nil;ws.privateMonthlyPay=nil
         let noPay=try WidgetCodec.decodePlan(ws.stageAndRequest(instanceID:wid,now:wt).data).composition!.workReadout!

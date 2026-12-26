@@ -32,7 +32,8 @@ import Foundation
         check("empty first-run persisted",try disk.load()==empty)
         let state=HostState.initial()
         try disk.save(state)
-        check("existing seeded library remains unchanged",try disk.load()==state)
+        let migratedSeed=try disk.load()
+        check("existing seeded declaration and original widget identity retained",migratedSeed.package(state.packages[0].id)==state.packages[0] && migratedSeed.instances==state.instances && migratedSeed.singleComponentModel==true)
         let pkg=state.packages[0]
         var a=state.instances[0]
         var b=InstanceRecord(id:UUID(),packageID:pkg.id,name:"B",overrides:[:],customDefinitions:[],revision:0)
@@ -148,7 +149,7 @@ import Foundation
         // Direct compiler ignores invalid override, while HostState validates.
         var invalid=state;invalid.instances=[huge]
         reject("invalid instance override not saved"){try disk.save(invalid)}
-        check("failed state save preserves old",try disk.load()==state)
+        check("failed state save preserves migrated old",try disk.load()==migratedSeed)
         var duplicate=a;let d=pkg.parameters[0];duplicate.customDefinitions=[d]
         reject("duplicate resolved IDs do not crash"){_=try make(duplicate,1)}
         var st=state;var savedA=a;savedA.revision=1
@@ -157,10 +158,18 @@ import Foundation
         let req=PublicationRequest(instanceID:a.id,revision:1,publicationID:a1.0.publicationID,byteCount:a1.1.count,sha256:WidgetCodec.sha256(a1.1),stagedAt:date)
         st.pending=StagedPublication(request:req,data:a1.1)
         try disk.save(st)
-        check("staged state atomic roundtrip",try disk.load()==st)
-        var bad=st;bad.pending=StagedPublication(request:req,data:a1.1+Data([32]))
+        let split=try disk.load()
+        check("split old multi-instance into independent declarations",split.packages.count==2 && split.instances.count==2 && split.instance(a.id)?.packageID != split.instance(b.id)?.packageID)
+        check("split preserves widget UUIDs and exact revisions",split.instance(a.id)?.revision==1 && split.instance(b.id)?.revision==0 && split.legacyIdentity?[b.id]?.packageID==pkg.id)
+        check("split retains precedence and does not freeze globals",split.instance(a.id)?.overrides["common.accent"] == .hexColor("#446677") && split.instance(b.id)?.overrides["common.accent"] == .hexColor("#334455") && split.globalValues==global)
+        check("old unpublished bytes invalidated without clearing known revisions",split.pending==nil && split.bridgeOutbox == Set([a.id,b.id]))
+        var stagedSplit=split
+        let stagedNext=try stagedSplit.stageAndRequest(instanceID:a.id,now:date)
+        try disk.save(stagedSplit)
+        check("staged state atomic roundtrip",try disk.load()==stagedSplit)
+        var bad=stagedSplit;bad.pending=StagedPublication(request:stagedNext.request,data:stagedNext.data+Data([32]))
         reject("tampered staged bytes cannot be saved"){try disk.save(bad)}
-        check("pending staging remains valid after failure",try disk.load()==st)
+        check("pending staging remains valid after failure",try disk.load()==stagedSplit)
         let ar1=try commit(a1.0,a1.1)
         let br1=try commit(b1.0,b1.1)
         check("separate A persisted",try sameReceipt(cache.display(instanceID:a.id)?.receipt,ar1))
@@ -227,9 +236,9 @@ import Foundation
         let legacyFile=legacyDisk.root.appendingPathComponent("host-state.json")
         try AtomicFiles.write(WidgetCodec.encoder().encode(legacy),to:legacyFile,maxBytes:HostLimits.maxHostStateBytes)
         let migrated=try legacyDisk.load()
-        check("legacy title moved to component without data loss",migrated.componentValues[pkg.id]?["common.headline"] == .string("旧全局标题"))
+        check("legacy title moved to each component with original override priority",migrated.instance(b.id)?.overrides["common.headline"] == .string("旧全局标题") && migrated.instance(a.id)?.overrides["common.headline"] == .string("独立A"))
         check("legacy title no longer global",migrated.globalValues["common.headline"]==nil && migrated.package(pkg.id)?.parameters.first?.allowsGlobal==false)
-        check("old configured UUIDs and revisions preserved",migrated.instances==legacy.instances && migrated.pending==legacy.pending)
+        check("old configured UUIDs and revisions preserved",Set(migrated.instances.map(\.id))==Set(legacy.instances.map(\.id)) && migrated.instances.allSatisfy{i in legacy.instance(i.id)?.revision==i.revision} && migrated.pending==nil)
         check("migration persisted exactly once",try legacyDisk.load()==migrated)
         var keepOverride=legacy
         keepOverride.componentValues[pkg.id,default:[:]]["common.headline"] = .string("原组件标题")
@@ -297,6 +306,30 @@ import Foundation
         try Data("invalid".utf8).write(to:hostFile)
         reject("corrupted host state not silently reseeded"){_=try disk.load()}
         check("corrupted state retained for recovery",try Data(contentsOf:hostFile)==Data("invalid".utf8))
+        // New secure deletion and independent component versions.
+        let live=try cache.index().items[a.id]!
+        reject("old tombstone cannot erase active cache"){try cache.delete(instanceID:a.id,revision:live.maxRevision)}
+        try cache.delete(instanceID:a.id,revision:live.maxRevision+1)
+        check("authenticated tombstone removes only selected component",try cache.display(instanceID:a.id)==nil && sameReceipt(cache.display(instanceID:b.id)?.receipt,br1) && cache.index().tombstones?[a.id]==live.maxRevision+1)
+        reject("tombstoned UUID rejects any old replay"){_=try commit(a3.0,a3.1)}
+        let e=LocalBridgeEnvelope(instanceID:b.id,revision:b1.0.revision,sha256:WidgetCodec.sha256(b1.1),data:b1.1,publicationID:b1.0.publicationID)
+        check("bridge checks exact identity and content",{do{try e.validate();return true}catch{return false}}())
+        reject("bridge rejects tampered data"){try LocalBridgeEnvelope(instanceID:b.id,revision:b1.0.revision,sha256:e.sha256,data:b1.1+Data([0]),publicationID:e.publicationID).validate()}
+        var hist=split
+        let p0=hist.packages[0]
+        var p1=p0;p1.version+=1;p1.summary="新的说明";hist.packages[0]=p1
+        try hist.recordVersions(from:split,now:date)
+        check("records declaration-only version",hist.versions?[p0.id]?.first?.package==p0)
+        try hist.restoreDeclaration(p0.id,oldVersion:p0.version)
+        check("restore keeps stable component and instance identity and creates a new version",hist.package(p0.id)?.version==p1.version+1 && hist.package(p0.id)?.summary==p0.summary && hist.instance(a.id)?.id==a.id && hist.instance(b.id)?.id==b.id)
+        var noRow=state
+        var emptyP=pkg;emptyP.id=UUID();emptyP.name=pkg.name
+        noRow.packages.append(emptyP)
+        _=try noRow.migrateSingleComponents()
+        check("empty component receives one unique internal identity",noRow.packages.count==2 && noRow.instances.count==2 && Set(noRow.packages.map(\.name)).count==2)
+        var inherit=state;inherit.globalValues=global
+        _=try inherit.migrateSingleComponents()
+        check("untouched global values still inherit",inherit.instances.first?.overrides["common.accent"]==nil && inherit.globalValues==global)
         print("RESULT \(passed) PASS / \(failed) FAIL")
         if failed>0{exit(1)}
     }

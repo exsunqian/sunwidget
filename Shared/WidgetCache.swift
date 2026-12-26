@@ -15,9 +15,11 @@ struct CacheRecord:Codable,Equatable {
 struct CacheIndex:Codable,Equatable {
     var schemaVersion:Int=1
     var items:[UUID:CacheRecord]=[:]
+    var tombstones:[UUID:Int]?=nil
     var receipts:[PublishedReceipt]{items.values.flatMap{r in [r.current]+(r.previous.map{[$0]} ?? [])}}
     func validate()throws{
-        guard schemaVersion==1,items.count<=HostLimits.maxInstances
+        guard schemaVersion==1,items.count<=HostLimits.maxInstances,
+              (tombstones ?? [:]).count<=512,(tombstones ?? [:]).allSatisfy({items[$0.key]==nil && (1...999_999).contains($0.value)})
         else{throw HostError.invalid("扩展缓存版本或容量")}
         var used=0
         for (id,record) in items{
@@ -127,6 +129,7 @@ struct PlanCache {
         guard plan.instanceID==expectedInstance,plan.revision==expectedRevision,plan.publicationID==expectedPublication,
               !BuiltinCatalog.isReservedInstance(plan.instanceID),!BuiltinCatalog.isReservedPackage(plan.packageID) else{throw HostError.invalid("接收实例或发布身份不一致")}
         var idx=try index()
+        guard idx.tombstones?[plan.instanceID]==nil else{throw HostError.conflict("组件已删除，拒绝旧计划")}
         let old=idx.items[plan.instanceID]
         if let old,old.current.publicationID==plan.publicationID,old.current.sha256==expectedSHA{
             _=try verify(old.current);return old.current // idempotent explicit retry
@@ -167,6 +170,15 @@ struct PlanCache {
         cleanup(idx)
         return receipt
     }
+    func delete(instanceID:UUID,revision:Int)throws{
+        var index=try index()
+        if let prior=index.tombstones?[instanceID],prior>=revision{return}
+        if let live=index.items[instanceID],revision<=live.maxRevision{throw HostError.conflict("旧删除修订")}
+        guard (1...999_999).contains(revision) else{throw HostError.invalid("删除修订")}
+        index.items.removeValue(forKey:instanceID)
+        index.tombstones=index.tombstones ?? [:];index.tombstones?[instanceID]=revision
+        try saveIndex(index);cleanup(index)
+    }
     @discardableResult
     func rollback(instanceID:UUID)throws->PublishedReceipt{
         var idx=try index()
@@ -190,6 +202,17 @@ enum WidgetRepository {
         guard let root=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first else{throw HostError.io("扩展目录")}
         return PlanCache(root:root.appendingPathComponent("WidgetHostMVP",isDirectory:true).appendingPathComponent("Published",isDirectory:true))
     }
+    static func receiveLocalBridge(_ id:UUID)throws{
+        try q.sync{
+            guard let e=try LocalSnapshotBridge.envelope(id) else{return}
+            let c=try cache()
+            if e.tombstone{try c.delete(instanceID:id,revision:e.revision)}
+            else if let data=e.data,let publication=e.publicationID{
+                _=try c.commit(data,expectedSHA:e.sha256,expectedInstance:id,expectedRevision:e.revision,expectedPublication:publication)
+            }else{throw HostError.invalid("本地桥数据")}
+            try LocalSnapshotBridge.acknowledge(.init(instanceID:id,revision:e.revision,sha256:e.sha256,deleted:e.tombstone,receivedAt:Date()))
+        }
+    }
     static func names()throws->[UUID:String] {
         try q.sync { try cache().index().items.mapValues(\.displayName) }
     }
@@ -198,6 +221,9 @@ enum WidgetRepository {
     }
     static func display(_ id:UUID)throws->PublishedDisplay? {
         try q.sync {try cache().display(instanceID:id)}
+    }
+    static func isDeleted(_ id:UUID)->Bool {
+        (try? q.sync {try cache().index().tombstones?[id] != nil}) ?? false
     }
     static func error(_ id:UUID)->String? {
         guard ProcessIdentity.isWidget else{return nil}

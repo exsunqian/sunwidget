@@ -18,7 +18,7 @@ private enum ConfigurationCatalog {
             return actual+builtin
         }
         if ProcessIdentity.isWidget {
-            return ((try? WidgetRepository.catalog()) ?? [])+builtin
+            return ((try? LocalSnapshotBridge.catalog()) ?? (try? WidgetRepository.catalog()) ?? [])+builtin
         }
         return builtin
     }
@@ -79,6 +79,46 @@ struct HostInstanceQuery:EntityQuery {
     }
     func defaultResult() async->HostInstanceEntity?{nil}
 }
+// The user sees one component. Its entity identity is the original internal
+// instance UUID, preserving every existing desktop placement.
+struct SingleComponentEntity:AppEntity{
+    let id:String
+    let title:String
+    static let typeDisplayRepresentation:TypeDisplayRepresentation="组件"
+    static let defaultQuery=SingleComponentQuery()
+    var displayRepresentation:DisplayRepresentation{.init(title:"\(title)")}
+}
+struct SingleComponentQuery:EntityQuery{
+    static var allowedExecutionTargets:IntentExecutionTargets{.main}
+    private func records()throws->[SingleComponentEntity]{
+        try ConfigurationCatalog.records().map{r in
+            .init(id:r.instanceID.uuidString,title:r.packageName==r.instanceName ? r.packageName:r.packageName+" · "+r.instanceName)
+        }
+    }
+    func suggestedEntities() async throws->[SingleComponentEntity]{try records()}
+    func entities(for identifiers:[String]) async throws->[SingleComponentEntity]{
+        // When WidgetKit routes the selection query through the host, take
+        // this opportunity to prioritize any queued selected component.
+        // Extension-only queries still use the existing shared catalog.
+        if identifiers.count==1,let id=UUID(uuidString:identifiers[0]){HostRepository.prioritizeBridgeIfPending(id)}
+        let available=try records()
+        return identifiers.compactMap{s in
+            guard let id=UUID(uuidString:s) else{return nil}
+            return available.first{$0.id==id.uuidString} ?? .init(id:id.uuidString,title:"待加载组件")
+        }
+    }
+}
+extension ComponentAnimalPreference:AppEnum{
+    static let typeDisplayRepresentation:TypeDisplayRepresentation="动物"
+    static let caseDisplayRepresentations:[Self:DisplayRepresentation]=[
+        .inherit:"沿用组件",.pig:"小猪（伙伴主题）",.penguin:"企鹅（伙伴主题）",.otter:"水獭（伙伴主题）"]
+}
+enum DesktopMaterialChoice:String,AppEnum{
+    case inherit,ordinary,system
+    static let typeDisplayRepresentation:TypeDisplayRepresentation="材质"
+    static let caseDisplayRepresentations:[Self:DisplayRepresentation]=[.inherit:"沿用组件",.ordinary:"普通",.system:"跟随系统外观"]
+    var preference:ComponentMaterialPreference?{switch self{case .inherit:return nil;case .ordinary:return .ordinary;case .system:return .system}}
+}
 enum DesktopColorPreset:String,AppEnum {
     case theme,cream,peach,mist,forest,midnight
     static var typeDisplayRepresentation:TypeDisplayRepresentation = "普通背景色"
@@ -91,23 +131,25 @@ extension DesktopPetMotion:AppEnum {
     static var caseDisplayRepresentations:[Self:DisplayRepresentation] = [.automatic:"自动（适用时播放）",.preview:"动作预览（原示例）",.still:"静态"]
 }
 struct HostWidgetConfiguration:WidgetConfigurationIntent {
-    static let title:LocalizedStringResource="组件实例"
-    static let description=IntentDescription("先选组件，再选实例。内置示例与已同步实例直接显示。")
+    static let title:LocalizedStringResource="选择组件"
+    static let description=IntentDescription("选择一个独立组件。独立透明与折射玻璃仍需验证；普通颜色在App设置。")
+    @Parameter(title:"组件") var selectedComponent:SingleComponentEntity?
+    @Parameter(title:"动物") var animal:ComponentAnimalPreference?
+    @Parameter(title:"材质") var materialChoice:DesktopMaterialChoice?
     // Preserve existing parameter names and types for 0.1.0 widgets.
     @Parameter(title:"组件") var component:HostComponentEntity?
     @Parameter(title:"实例") var instance:HostInstanceEntity?
     @Parameter(title:"备用实例ID（选不到时）") var fallbackID:String?
     @Parameter(title:"普通背景 · 预设色") var ordinaryPreset:DesktopColorPreset?
     @Parameter(title:"普通背景 · 自定义色（如 #30465A）") var ordinaryHex:String?
-    @Parameter(title:"动物动画") var petMotion:DesktopPetMotion?
+    @Parameter(title:"动画") var petMotion:DesktopPetMotion?
     var resolvedPetMotion:DesktopPetMotion{petMotion ?? .automatic}
     var resolvedDesktopColor:String?{DesktopMaterial.rgb(ordinaryHex) ?? ordinaryPreset?.hex}
     static var parameterSummary:some ParameterSummary {
-        Summary("显示 \(\.$component) 的 \(\.$instance)") {
-            \.$ordinaryPreset
-            \.$ordinaryHex
+        Summary("显示 \(\.$selectedComponent)") {
+            \.$animal
             \.$petMotion
-            \.$fallbackID
+            \.$materialChoice
         }
     }
     init(){}

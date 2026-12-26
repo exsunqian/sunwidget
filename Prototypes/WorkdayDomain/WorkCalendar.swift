@@ -53,7 +53,15 @@ public struct WorkPolicy:Sendable{
 }
 public struct CalendarOverride:Sendable {
     public let day:CivilDay,working:Bool
-    public init(_ day:CivilDay,working:Bool){self.day=day;self.working=working}
+    /// nil preserves the old whole-day behavior; a subset of the normal
+    /// schedule represents retained paid working time after partial leave.
+    public let regularSegments:[Shift]?,overtimeSegments:[Shift]
+    public let overtimeMultiplier:Decimal
+    public init(_ day:CivilDay,working:Bool,regularSegments:[Shift]?=nil,
+                overtimeSegments:[Shift]=[],overtimeMultiplier:Decimal=1){
+        self.day=day;self.working=working;self.regularSegments=regularSegments
+        self.overtimeSegments=overtimeSegments;self.overtimeMultiplier=overtimeMultiplier
+    }
 }
 public enum DayReason:String,Sendable{
     case manualWork,manualRest,officialMakeup,officialRest,regularWork,weeklyRest,unknownYear
@@ -76,14 +84,21 @@ public struct MonthlyPay:Sendable{
     }
     var amount:Decimal{Decimal(cents)/100}
 }
+public struct WorkPayAllocation:Sendable {
+    public let shift:Shift,amount:Decimal,isOvertime:Bool
+}
 public struct Earnings:Sendable{
     public let daily:Decimal,perWorkMinute:Decimal?,today:Decimal,monthToDate:Decimal
+    public let regularToday:Decimal,overtimeToday:Decimal,monthBefore:Decimal
+    public let allocations:[WorkPayAllocation]
     public static func roundedCNY(_ n:Decimal)->Decimal {var original=n,result=Decimal();NSDecimalRound(&result,&original,2,.plain);return result}
 }
 public struct WorkSnapshot:Sendable{
     public let date:CivilDay,reason:DayReason,phase:WorkPhase
     /// nil=unknown; known day off=0. Effective seconds exclude gaps and breaks.
     public let elapsedSeconds:Int?,scheduledSeconds:Int?,workdaysInMonth:Int?
+    /// Number of effective regular days, partial leave weighted by retained shift time.
+    public let workdayWeight:Decimal?
     public let earnings:Earnings?
     /// Actual wall-clock deadline for a working day's shift, not effective work seconds.
     public let endOfShift:Date?,secondsUntilOffDuty:Int?,nextChange:Date?,nextWorkingStart:Date?
@@ -92,10 +107,28 @@ private struct OfficialYear:Sendable{
     let holiday:[ClosedRange<Int>],makeup:Set<Int>
 }
 public struct WorkCalendarEngine:Sendable{
-    let policy:WorkPolicy,overrides:[CivilDay:Bool]
+    let policy:WorkPolicy,overrides:[CivilDay:CalendarOverride]
     public init(policy:WorkPolicy,overrides:[CalendarOverride]=[])throws{
         guard overrides.count<=732,Set(overrides.map(\.day)).count==overrides.count else{throw ScheduleInputError.invalidOverride}
-        self.policy=policy;self.overrides=Dictionary(uniqueKeysWithValues:overrides.map{($0.day,$0.working)})
+        for o in overrides {
+            let normal=policy.segments(on:o.day)
+            let regular=o.working ? o.regularSegments ?? normal:[]
+            if let partial=o.regularSegments {
+                guard o.working,!partial.isEmpty,partial.allSatisfy({p in normal.contains{p.start >= $0.start && p.end <= $0.end}}) else{throw ScheduleInputError.invalidShift}
+            }
+            guard !o.overtimeMultiplier.isNaN,o.overtimeMultiplier>=0,o.overtimeMultiplier<=10,
+                  o.overtimeSegments.count<=8,regular.count+o.overtimeSegments.count<=8,
+                  zip(regular,regular.dropFirst()).allSatisfy({$0.0.end<=$0.1.start}),
+                  zip(o.overtimeSegments,o.overtimeSegments.dropFirst()).allSatisfy({$0.0.end<=$0.1.start}) else{throw ScheduleInputError.invalidShift}
+            // Do not double count, and do not reclassify normal or leave hours
+            // as overtime; weekend/holiday optional overtime is separate.
+            let all=(regular+o.overtimeSegments).sorted{$0.start<$1.start}
+            guard zip(all,all.dropFirst()).allSatisfy({$0.0.end<=$0.1.start}) else{throw ScheduleInputError.invalidShift}
+            if o.working {
+                guard !o.overtimeSegments.contains(where:{x in normal.contains{x.start<$0.end && x.end>$0.start}}) else{throw ScheduleInputError.invalidShift}
+            }
+        }
+        self.policy=policy;self.overrides=Dictionary(uniqueKeysWithValues:overrides.map{($0.day,$0)})
     }
     // Official announcements / provenance: docs/SCHEDULE-MODULE-DESIGN.md.
     private static let years:[Int:OfficialYear]=[
@@ -103,18 +136,36 @@ public struct WorkCalendarEngine:Sendable{
         2027:.init(holiday:[101...103,205...213,403...405,501...505,609...609,915...915,1001...1007],makeup:[131,214,508,926,1009])]
     public func reason(on day:CivilDay)->DayReason{
         guard let y=Self.years[day.year] else{return .unknownYear}
-        if let on=overrides[day]{return on ? .manualWork:.manualRest}
+        if let o=overrides[day]{return o.working || !o.overtimeSegments.isEmpty ? .manualWork:.manualRest}
         if y.makeup.contains(day.monthDay){return .officialMakeup}
         if y.holiday.contains(where:{$0.contains(day.monthDay)}){return .officialRest}
         return policy.weekdays.contains(day.isoWeekday) ? .regularWork:.weeklyRest
     }
-    private func monthCounts(_ d:CivilDay)throws->(count:Int,prior:Int){
-        guard let range=CivilDay.calendar.range(of:.day,in:.month,for:d.midnight) else{throw ScheduleInputError.invalidDate}
-        var count=0,prior=0
-        for n in range where reason(on:try CivilDay(d.year,d.month,n)).isWorking==true{
-            count+=1;if n<d.day{prior+=1}
+    struct DaySchedule {
+        let regular:[Shift],overtime:[Shift],nominal:Int,multiplier:Decimal
+        var combined:[Shift]{(regular+overtime).sorted{$0.start<$1.start}}
+        var weight:Decimal{Decimal(Self.minutes(regular))/Decimal(nominal)}
+        var overtimeWeight:Decimal{Decimal(Self.minutes(overtime))/Decimal(nominal)*multiplier}
+        static func minutes(_ ss:[Shift])->Int{ss.reduce(0){$0+$1.end-$1.start}}
+    }
+    func schedule(on day:CivilDay)->DaySchedule {
+        let normal=policy.segments(on:day),nominal=DaySchedule.minutes(normal)
+        guard reason(on:day).isWorking==true else{return .init(regular:[],overtime:[],nominal:nominal,multiplier:1)}
+        if let o=overrides[day] {
+            return .init(regular:o.working ? o.regularSegments ?? normal:[],overtime:o.overtimeSegments,nominal:nominal,multiplier:o.overtimeMultiplier)
         }
-        return (count,prior)
+        return .init(regular:normal,overtime:[],nominal:nominal,multiplier:1)
+    }
+    private func monthCounts(_ d:CivilDay)throws->(count:Int,prior:Int,weight:Decimal,priorWeight:Decimal,priorOT:Decimal){
+        guard let range=CivilDay.calendar.range(of:.day,in:.month,for:d.midnight) else{throw ScheduleInputError.invalidDate}
+        var count=0,prior=0,weight:Decimal=0,priorWeight:Decimal=0,priorOT:Decimal=0
+        for n in range {
+            let s=schedule(on:try CivilDay(d.year,d.month,n))
+            if !s.regular.isEmpty{count+=1;if n<d.day{prior+=1}}
+            weight += s.weight
+            if n<d.day {priorWeight += s.weight;priorOT += s.overtimeWeight}
+        }
+        return (count,prior,weight,priorWeight,priorOT)
     }
     private func upcomingStart(after now:Date,day:CivilDay)throws->Date?{
         let c=CivilDay.calendar
@@ -124,7 +175,7 @@ public struct WorkCalendarEngine:Sendable{
             let d=try CivilDay(at:t),kind=reason(on:d)
             if kind == .unknownYear{return nil}
             if kind.isWorking==true{
-                for segment in policy.segments(on:d){
+                for segment in schedule(on:d).combined{
                     let start=t.addingTimeInterval(Double(segment.start*60))
                     if start>now{return start}
                 }
@@ -136,16 +187,16 @@ public struct WorkCalendarEngine:Sendable{
     public func evaluate(at now:Date,pay:MonthlyPay?=nil,includeNextStart:Bool=true)throws->WorkSnapshot{
         let day=try CivilDay(at:now),kind=reason(on:day)
         guard let work=kind.isWorking else{
-            return .init(date:day,reason:.unknownYear,phase:.unknown,elapsedSeconds:nil,scheduledSeconds:nil,workdaysInMonth:nil,earnings:nil,endOfShift:nil,secondsUntilOffDuty:nil,nextChange:nil,nextWorkingStart:nil)
+            return .init(date:day,reason:.unknownYear,phase:.unknown,elapsedSeconds:nil,scheduledSeconds:nil,workdaysInMonth:nil,workdayWeight:nil,earnings:nil,endOfShift:nil,secondsUntilOffDuty:nil,nextChange:nil,nextWorkingStart:nil)
         }
         let counts=try monthCounts(day)
-        let segments=work ? policy.segments(on:day):[]
+        let plan=schedule(on:day),segments=plan.combined
         let dayStart=day.midnight
         let second=max(0,min(86400,Int(floor(now.timeIntervalSince(dayStart)))))
         let scheduled=segments.reduce(0){$0+($1.end-$1.start)*60}
         let earned=segments.reduce(0){total,s in total+max(0,min(second,s.end*60)-s.start*60)}
         let phase:WorkPhase
-        if !work{phase = .dayOff}
+        if !work || segments.isEmpty{phase = .dayOff}
         else if second < segments[0].start*60{phase = .beforeWork}
         else if segments.contains(where:{$0.start*60<=second && second<$0.end*60}){phase = .working}
         else if second>=segments[segments.count-1].end*60{phase = .afterWork}
@@ -155,14 +206,28 @@ public struct WorkCalendarEngine:Sendable{
         let midnight=CivilDay.calendar.dateInterval(of:.day,for:now)?.end
         let boundary=segments.flatMap{[$0.start,$0.end]}.map{dayStart.addingTimeInterval(Double($0*60))}.first(where:{$0>now}) ?? midnight
         var earnings:Earnings?
-        if let pay,counts.count>0{
-            let amount=pay.amount,daily=amount/Decimal(counts.count)
-            let ratio=scheduled>0 ? Decimal(earned)/Decimal(scheduled):0
-            let today=earned==scheduled && scheduled>0 ? daily:daily*ratio
-            let workedFullDay=scheduled>0 && earned==scheduled
-            let month=(counts.prior+(workedFullDay ? 1:0)>=counts.count) ? amount:Decimal(counts.prior)*daily+today
-            earnings = .init(daily:daily,perWorkMinute:scheduled>0 ? daily/Decimal(scheduled/60):nil,today:today,monthToDate:month)
+        if let pay,counts.weight>0 {
+            let amount=pay.amount,baseDaily=amount/counts.weight,perMinute=baseDaily/Decimal(plan.nominal)
+            let allocations=(plan.regular.map{WorkPayAllocation(shift:$0,amount:perMinute*Decimal($0.end-$0.start),isOvertime:false)}
+                + plan.overtime.map{WorkPayAllocation(shift:$0,amount:perMinute*Decimal($0.end-$0.start)*plan.multiplier,isOvertime:true)}).sorted{$0.shift.start<$1.shift.start}
+            var regular:Decimal=0,overtime:Decimal=0,daily:Decimal=0
+            for a in allocations {
+                let span=max(0,min(second,a.shift.end*60)-a.shift.start*60),total=(a.shift.end-a.shift.start)*60
+                let earned=span == total ? a.amount:a.amount*Decimal(span)/Decimal(total)
+                daily += a.amount
+                if a.isOvertime{overtime += earned}else{regular += earned}
+            }
+            let priorRegular=counts.prior==counts.count ? amount:counts.priorWeight*baseDaily
+            let priorOT=counts.priorOT*baseDaily
+            let before=priorRegular+priorOT
+            let regularDone=plan.regular.allSatisfy{$0.end*60<=second}
+            // Exact nominal total when all normal work has elapsed; estimated
+            // overtime remains an explicit addition, independent of denominator.
+            let monthRegular=(counts.prior+(!plan.regular.isEmpty && regularDone ? 1:0)>=counts.count) ? amount:priorRegular+regular
+            let month=monthRegular+priorOT+overtime
+            earnings = .init(daily:daily,perWorkMinute:segments.isEmpty ? nil:perMinute,today:regular+overtime,monthToDate:month,
+                             regularToday:regular,overtimeToday:overtime,monthBefore:before,allocations:allocations)
         }
-        return .init(date:day,reason:kind,phase:phase,elapsedSeconds:earned,scheduledSeconds:scheduled,workdaysInMonth:counts.count,earnings:earnings,endOfShift:end,secondsUntilOffDuty:untilOff,nextChange:boundary,nextWorkingStart:includeNextStart ? try upcomingStart(after:now,day:day):nil)
+        return .init(date:day,reason:kind,phase:phase,elapsedSeconds:earned,scheduledSeconds:scheduled,workdaysInMonth:counts.count,workdayWeight:counts.weight,earnings:earnings,endOfShift:end,secondsUntilOffDuty:untilOff,nextChange:boundary,nextWorkingStart:includeNextStart ? try upcomingStart(after:now,day:day):nil)
     }
 }

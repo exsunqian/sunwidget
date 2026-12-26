@@ -1,4 +1,8 @@
 import Foundation
+#if os(iOS)
+import Security
+import WidgetKit
+#endif
 
 // Product-specific directories. They do not touch any experimental defaults,
 // files, or independently signed app IDs.
@@ -59,14 +63,14 @@ struct StagedPublication:Codable,Equatable {
 // did not route it. Only one small record, never raw error text or plan data.
 struct PublicationAttempt:Codable,Equatable {
     enum Phase:String,Codable {
-        case preparing, relayRequested, invalidSelection, invalidContent, capacity, conflict, unavailable, storage
+        case preparing, relayRequested, bridgeQueued, bridgeFailed, invalidSelection, invalidContent, capacity, conflict, unavailable, storage
 
         static func failure(_ error:Error)->Self {
             guard let host=error as? HostError else{return .storage}
             switch host {
             case .invalid(let reason):
                 if ["组件ID","所选实例不属于该组件，请重新选择"].contains(reason){return .invalidSelection}
-                if ["发布计划超过1MiB","文件超限","实例版本上限"].contains(reason){return .capacity}
+                if ["发布计划超过1MiB","发布计划超过4MiB","文件超限","实例版本上限","本地共享队列已满，等待桌面接收","本地共享内容超限"].contains(reason){return .capacity}
                 return .invalidContent
             case .conflict:return .conflict
             case .unavailable:return .unavailable
@@ -84,6 +88,8 @@ struct PublicationAttempt:Codable,Equatable {
     var statusText:String {
         switch phase{
         case .preparing:return "宿主正在准备快照"
+        case .bridgeQueued:return "本地共享已发送，等待桌面接收"
+        case .bridgeFailed:return "自动更新未完成，请重试或使用系统同步"
         case .relayRequested:return revision.map{"宿主已请求 R\($0) 接力，待桌面收据"} ?? "宿主已请求接力，待桌面收据"
         case .invalidSelection:return "所选组件与实例不匹配，请重新选择"
         case .invalidContent:return "内容或参数未通过发布校验，请检查组件与实例设置"
@@ -118,6 +124,182 @@ enum HostPublicationDiagnostics {
         }
     }
 }
+// Device-only app-specific signed access group, experimentally proven with
+// synthesized 1MiB payloads. Keep in-transit payloads bounded. Extension
+// only consumes exact validated envelopes; replies contain no user values.
+struct LocalBridgeEnvelope:Codable,Equatable{
+    let instanceID:UUID
+    let revision:Int
+    let sha256:String
+    let data:Data?
+    let publicationID:UUID?
+    var tombstone:Bool{data==nil}
+    func validate()throws{
+        guard (1...999_999).contains(revision),WidgetCodec.validSHA(sha256),
+              !BuiltinCatalog.isReservedInstance(instanceID) else{throw HostError.invalid("本地桥身份")}
+        if let data{
+            guard let publicationID,(1...HostLimits.publicationBytes).contains(data.count),
+                  WidgetCodec.sha256(data)==sha256 else{throw HostError.invalid("本地桥摘要")}
+            let plan=try WidgetCodec.decodePlan(data)
+            guard plan.instanceID==instanceID,plan.revision==revision,plan.publicationID==publicationID else{throw HostError.invalid("本地桥修订")}
+        }else{
+            guard publicationID==nil,sha256==WidgetCodec.sha256(Data()) else{throw HostError.invalid("删除墓碑")}
+        }
+    }
+}
+struct LocalBridgeReceipt:Codable,Equatable{
+    let instanceID:UUID
+    let revision:Int
+    let sha256:String
+    let deleted:Bool
+    let receivedAt:Date
+    func matches(_ envelope:LocalBridgeEnvelope)->Bool{
+        instanceID==envelope.instanceID && revision==envelope.revision && sha256==envelope.sha256 && deleted==envelope.tombstone
+    }
+}
+enum LocalSnapshotBridge{
+    static let queueLimit=12*1_048_576
+    private static let catalogFailureKey="sunwidget.host.catalogSendFailed"
+    static var catalogSendFailed:Bool{ProcessIdentity.isHost && UserDefaults.standard.bool(forKey:catalogFailureKey)}
+    static func recordCatalogFailure(_ failed:Bool){if ProcessIdentity.isHost{UserDefaults.standard.set(failed,forKey:catalogFailureKey)}}
+    static var canAttempt:Bool{
+        #if os(iOS)
+        return group != nil && (ProcessIdentity.isHost || ProcessIdentity.isWidget)
+        #else
+        return false
+        #endif
+    }
+    #if os(iOS)
+    private static var group:String?{
+        guard let g=Bundle.main.object(forInfoDictionaryKey:"SunWidgetBridgeAccessGroup") as? String,
+          !g.contains("$("),g.hasSuffix("."+ProcessIdentity.hostBundleID+".snapshotbridge") else{return nil}
+        return g
+    }
+    private static var service:String{ProcessIdentity.hostBundleID+".snapshotbridge.v1"}
+    private static func query(_ account:String?=nil)throws->[String:Any]{
+        guard canAttempt,let group else{throw HostError.unavailable("本地共享授权不可用")}
+        var q:[String:Any]=[kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service,
+           kSecAttrAccessGroup as String:group,kSecAttrSynchronizable as String:false]
+        if let account{q[kSecAttrAccount as String]=account};return q
+    }
+    private static func read<T:Decodable>(_ type:T.Type,_ account:String,max:Int)throws->T?{
+        var q=try query(account);q[kSecReturnData as String]=true;q[kSecMatchLimit as String]=kSecMatchLimitOne
+        var result:CFTypeRef?;let status=SecItemCopyMatching(q as CFDictionary,&result)
+        if status==errSecItemNotFound{return nil}
+        guard status==errSecSuccess else{throw HostError.unavailable("本地共享接收不可用（\(status)）")}
+        guard let bytes=result as? Data,bytes.count<=max else{throw HostError.invalid("本地桥数据范围")}
+        try WidgetCodec.inspectJSON(bytes,maxNodes:20_000)
+        return try WidgetCodec.decoder().decode(T.self,from:bytes)
+    }
+    private static func store<T:Encodable>(_ value:T,_ account:String,max:Int,planBytes:Int=0)throws{
+        let bytes=try WidgetCodec.encoder().encode(value)
+        guard bytes.count<=max else{throw HostError.invalid("本地共享内容超限")}
+        if account.hasPrefix("plan:"){
+            var list=try query();list[kSecReturnAttributes as String]=true;list[kSecMatchLimit as String]=kSecMatchLimitAll
+            var result:CFTypeRef?;let status=SecItemCopyMatching(list as CFDictionary,&result)
+            guard status==errSecSuccess || status==errSecItemNotFound else{throw HostError.unavailable("共享容量检查失败")}
+            var used=0
+            for row in result as? [[String:Any]] ?? []{
+                guard let name=row[kSecAttrAccount as String] as? String,name.hasPrefix("plan:"),name != account else{continue}
+                guard let data=row[kSecAttrGeneric as String] as? Data,let n=Int(String(decoding:data,as:UTF8.self)),
+                      (0...HostLimits.publicationBytes).contains(n),n<=queueLimit-used else{throw HostError.invalid("共享待处理容量")}
+                used+=n
+            }
+            guard planBytes<=queueLimit-used else{throw HostError.invalid("本地共享队列已满，等待桌面接收")}
+        }
+        var q=try query(account)
+        let length=Data(String(planBytes).utf8)
+        let fields:[String:Any]=[kSecValueData as String:bytes,kSecAttrGeneric as String:length]
+        let updated=SecItemUpdate(q as CFDictionary,fields as CFDictionary)
+        if updated==errSecSuccess{return}
+        guard updated==errSecItemNotFound else{throw HostError.unavailable("本地共享写入不可用（\(updated)）")}
+        fields.forEach{q[$0.key]=$0.value};q[kSecAttrAccessible as String]=kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let status=SecItemAdd(q as CFDictionary,nil)
+        guard status==errSecSuccess else{throw HostError.unavailable("本地共享写入不可用（\(status)）")}
+    }
+    private static func remove(_ account:String)throws{
+        let status=SecItemDelete(try query(account) as CFDictionary)
+        guard status==errSecSuccess || status==errSecItemNotFound else{throw HostError.unavailable("本地共享清理失败")}
+    }
+    #endif
+    private static func key(_ prefix:String,_ id:UUID)->String{prefix+":"+id.uuidString}
+    static func publish(_ e:LocalBridgeEnvelope)throws{
+        try e.validate()
+        #if os(iOS)
+        guard ProcessIdentity.isHost else{throw HostError.unavailable("仅主应用可发送")}
+        if let prior=try envelope(e.instanceID){
+            guard e.revision>prior.revision || e==prior else{throw HostError.conflict("共享队列修订过期")}
+            if prior.tombstone && !e.tombstone{throw HostError.conflict("组件已删除")}
+        }
+        if let ack=receipt(e.instanceID) {
+            guard e.revision>=ack.revision,!(ack.deleted && !e.tombstone) else{throw HostError.conflict("接收修订过期或已删除")}
+        }
+        try store(e,key("plan",e.instanceID),max:2*HostLimits.publicationBytes,planBytes:e.data?.count ?? 0)
+        #else
+        throw HostError.unavailable("非iOS共享环境")
+        #endif
+    }
+    static func envelope(_ id:UUID)throws->LocalBridgeEnvelope?{
+        #if os(iOS)
+        guard let e=try read(LocalBridgeEnvelope.self,key("plan",id),max:2*HostLimits.publicationBytes) else{return nil}
+        guard e.instanceID==id else{throw HostError.invalid("本地桥实例")}
+        try e.validate();return e
+        #else
+        return nil
+        #endif
+    }
+    static func acknowledge(_ receipt:LocalBridgeReceipt)throws{
+        #if os(iOS)
+        guard ProcessIdentity.isWidget else{throw HostError.unavailable("仅扩展可回执")}
+        try store(receipt,key("ack",receipt.instanceID),max:2048)
+        #endif
+    }
+    static func receipt(_ id:UUID)->LocalBridgeReceipt?{
+        #if os(iOS)
+        guard let r=try? read(LocalBridgeReceipt.self,key("ack",id),max:2048),r.instanceID==id,(1...999_999).contains(r.revision),WidgetCodec.validSHA(r.sha256) else{return nil};return r
+        #else
+        return nil
+        #endif
+    }
+    static func cleanupAcknowledged(_ id:UUID)throws{
+        #if os(iOS)
+        guard ProcessIdentity.isHost,let e=try envelope(id),let r=receipt(id),r.matches(e) else{return}
+        try remove(key("plan",id)) // retain the tiny receipt, never delete another component
+        #endif
+    }
+    static func publishCatalog(_ records:[CatalogRecord])throws{
+        #if os(iOS)
+        guard ProcessIdentity.isHost, records.count<=HostLimits.maxInstances else{throw HostError.invalid("本地目录容量")}
+        try store(records,"catalog",max:65_536)
+        #endif
+    }
+    static func catalog()throws->[CatalogRecord]?{
+        #if os(iOS)
+        guard let records=try read([CatalogRecord].self,"catalog",max:65_536) else{return nil}
+        guard records.count<=HostLimits.maxInstances,Set(records.map(\.instanceID)).count==records.count,
+              records.allSatisfy({!BuiltinCatalog.isReservedInstance($0.instanceID) && !BuiltinCatalog.isReservedPackage($0.packageID) &&
+                 SchemaValidator.cleanName($0.packageName,max:48) && SchemaValidator.cleanName($0.instanceName,max:48)}) else{throw HostError.invalid("本地目录不合法")}
+        return records
+        #else
+        return nil
+        #endif
+    }
+    static func requestReloads(){
+        #if os(iOS)
+        for material in DesktopMaterial.allCases{WidgetCenter.shared.reloadTimelines(ofKind:material.kind(base:ProcessIdentity.widgetKind))}
+        #endif
+    }
+}
+struct LegacyComponentIdentity:Codable,Equatable{
+    let packageID:UUID
+    let packageName:String
+    let instanceName:String
+}
+struct ComponentVersionRecord:Codable,Equatable,Identifiable{
+    let savedAt:Date
+    let package:ComponentPackage
+    var id:Int{package.version}
+}
 struct HostState:Codable,Equatable {
     var schemaVersion:Int=1
     var packages:[ComponentPackage]=[]
@@ -127,6 +309,15 @@ struct HostState:Codable,Equatable {
     var sharedWorkProfile:LocalWorkProfile?=nil
     var instanceWorkProfiles:[UUID:LocalWorkProfile]?=nil
     var privateMonthlyPay:[UUID:String]?=nil
+    // Optional fields decode the untouched 0.6 state without data loss.
+    var singleComponentModel:Bool?=nil
+    var legacyIdentity:[UUID:LegacyComponentIdentity]?=nil
+    var appearances:[UUID:ComponentAppearance]?=nil
+    var weatherStations:[UUID:WeatherStation]?=nil
+    var versions:[UUID:[ComponentVersionRecord]]?=nil
+    var deletedComponents:[UUID:Int]?=nil
+    var bridgeOutbox:Set<UUID>?=nil
+    var bridgeSent:[UUID:PublicationReceipt]?=nil
     var selected:UUID?
     var pending:StagedPublication?
     var lastRequest:PublicationReceipt?
@@ -144,6 +335,22 @@ struct HostState:Codable,Equatable {
               !packages.contains(where:{BuiltinCatalog.isReservedPackage($0.id)}),
               !instances.contains(where:{BuiltinCatalog.isReservedInstance($0.id)})
         else{throw HostError.invalid("本地状态版本、数量或重复ID")}
+        if singleComponentModel == true {
+            guard packages.count==instances.count,
+                  Set(instances.map(\.packageID))==Set(packages.map(\.id)),
+                  Set(packages.map(\.name)).count==packages.count,
+                  instances.allSatisfy({i in package(i.packageID)?.name==i.name}),
+                  componentValues.isEmpty else{throw HostError.invalid("单组件身份或旧共享值")}
+        }
+        for (id,station) in weatherStations ?? [:]{guard instance(id) != nil,station.isValid else{throw HostError.invalid("组件天气站")} }
+        for (id,a) in appearances ?? [:]{guard instance(id) != nil else{throw HostError.invalid("孤立外观")};try a.validate()}
+        for (id,_) in legacyIdentity ?? [:]{guard instance(id) != nil else{throw HostError.invalid("孤立历史身份")}}
+        for (id,r) in versions ?? [:]{
+            guard let current=package(id),r.count<=5,Set(r.map(\.id)).count==r.count else{throw HostError.invalid("组件历史")}
+            for old in r{guard old.package.id==id,old.package.version<current.version else{throw HostError.invalid("历史版本身份")};try SchemaValidator.package(old.package)}
+        }
+        guard (bridgeOutbox ?? []).allSatisfy({instance($0) != nil}), (bridgeSent ?? [:]).allSatisfy({instance($0.key) != nil && $0.value.instanceID==$0.key}),
+              (deletedComponents ?? [:]).count<=512, (deletedComponents ?? [:]).allSatisfy({instance($0.key)==nil && (1...999_999).contains($0.value)}) else{throw HostError.invalid("删除墓碑")}
         if let profile=sharedWorkProfile{_=try profile.engine()}
         for (id,profile) in instanceWorkProfiles ?? [:]{
             guard let i=instance(id),package(i.packageID)?.template.composition?.modules.contains(where:{$0.kind.isWork})==true else{throw HostError.invalid("无工作模块的实例班表")};_=try profile.engine()
@@ -194,6 +401,117 @@ struct HostState:Codable,Equatable {
         }
     }
 
+    // Migrate once in the atomic host-state transaction. Preserve the durable
+    // internal ID referenced by already placed widgets, and parameter precedence.
+    @discardableResult mutating func migrateSingleComponents()throws->Bool{
+        guard singleComponentModel != true else{return false}
+        var nextPackages:[ComponentPackage]=[],nextInstances:[InstanceRecord]=[]
+        var aliases=legacyIdentity ?? [:],used=Set<String>()
+        func unique(_ base:String)->String{
+            let safe=String(base.prefix(48));if used.insert(safe).inserted{return safe}
+            var n=2
+            while true{let suffix=" · "+String(n),candidate=String(base.prefix(max(1,48-suffix.count)))+suffix
+                if used.insert(candidate).inserted{return candidate};n+=1}
+        }
+        for original in packages{
+            let rows=instances.filter{$0.packageID==original.id}
+            let sources=rows.isEmpty ? [InstanceRecord(id:UUID(),packageID:original.id,name:original.name,overrides:[:],customDefinitions:[],revision:0)]:rows
+            for (offset,old) in sources.enumerated(){
+                var p=original;var i=old
+                aliases[old.id]=LegacyComponentIdentity(packageID:original.id,packageName:original.name,instanceName:old.name)
+                if offset>0{p.id=UUID();i.packageID=p.id}
+                let name=unique(original.name==old.name ? original.name:original.name+" · "+old.name)
+                p.name=name;i.name=name
+                var vals=componentValues[original.id] ?? [:]
+                vals.merge(old.overrides,uniquingKeysWith:{_,rhs in rhs});i.overrides=vals
+                nextPackages.append(p);nextInstances.append(i)
+            }
+        }
+        packages=nextPackages;instances=nextInstances;componentValues=[:];legacyIdentity=aliases.isEmpty ? nil:aliases;singleComponentModel=true
+        if let selected,instance(selected)==nil{self.selected=instances.first?.id}
+        pending=nil // old staged package ID/name is no longer current; existing receipts stay.
+        bridgeOutbox=Set(instances.map(\.id))
+        try validate();return true
+    }
+    func availableName(_ proposed:String,except:UUID?=nil)->String{
+        let occupied=Set(packages.filter{$0.id != except}.map(\.name))
+        let base=String(proposed.prefix(48));if !occupied.contains(base){return base}
+        var n=2
+        while true{let suffix=" · "+String(n),candidate=String(base.prefix(max(1,48-suffix.count)))+suffix
+            if !occupied.contains(candidate){return candidate};n+=1}
+    }
+    mutating func recordVersions(from previous:HostState,now:Date=Date())throws{
+        guard singleComponentModel == true else{return}
+        var history=versions ?? [:]
+        for old in previous.packages{
+            guard let current=package(old.id) else{history.removeValue(forKey:old.id);continue}
+            if old != current,current.version>old.version {
+                var entries=history[old.id] ?? []
+                if !entries.contains(where:{$0.id==old.version}){entries.insert(.init(savedAt:now,package:old),at:0)}
+                history[old.id]=Array(entries.prefix(5))
+            }
+        }
+        // Bound the entire history by serialized bytes; discard oldest only
+        // after recording the new declaration. Never store actual private inputs.
+        while (try WidgetCodec.encoder().encode(history)).count>8*1_048_576 {
+            guard let oldest=history.flatMap({id,rows in rows.map{(id,$0)}}).min(by:{$0.1.savedAt<$1.1.savedAt}) else{break}
+            history[oldest.0]?.removeAll{$0.id==oldest.1.id}
+            if history[oldest.0]?.isEmpty == true{history.removeValue(forKey:oldest.0)}
+        }
+        versions=history.isEmpty ? nil:history
+    }
+    mutating func restoreDeclaration(_ packageID:UUID,oldVersion:Int)throws{
+        guard let index=packages.firstIndex(where:{$0.id==packageID}),let old=versions?[packageID]?.first(where:{$0.id==oldVersion}),
+              packages[index].version < 999_999 else{throw HostError.unavailable("历史版本不存在或达到上限")}
+        let active=packages[index]
+        var restored=old.package
+        restored.id=active.id;restored.name=active.name;restored.version=active.version+1
+        let work=restored.template.composition?.modules ?? []
+        for i in instances where i.packageID==packageID{
+            if privateMonthlyPay?[i.id] != nil,!work.contains(where:{$0.kind == .earnedToday}){throw HostError.conflict("该版本会移除现有工资设置，请先调整组件")}
+            if instanceWorkProfiles?[i.id] != nil,!work.contains(where:{$0.kind.isWork}){throw HostError.conflict("该版本会移除现有班表，请先调整组件")}
+        }
+        packages[index]=restored;pending=nil
+        try validate() // incompatible current overrides are never discarded silently
+    }
+    mutating func removeComponent(_ id:UUID)throws{
+        guard let p=package(id),let i=instances.first(where:{$0.packageID==p.id}),i.revision<999_999 else{throw HostError.unavailable("组件不存在或达到修订上限")}
+        var tombstones=deletedComponents ?? [:];tombstones[i.id]=max(1,i.revision+1)
+        guard tombstones.count<=512 else{throw HostError.conflict("待清理删除记录已达上限，请先清理桌面旧缓存")}
+        deletedComponents=tombstones
+        packages.removeAll{$0.id==id};instances.removeAll{$0.id==i.id};componentValues.removeValue(forKey:id)
+        versions?.removeValue(forKey:id);legacyIdentity?.removeValue(forKey:i.id);appearances?.removeValue(forKey:i.id);weatherStations?.removeValue(forKey:i.id)
+        instanceWorkProfiles?.removeValue(forKey:i.id);privateMonthlyPay?.removeValue(forKey:i.id)
+        if selected==i.id{selected=instances.first?.id}
+        if lastRequest?.instanceID==i.id{lastRequest=nil}
+        bridgeOutbox?.remove(i.id);bridgeSent?.removeValue(forKey:i.id)
+        pending=nil;pruneGlobals()
+    }
+    mutating func markBridgeChanges(from old:Self){
+        var dirty=bridgeOutbox ?? []
+        for i in instances{
+            var now=i,prior=old.instance(i.id);now.revision=0;prior?.revision=0
+            if prior != now || package(i.packageID) != old.package(i.packageID) ||
+                globalValues != old.globalValues || componentValues[i.packageID] != old.componentValues[i.packageID] ||
+                sharedWorkProfile != old.sharedWorkProfile || instanceWorkProfiles?[i.id] != old.instanceWorkProfiles?[i.id] ||
+                privateMonthlyPay?[i.id] != old.privateMonthlyPay?[i.id] || appearances?[i.id] != old.appearances?[i.id] || weatherStations?[i.id] != old.weatherStations?[i.id]{
+                dirty.insert(i.id)
+            }
+        }
+        bridgeOutbox=Set(dirty.filter{instance($0) != nil})
+    }
+    mutating func prepareBridge(_ id:UUID,now:Date=Date())throws->StagedPublication{
+        guard let index=instances.firstIndex(where:{$0.id==id}),let p=package(instances[index].packageID) else{throw HostError.unavailable("组件不存在")}
+        let i=instances[index];guard i.revision<999_999 else{throw HostError.invalid("修订号上限")}
+        let revision=i.revision+1,publication=UUID()
+        var plan=try WidgetCompiler.compile(package:p,instance:i,globals:globalValues,component:componentValues[p.id] ?? [:],revision:revision,publicationID:publication,createdAt:now,workProfile:instanceWorkProfiles?[id] ?? sharedWorkProfile,monthlyPay:privateMonthlyPay?[id])
+        plan.appearance=appearances?[id];plan.legacyPackageID=legacyIdentity?[id]?.packageID;plan.weatherStation=weatherStations?[id]
+        let data=try WidgetCodec.encodePlan(plan)
+        let req=PublicationRequest(instanceID:id,revision:revision,publicationID:publication,byteCount:data.count,sha256:WidgetCodec.sha256(data),stagedAt:now)
+        instances[index].revision=revision
+        if pending?.request.instanceID==id{pending=nil}
+        return .init(request:req,data:data)
+    }
     // v0.1 permitted a title binding to opt into global sharing. Preserve
     // its existing effective value in the component layer before removing
     // that permission; never change IDs, instance overrides, cached or
@@ -233,8 +551,9 @@ struct HostState:Codable,Equatable {
             let i=instances[j]
             guard i.revision<999_999 else{throw HostError.invalid("实例版本上限")}
             let revision=i.revision+1, publication=UUID()
-            let plan=try WidgetCompiler.compile(package:p,instance:i,globals:globalValues,component:componentValues[p.id] ?? [:],
+            var plan=try WidgetCompiler.compile(package:p,instance:i,globals:globalValues,component:componentValues[p.id] ?? [:],
                                                 revision:revision,publicationID:publication,createdAt:now,workProfile:instanceWorkProfiles?[i.id] ?? sharedWorkProfile,monthlyPay:privateMonthlyPay?[i.id])
+            plan.appearance=appearances?[i.id];plan.legacyPackageID=legacyIdentity?[i.id]?.packageID;plan.weatherStation=weatherStations?[i.id]
             let bytes=try WidgetCodec.encodePlan(plan)
             let r=PublicationRequest(instanceID:i.id,revision:revision,publicationID:publication,byteCount:bytes.count,sha256:WidgetCodec.sha256(bytes),stagedAt:now)
             staged=StagedPublication(request:r,data:bytes)
@@ -272,14 +591,15 @@ struct HostDiskStore {
         if !FileManager.default.fileExists(atPath:file.path){
             // New installations start without user-created projects. Existing
             // files (including all previously imported examples) are untouched.
-            let initial=HostState();try save(initial);return initial
+            var initial=HostState();initial.singleComponentModel=true;try save(initial);return initial
         }
         let data=try AtomicFiles.read(file,maxBytes:HostLimits.maxHostStateBytes)
-        try WidgetCodec.inspectJSON(data,maxNodes:150_000)
+        try WidgetCodec.inspectJSON(data,maxNodes:700_000)
         var state=try WidgetCodec.decoder().decode(HostState.self,from:data)
         let migrated=try state.migrateTitleScopes()
         try state.validate()
-        if migrated {try save(state)}
+        let split=try state.migrateSingleComponents()
+        if migrated || split {try save(state)}
         return state
     }
     func save(_ state:HostState)throws {
@@ -298,13 +618,110 @@ enum HostRepository {
         guard let base=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first else{throw HostError.io("主应用目录")}
         return HostDiskStore(root:base.appendingPathComponent("WidgetHostMVP",isDirectory:true))
     }
-    static func load()throws->HostState { try q.sync{try store().load()} }
+    private static var lastAutoPass=Date.distantPast
+    static func load()throws->HostState { try q.sync{
+        let disk=try store();var s=try disk.load()
+        if Date().timeIntervalSince(lastAutoPass)>30{syncBridge(&s,disk:disk)}
+        return s
+    } }
+    private static func syncBridge(_ s:inout HostState,disk:HostDiskStore,priority:UUID?=nil){
+        lastAutoPass=Date()
+        guard LocalSnapshotBridge.canAttempt else{return}
+        for i in s.instances{
+            if let p=s.package(i.packageID),p.template.composition?.modules.contains(where:{$0.kind.isWork})==true,
+               let last=s.bridgeSent?[i.id],Date().timeIntervalSince(last.requestedAt)>48*3600{
+                s.bridgeOutbox=s.bridgeOutbox ?? [];s.bridgeOutbox?.insert(i.id)
+            }
+        }
+        // Cleanup only payloads whose exact revision+hash were consumed.
+        for id in Array(s.bridgeSent?.keys ?? Dictionary<UUID,PublicationReceipt>().keys){try? LocalSnapshotBridge.cleanupAcknowledged(id)}
+        for (id,revision) in s.deletedComponents ?? [:]{
+            if let ack=LocalSnapshotBridge.receipt(id),ack.revision==revision,ack.deleted{
+                try? LocalSnapshotBridge.cleanupAcknowledged(id);s.deletedComponents?.removeValue(forKey:id)
+            }
+        }
+        let records=s.instances.compactMap{i -> CatalogRecord? in
+            guard let p=s.package(i.packageID) else{return nil}
+            return .init(packageID:p.id,packageName:p.name,instanceID:i.id,instanceName:i.name)
+        }
+        do{try LocalSnapshotBridge.publishCatalog(records);LocalSnapshotBridge.recordCatalogFailure(false)}catch{LocalSnapshotBridge.recordCatalogFailure(true)}
+        var changed=false
+        let ready=(s.bridgeOutbox ?? []).sorted{a,b in
+            if a==priority{return b != priority}
+            if b==priority{return false}
+            return a.uuidString<b.uuidString
+        }
+        for id in ready{
+            let attempt=UUID(),now=Date()
+            do{
+                let staged=try s.prepareBridge(id,now:now)
+                // Persist revision before exposing it to the other process.
+                try disk.save(s)
+                let r=staged.request
+                let e=LocalBridgeEnvelope(instanceID:id,revision:r.revision,sha256:r.sha256,data:staged.data,publicationID:r.publicationID)
+                try LocalSnapshotBridge.publish(e)
+                s.bridgeSent=s.bridgeSent ?? [:]
+                s.bridgeSent?[id]=PublicationReceipt(instanceID:id,revision:r.revision,publicationID:r.publicationID,byteCount:r.byteCount,sha256:r.sha256,requestedAt:now)
+                s.bridgeOutbox?.remove(id)
+                try disk.save(s);changed=true
+                HostPublicationDiagnostics.record(.init(attemptID:attempt,instanceID:id,startedAt:now,updatedAt:Date(),phase:.bridgeQueued,revision:r.revision))
+            }catch{
+                let reason=PublicationAttempt.Phase.failure(error)
+                HostPublicationDiagnostics.record(.init(attemptID:attempt,instanceID:id,startedAt:now,updatedAt:Date(),phase:reason == .capacity ? .capacity:.bridgeFailed))
+            }
+        }
+        try? disk.save(s)
+        if changed{LocalSnapshotBridge.requestReloads()}
+    }
+    static func retryBridge(_ id:UUID)throws->HostState{
+        try q.sync{
+            let disk=try store();var s=try disk.load()
+            guard s.instance(id) != nil else{throw HostError.unavailable("组件不存在")}
+            s.bridgeOutbox=s.bridgeOutbox ?? [];s.bridgeOutbox?.insert(id)
+            try disk.save(s);syncBridge(&s,disk:disk,priority:id);return s
+        }
+    }
+    static func prioritizeBridgeIfPending(_ id:UUID){
+        guard ProcessIdentity.isHost else{return}
+        try? q.sync{
+            let disk=try store();var s=try disk.load()
+            guard s.bridgeOutbox?.contains(id)==true,Date().timeIntervalSince(lastAutoPass)>3 else{return}
+            syncBridge(&s,disk:disk,priority:id)
+        }
+    }
+    static func deleteComponent(_ componentID:UUID)throws->HostState{
+        try q.sync{
+            let disk=try store();var s=try disk.load()
+            guard let row=s.instances.first(where:{$0.packageID==componentID}),row.revision<999_999 else{throw HostError.unavailable("组件不存在")}
+            // Refuse to remove host data if we cannot create a signed
+            // tombstone. The previous private snapshot remains visible until
+            // extension has truly acknowledged its removal.
+            let next=max(1,row.revision+1)
+            let deletion=LocalBridgeEnvelope(instanceID:row.id,revision:next,sha256:WidgetCodec.sha256(Data()),data:nil,publicationID:nil)
+            // Preflight the *complete* new state before any shared side effect.
+            // If the eventual atomic disk write fails, the same revision/digest
+            // can be retried safely; do not claim the host record was removed.
+            var updated=s
+            try updated.removeComponent(componentID);try updated.validate()
+            guard try WidgetCodec.encoder().encode(updated).count<=HostLimits.maxHostStateBytes else{throw HostError.invalid("本机删除状态容量")}
+            try LocalSnapshotBridge.publish(deletion)
+            do{try disk.save(updated)}
+            catch{
+                LocalSnapshotBridge.requestReloads()
+                throw HostError.io("桌面删除已请求，但本机记录未保存。请重试删除；不会恢复旧桌面数据")
+            }
+            s=updated;syncBridge(&s,disk:disk);LocalSnapshotBridge.requestReloads();return s
+        }
+    }
     @discardableResult static func update(_ mutate:(inout HostState)throws->Void)throws->HostState {
         try q.sync {
             let disk=try store()
-            var s=try disk.load()
+            var s=try disk.load();let previous=s
             try mutate(&s)
+            try s.recordVersions(from:previous)
+            s.markBridgeChanges(from:previous)
             try disk.save(s)
+            syncBridge(&s,disk:disk)
             return s
         }
     }
@@ -314,7 +731,7 @@ enum HostRepository {
         try q.sync {
             let disk=try store()
             var state=try disk.load()
-            guard let instance=state.instance(instanceID),expectedPackageID==nil || instance.packageID==expectedPackageID else{throw HostError.invalid("所选实例不属于该组件，请重新选择")}
+            guard let instance=state.instance(instanceID),expectedPackageID==nil || instance.packageID==expectedPackageID || state.legacyIdentity?[instanceID]?.packageID==expectedPackageID else{throw HostError.invalid("所选实例不属于该组件，请重新选择")}
             let pending=try state.stageAndRequest(instanceID:instanceID)
             try disk.save(state)
             return pending

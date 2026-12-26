@@ -34,19 +34,19 @@ private enum ParamScope: String, CaseIterable, Identifiable {
     case global, component, instance
     var id: String { rawValue }
     var title: String {
-        switch self { case .global: "通用"; case .component: "按组件"; case .instance: "按实例" }
+        switch self { case .global: "全局参数"; case .component: "此组件"; case .instance: "此组件参数" }
     }
     var description: String {
         switch self {
-        case .global: "统一设置颜色等可共享属性。已单独设置的组件或实例保持原值。"
-        case .component: "选中一个组件，修改它的名称和所有实例共享的参数。"
-        case .instance: "先选组件，再选具体实例。同一个组件可有多个不同配置。"
+        case .global: "统一设置允许继承的属性。已单独设置的组件保持原值。"
+        case .component: "选择组件并修改它的独立参数。"
+        case .instance: "每个组件都有独立参数。需要另一组设置时，复制为新组件。"
         }
     }
 }
 
 private func chineseSource(_ s: ParameterSource) -> String {
-    switch s { case .instance: "此实例"; case .component: "组件设置"; case .global: "通用设置"; case .schema: "默认值" }
+    switch s { case .instance: "此组件参数"; case .component: "组件设置"; case .global: "通用设置"; case .schema: "默认值" }
 }
 private func chineseType(_ t: ParameterType) -> String {
     switch t { case .text: "文本"; case .number: "数字"; case .boolean: "开关"; case .option: "选项"; case .date: "日期"; case .color: "颜色" }
@@ -89,12 +89,10 @@ struct HostCompositionSample:View {
         Color.clear.aspectRatio(w/h,contentMode:.fit)
             .overlay{GeometryReader{g in
                 let scale=min(g.size.width/w,g.size.height/h)
-                VStack(alignment:.leading,spacing:2){
-                    NativeRenderView(plan:plan,mode:.widget)
-                        .frame(width:w-32,height:h-46)
-                    HStack{Spacer();Image(systemName:"arrow.trianglehead.clockwise").font(.system(size:9)).opacity(0.6)}
-                        .foregroundStyle(ThemeColor.foreground(plan.background)).frame(height:12)
-                }.padding(16).frame(width:w,height:h)
+                NativeRenderView(plan:plan,mode:.widget)
+                    .environment(\.desktopNativeCanvas,true)
+                    .environment(\.desktopArtworkFooterInset,0)
+                    .frame(width:w,height:h)
                     .background(ThemeColor.color(plan.background))
                     .clipShape(RoundedRectangle(cornerRadius:24))
                     .scaleEffect(scale,anchor:.topLeading)
@@ -163,7 +161,7 @@ private struct PackageChooser: View {
                             PackageThumb(store:store,package:p,size:104)
                             Text(p.name).font(.footnote.weight(active ? .semibold:.medium)).lineLimit(1)
                                 .foregroundStyle(active ? hostAccent:.primary)
-                            Text("\(store.instances.filter{$0.packageID==p.id}.count) 个实例").font(.caption2).foregroundStyle(.secondary)
+                            Text("独立组件").font(.caption2).foregroundStyle(.secondary)
                         }.padding(8).frame(width:124,alignment:.leading)
                             .background(.background,in:RoundedRectangle(cornerRadius:18))
                             .overlay(alignment:.topTrailing){if active{Image(systemName:"checkmark.circle.fill").font(.title3).symbolRenderingMode(.palette).foregroundStyle(.white,hostAccent).padding(4)}}
@@ -197,6 +195,8 @@ private extension View {
 @MainActor
 struct HostUI: View {
     @ObservedObject var store: HostStore
+    @State private var openedComponent:UUID?
+    @State private var linkPresented=false
     @State private var tab: HostTab = ["global","instance","component","custom","color"].contains(SimulatorPreviewSelection.page) ? .parameters : (["settings","capabilities","data"].contains(SimulatorPreviewSelection.page) ? .settings:.library)
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     var body: some View {
@@ -209,6 +209,11 @@ struct HostUI: View {
                 .tabItem { Label("设置",systemImage:"gearshape") }.tag(HostTab.settings)
         }
         .tint(hostAccent)
+        .onOpenURL{url in
+            guard url.scheme==ProcessIdentity.hostBundleID,url.host=="component",let id=UUID(uuidString:String(url.path.dropFirst())),store.instances.contains(where:{$0.id==id}) else{return}
+            openedComponent=id;linkPresented=true
+        }
+        .sheet(isPresented:$linkPresented){if let id=openedComponent{NavigationStack{InstanceDetailPage(store:store,instanceID:id)}}}
         .onReceive(NotificationCenter.default.publisher(for:.widgetHostPublicationChanged).receive(on:DispatchQueue.main)){_ in store.refresh()}
     }
 }
@@ -249,7 +254,8 @@ private struct LibraryPage: View {
         ScrollView {
             VStack(alignment:.leading,spacing:20) {
                 HStack(alignment:.top) {
-                    HostPageTitle(title:"组件库",subtitle:"\(store.packages.count) 个组件 · \(store.instances.count) 个实例")
+                    HostPageTitle(title:"组件库",subtitle:"\(store.packages.count) 个独立组件")
+                    if store.componentDeletionPending()>0{Label("有 \(store.componentDeletionPending()) 个删除待桌面确认，旧画面可能暂留",systemImage:"clock").font(.caption).foregroundStyle(.orange)}
                     Spacer(minLength:8)
                     HStack(spacing:8) {
                         Button {
@@ -344,7 +350,7 @@ private struct LibraryPage: View {
                         Image(systemName:"slider.horizontal.3").font(.title2).foregroundStyle(hostAccent).frame(width:42)
                         VStack(alignment:.leading,spacing:5) {
                             Text("参数设置").font(.headline).foregroundStyle(.primary)
-                            Text("通用 · 按组件 · 按实例").font(.subheadline).foregroundStyle(.secondary)
+                            Text("全局参数 · 此组件参数").font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
@@ -419,14 +425,14 @@ private struct LibraryCard: View {
                 RoundedRectangle(cornerRadius:24).fill(Color(uiColor:.secondarySystemGroupedBackground))
                     .aspectRatio(wide ? 2.0 : 1.0,contentMode:.fit)
                     .frame(maxWidth:.infinity)
-                    .overlay { VStack(spacing:7) { Image(systemName:"square.dashed").font(.title2);Text(instances.isEmpty ? "暂无实例" : "渲染配置待修正").font(.caption) }.foregroundStyle(.secondary) }
+                    .overlay { VStack(spacing:7) { Image(systemName:"square.dashed").font(.title2);Text(instances.isEmpty ? "组件待初始化" : "渲染配置待修正").font(.caption) }.foregroundStyle(.secondary) }
             }
             HStack(alignment:.firstTextBaseline) {
                 Text(package.name).font(.headline).lineLimit(1)
                 Spacer(minLength:2)
                 if wide { Text("中号").font(.caption).foregroundStyle(hostAccent).padding(.horizontal,10).padding(.vertical,5).background(hostAccent.opacity(0.10),in:Capsule()) }
             }
-            Text("\(instances.count) 个实例 · \(package.template.kind == .composition ? "模块组合" : (package.template.kind == .rainWindow && package.poster == nil ? "动画预览" : "静态组件"))")
+            Text("\(package.template.kind == .composition ? "模块组合" : (package.template.kind == .rainWindow && package.poster == nil ? "动画预览" : "静态组件"))")
                 .font(.caption).foregroundStyle(.secondary).lineLimit(2)
         }
     }
@@ -619,7 +625,7 @@ private struct CuratedPetWizard:View{
                 if message==nil{ProgressView().frame(width:158,height:158)}
                 else{ContentUnavailableView("预览不可用",systemImage:"exclamationmark.triangle").frame(minHeight:158)}
             }
-            Text("小号桌面预览 · 已预留系统边距与收据栏")
+            Text("小号桌面预览 · 按实际桌面比例")
                 .font(.caption2).foregroundStyle(.secondary)
             Label("真实本机数据 · 排版预览（桌面适用时播放）",systemImage:"checkmark.shield")
                 .font(.caption2).foregroundStyle(.secondary)
@@ -628,7 +634,7 @@ private struct CuratedPetWizard:View{
     private var animalPicker:some View{
         VStack(alignment:.leading,spacing:13){
             Text("动物和画风").font(.headline)
-            if original != nil{Text(animal==nil ? "保留当前插画。选择下方动物后才会替换所有实例共享的素材。":"保存后替换组件共享插画，现有实例与数据不变。").font(.caption).foregroundStyle(.secondary)}
+            if original != nil{Text(animal==nil ? "保留当前插画。选择下方动物后才会替换所有组件设置的素材。":"保存后替换组件共享插画，当前组件的独立设置与数据不变。").font(.caption).foregroundStyle(.secondary)}
             Picker("画风",selection:$finish){
                 ForEach(AnimalFinish.allCases){Text($0.label).tag($0)}
             }.pickerStyle(.segmented)
@@ -664,11 +670,11 @@ private struct CuratedPetWizard:View{
             Text("原小猪、企鹅、水獭使用已验证的原色逐姿态动画；精品工作主题的对应毛绒伙伴按班表自动播放：企鹅工作时踏步，下班、午休和休息日自然打游戏。其他画风保持原图；桌面编辑中可选静态或原示例的动作预览（不代表真实状态）。低电量/减少动态效果下优先完整静态。水獭天气示例的雨为本地动效，不是实时天气。")
                 .font(.caption).foregroundStyle(.secondary)
             #if DEBUG && SUNWIDGET_GLASS_CANDIDATE
-            Text("透明玻璃、折射玻璃是独立的桌面组件；从系统组件库添加对应材质，再选择组件和实例。不必改变桌面图标。")
+            Text("隔离验收包保留独立玻璃对照；正式包单一入口只支持普通与跟随系统外观。")
                 .font(.caption).foregroundStyle(.secondary)
             #endif
             if original != nil{
-                Text("修改组件默认配色。已有组件或实例颜色覆盖保留原值；在参数页可恢复默认。")
+                Text("修改组件默认配色。已有组件或组件颜色覆盖保留原值；在参数页可恢复默认。")
                     .font(.caption).foregroundStyle(.secondary)
             }
             HStack(spacing:10){
@@ -693,13 +699,13 @@ private struct CuratedPetWizard:View{
                 VStack(alignment:.leading,spacing:8){
                     Text("组件名称").font(.headline)
                     TextField("输入你的组件名称",text:$name).textFieldStyle(.roundedBorder)
-                    Text("名称只用于组件库和实例选择，不替换画面上的数据文字。").font(.caption).foregroundStyle(.secondary)
+                    Text("名称只用于组件库和组件选择，不替换画面上的数据文字。").font(.caption).foregroundStyle(.secondary)
                 }.hostPanel()
                 animalPicker
                 palettePicker
                 VStack(alignment:.leading,spacing:8){
                     Label("数据与班表",systemImage:theme.icon).font(.headline)
-                    Text(original != nil ? "班表和月薪按实例单独设置。这里不会更改任何已有实例的私有数据。" : theme == .savings ? "创建后填写当前实例的月薪与班表。未设置的值不会用示例金额代替。":"创建后核对工作日与工作时段。本机班表之外的时刻不会继续累计。")
+                    Text(original != nil ? "班表和月薪按组件单独设置。这里不会更改任何已有组件的私有数据。" : theme == .savings ? "创建后填写当前组件的月薪与班表。未设置的值不会用示例金额代替。":"创建后核对工作日与工作时段。本机班表之外的时刻不会继续累计。")
                         .font(.footnote).foregroundStyle(.secondary)
                     Text("只保存在本机，无需访问银行、日历或网络。").font(.caption).foregroundStyle(.secondary)
                 }.hostPanel()
@@ -874,130 +880,19 @@ private struct ImportReviewSheet: View {
 }
 
 @MainActor
-private struct PackageDetailPage: View {
-    @Environment(\.dismiss) private var dismiss
-    @ObservedObject var store: HostStore
-    let packageID: UUID
-    @State private var editSource = false
-    @State private var editTheme=false
-    @State private var createInstance = false
-    @State private var rename = false
-    @State private var delete = false
-    @State private var exportConfirm = false
-    @State private var exporting = false
-    @State private var document: WidgetPackageDocument?
-    @State private var issue:String?
-    var body: some View {
-        Group {
-            if let p=store.package(for:packageID) {
-                let instances=store.instances.filter{$0.packageID==packageID}
-                ScrollView {
-                    VStack(alignment:.leading,spacing:18) {
-                        Button{rename=true}label:{Label("修改组件名称",systemImage:"pencil").frame(maxWidth:.infinity,alignment:.leading)}
-                            .buttonStyle(.bordered).accessibilityLabel("修改组件名称：" + p.name)
-                        if p.template.composition?.layout == .petScene{
-                            Button{editTheme=true}label:{Label("主题设置",systemImage:"pawprint").frame(maxWidth:.infinity,alignment:.leading)}
-                                .buttonStyle(.glassProminent).controlSize(.large)
-                        }
-                        Text(p.summary).font(.subheadline).foregroundStyle(.secondary)
-                        if let instance=instances.first, let plan=store.renderPlan(for:instance.id) {
-                            if plan.kind == .composition {
-                                let wide=isWidePackage(p)
-                                HostCompositionSample(plan:plan,logicalSize:hostSampleSize(wide:wide)).frame(maxWidth:.infinity)
-                                Label(wide ? "中号尺寸示意 · 已预留系统边距和收据栏":"小号尺寸示意 · 已预留系统边距和收据栏",systemImage:"iphone")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }else{
-                            NativeRenderView(plan:plan,mode:.appPreview).aspectRatio(isWidePackage(p) ? 2.0:1.0,contentMode:.fit).frame(maxWidth:.infinity)
-                                .clipShape(RoundedRectangle(cornerRadius:26))
-                            Label("App 内实际渲染预览 · 桌面效果待本次发布",systemImage:"iphone")
-                                .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        if let issue { ErrorBanner(message:issue,dismiss:{self.issue=nil}) }
-                        HStack {
-                            Text("独立实例").font(.title3.weight(.semibold))
-                            Spacer()
-                            Button { createInstance=true } label: { Label("新增",systemImage:"plus") }.buttonStyle(.glass)
-                        }
-                        VStack(spacing:0) {
-                            if instances.isEmpty { Text("创建一个独立实例后可配置参数并准备发布。").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading) }
-                            ForEach(instances) { r in
-                                NavigationLink { InstanceDetailPage(store:store,instanceID:r.id) } label: {
-                                    HStack(alignment:.center) {
-                                        PackageThumb(store:store,package:p,instanceID:r.id,size:56)
-                                        VStack(alignment:.leading,spacing:4) {
-                                            Text(r.name).font(.headline)
-                                            Text("修订 \(r.revision) · \(r.overrides.count) 个覆盖").font(.caption).foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
-                                        Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)
-                                    }.frame(minHeight:54)
-                                }.buttonStyle(.plain)
-                                if r.id != instances.last?.id { Divider() }
-                            }
-                        }.hostPanel()
-                        VStack(spacing:10) {
-                            Button {editSource=true} label:{Label("高级编辑 · 自由组装与代码",systemImage:"hammer").frame(maxWidth:.infinity)}.buttonStyle(.glass)
-                            Button {
-                                perform { try store.duplicatePackage(packageID) }
-                            } label: {Label("复制为新项目",systemImage:"plus.square.on.square").frame(maxWidth:.infinity)}.buttonStyle(.glass)
-                            Button {exportConfirm=true} label:{Label("导出包定义",systemImage:"square.and.arrow.up").frame(maxWidth:.infinity)}.buttonStyle(.glass)
-                        }.controlSize(.large)
-                    }.padding(18)
-                }.hostPageBackground()
-                .navigationTitle(p.name)
-                .toolbar(.visible,for:.navigationBar)
-                .toolbar { ToolbarItem(placement:.primaryAction) {
-                    Menu {
-                        Button("重命名",systemImage:"pencil") {rename=true}
-                        Button("删除项目",systemImage:"trash",role:.destructive) {delete=true}
-                    } label:{Image(systemName:"ellipsis.circle")}
-                }}
-                .sheet(isPresented:$editSource) { WorkshopEditorView(store:store,componentID:p.id) }
-                .sheet(isPresented:$editTheme){
-                    if let latest=store.package(for:packageID),
-                       let kind=latest.template.composition?.modules.first?.kind,kind.isWork{
-                        NavigationStack{
-                            CuratedPetWizard(store:store,theme:kind == .earnedToday ? .savings:.clockOut,original:latest,onCreated:{_ in editTheme=false})
-                                .toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){editTheme=false}}}
-                        }
-                    }
-                }
-                .sheet(isPresented:$createInstance) {
-                    NameSheet(title:"新增实例",initial:p.name+" \(instances.count+1)") { n in
-                        try store.createInstance(packageID:packageID,name:n)
-                    }
-                }
-                .sheet(isPresented:$rename) {
-                    NameSheet(title:"修改组件名称",initial:p.name,help:NameSheet.componentHelp) { n in try store.renamePackage(packageID,name:n) }
-                }
-                .confirmationDialog("删除项目？",isPresented:$delete,titleVisibility:.visible) {
-                    Button("删除空项目",role:.destructive) {
-                        perform { try store.deletePackage(packageID) }; if store.package(for:packageID)==nil {dismiss()}
-                    }.disabled(!instances.isEmpty)
-                    Button("取消",role:.cancel){}
-                } message: {Text(instances.isEmpty ? "将删除空项目。此前已发布的扩展副本与缓存不会自动清除，可能长期显示；请手动移除或重新配置对应组件。" : "此项目还有 \(instances.count) 个实例。请先在实例详情逐一处理，再删除项目。")}
-                .confirmationDialog("导出包定义？",isPresented:$exportConfirm,titleVisibility:.visible) {
-                    Button("导出") {
-                        do {document=WidgetPackageDocument(data:try PackageImport.encoded(p));exporting=true}
-                        catch{issue=error.localizedDescription}
-                    }
-                    Button("取消",role:.cancel){}
-                } message:{Text("导出包含名称、声明式结构、定义默认值及静态素材；不包含实例、组件或全局覆盖与日志。请确认默认值、固定模块文字及图片本身不含隐私。")}
-                .fileExporter(isPresented:$exporting,document:document,contentType:.widgetPackage,defaultFilename:p.name.replacingOccurrences(of:"/",with:"_").replacingOccurrences(of:"\\",with:"_")+".wpack") { result in
-                    if case .failure(let e)=result {issue=e.localizedDescription}
-                }
-            } else { ContentUnavailableView("项目已删除",systemImage:"folder.badge.questionmark") }
-        }
-    }
-    private func perform(_ action:() throws->Void) {
-        do {try action();issue=nil} catch{issue=error.localizedDescription}
+private struct PackageDetailPage:View{
+    @ObservedObject var store:HostStore
+    let packageID:UUID
+    var body:some View{
+        if let record=store.instances.first(where:{$0.packageID==packageID}){
+            InstanceDetailPage(store:store,instanceID:record.id)
+        }else{ContentUnavailableView("组件不存在",systemImage:"square.dashed")}
     }
 }
 
 private struct NameSheet: View {
-    static let componentHelp="用于识别组件库中的项目。不会修改各实例的名称，也不会替换画面里的文字。"
-    static let instanceHelp="用于区分同一组件的不同实例。不会修改组件名称或画面里的文字；已添加的桌面实例需重新同步。"
+    static let componentHelp="用于识别组件库和桌面编辑中的组件，不替换画面中的数据文字。"
+    static let instanceHelp=componentHelp
     @Environment(\.dismiss) private var dismiss
     @FocusState private var fieldFocused:Bool
     let title:String,help:String
@@ -1005,7 +900,7 @@ private struct NameSheet: View {
     @State private var name:String
     @State private var message:String?
     private var trimmed:String{name.trimmingCharacters(in:.whitespacesAndNewlines)}
-    init(title:String,initial:String,help:String="用于在组件的实例列表中区分这个实例。",onSave:@escaping(String)throws->Void){
+    init(title:String,initial:String,help:String="用于在组件库中区分这个组件。",onSave:@escaping(String)throws->Void){
         self.title=title;self.help=help;self.onSave=onSave;_name=State(initialValue:initial)
     }
     private func save(){
@@ -1080,7 +975,7 @@ private struct ParameterValueRow: View {
 private struct ParameterCenterPage: View {
     @ObservedObject var store:HostStore
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
-    @State private var scope:ParamScope = ["instance","custom"].contains(SimulatorPreviewSelection.page) ? .instance : (SimulatorPreviewSelection.page=="component" ? .component:.global)
+    @State private var scope:ParamScope = ["instance","custom"].contains(SimulatorPreviewSelection.page) ? .instance : (SimulatorPreviewSelection.page=="component" ? .instance:.global)
     @State private var packageID:UUID?
     @State private var instancePackageID:UUID?
     @State private var instanceID:UUID?
@@ -1117,9 +1012,9 @@ private struct ParameterCenterPage: View {
     var body:some View {
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
-                HostPageTitle(title:"参数中心",subtitle:"设置共享值，也为每个实例保留自己的样式")
+                HostPageTitle(title:"参数中心",subtitle:"全局继承与每个独立组件的设置")
                 HStack(spacing:0) {
-                    ForEach(ParamScope.allCases){item in
+                    ForEach([ParamScope.global,.instance]){item in
                         Button {
                             withAnimation(reducedMotion ? nil:.smooth(duration:0.26)){scope=item}
                         } label:{Text(item.title).font(.subheadline.weight(scope==item ? .semibold:.regular))
@@ -1138,7 +1033,7 @@ private struct ParameterCenterPage: View {
                     }
                 }.id(scope).transition(reducedMotion ? .identity:.opacity.combined(with:.offset(y:5)))
                 DisclosureGroup("参数继承规则") {
-                    Text("实例设置优先于组件设置，其次通用设置，最后是组件定义默认值。只有声明中允许通用共享的同一字段才跨组件作用。恢复继承清除这一层的覆盖，不会清空数据。")
+                    Text("此组件设置优先，其次是全局设置，最后是定义默认值。只有明确允许共享的字段才会继承全局值。恢复继承不会清空数据。")
                         .font(.footnote).foregroundStyle(.secondary).padding(.top,7)
                 }.font(.subheadline).hostPanel(17)
             }.padding(.horizontal,18).padding(.top,12).padding(.bottom,82)
@@ -1147,14 +1042,14 @@ private struct ParameterCenterPage: View {
         .sheet(isPresented:$custom){if let id=chosenInstance {CustomParameterSheet{d in try store.addCustomParameter(instanceID:id,definition:d)}}}
         .sheet(item:$workTarget){WorkSettingsSheet(store:store,target:$0)}
         .sheet(isPresented:$renamePackage){if let id=chosenPackage,let p=store.package(for:id){NameSheet(title:"修改组件名称",initial:p.name,help:NameSheet.componentHelp){n in try store.renamePackage(id,name:n)}}}
-        .sheet(isPresented:$renameInstance){if let id=chosenInstance,let r=store.instances.first(where:{$0.id==id}){NameSheet(title:"修改实例名称",initial:r.name,help:NameSheet.instanceHelp){n in try store.renameInstance(id,name:n)}}}
-        .sheet(isPresented:$createInstance){if let id=chosenInstancePackage,let p=store.package(for:id){NameSheet(title:"新增独立实例",initial:p.name+" \(groupInstances.count+1)"){n in
+        .sheet(isPresented:$renameInstance){if let id=chosenInstance,let r=store.instances.first(where:{$0.id==id}){NameSheet(title:"修改组件名称",initial:r.name,help:NameSheet.instanceHelp){n in try store.renameInstance(id,name:n)}}}
+        .sheet(isPresented:$createInstance){if let id=chosenInstancePackage,let p=store.package(for:id){NameSheet(title:"新增独立组件",initial:p.name+" \(groupInstances.count+1)"){n in
             try store.createInstance(packageID:id,name:n);instanceID=store.selectedInstanceID
         }}}
         .confirmationDialog("移除此自定义字段？",isPresented:$confirmDelete,titleVisibility:.visible) {
             Button("移除",role:.destructive){if let id=chosenInstance,let def=pendingDelete {do{try store.removeCustomParameter(instanceID:id,id:def.id)}catch{message=error.localizedDescription}}}
             Button("取消",role:.cancel){}
-        } message:{Text("移除本实例字段及其值；若模板引用此字段，保留声明中的回退值。")}
+        } message:{Text("移除此组件字段及其值；若模板引用此字段，保留声明中的回退值。")}
         .onAppear {
             if SimulatorPreviewSelection.page=="color",!didPreviewColor,let d=globalDefinitions.first(where:{$0.type == .color}) {
                 didPreviewColor=true
@@ -1186,7 +1081,7 @@ private struct ParameterCenterPage: View {
             Text("选择组件").font(.headline.weight(.medium))
             PackageChooser(store:store,selected:id){packageID=$0}
             Button{renamePackage=true}label:{HStack{Text("组件名称").font(.subheadline.weight(.medium));Spacer();Text(p.name).foregroundStyle(.secondary);Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)}.frame(minHeight:37)}.buttonStyle(.plain).hostPanel(17)
-            HStack{Text("组件参数").font(.headline.weight(.medium));Spacer();Text("\(store.instances.filter{$0.packageID==id}.count) 个实例可继承").font(.caption).foregroundStyle(.secondary)}
+            HStack{Text("组件参数").font(.headline.weight(.medium));Spacer();Text("\(store.instances.filter{$0.packageID==id}.count) 个组件可继承").font(.caption).foregroundStyle(.secondary)}
             let overrides=store.componentOverrides(for:id)
             VStack(spacing:0){
                 ForEach(p.parameters){d in
@@ -1204,32 +1099,13 @@ private struct ParameterCenterPage: View {
     }
     @ViewBuilder private var instanceContent:some View {
         if let package=chosenInstancePackage.flatMap({store.package(for:$0)}) {
-            Text("1. 选择组件").font(.headline.weight(.medium))
+            Text("选择组件").font(.headline.weight(.medium))
             PackageChooser(store:store,selected:package.id){id in instancePackageID=id;instanceID=store.instances.first(where:{$0.packageID==id})?.id;if let instanceID{store.selectedInstanceID=instanceID}}
-            HStack {
-                Text("2. 选择实例").font(.headline.weight(.medium));Spacer()
-                Button{createInstance=true}label:{Label("新增",systemImage:"plus")}.buttonStyle(.glass)
-            }
-            VStack(spacing:8) {
-                ForEach(groupInstances){r in
-                    let isSelected=chosenInstance==r.id
-                    Button{withAnimation(reducedMotion ? nil:.smooth(duration:0.22)){instanceID=r.id;store.selectedInstanceID=r.id}}label:{
-                        HStack(spacing:12) {
-                            PackageThumb(store:store,package:package,instanceID:r.id,size:58)
-                            VStack(alignment:.leading,spacing:4){Text(r.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary);Text("\(r.overrides.count) 个单独设置 · \(r.customDefinitions.count) 个自定义字段").font(.caption2).foregroundStyle(.secondary)}
-                            Spacer(minLength:3)
-                            Image(systemName:isSelected ? "checkmark.circle.fill":"circle").font(.title3).foregroundStyle(isSelected ? hostAccent:Color.secondary.opacity(0.35))
-                        }.padding(8).frame(maxWidth:.infinity,alignment:.leading).background(.background,in:RoundedRectangle(cornerRadius:17))
-                            .overlay{RoundedRectangle(cornerRadius:17).strokeBorder(isSelected ? hostAccent.opacity(0.65):Color.clear,lineWidth:1.2)}
-                    }.buttonStyle(.plain).accessibilityAddTraits(isSelected ? .isSelected:[])
-                }
-                if groupInstances.isEmpty{Text("尚无实例，点击新增创建独立配置。").font(.footnote).foregroundStyle(.secondary).hostPanel()}
-            }
             if let id=chosenInstance,let r=groupInstances.first(where:{$0.id==id}){
                 if package.usesWorkSchedule || store.instanceWorkProfile(id) != nil || store.monthlyPayText(id) != nil {
-                    WorkSettingsLink(title:"工作班表与收入",subtitle:"此实例 · 继承或另设班表，月薪仅本机填写",run:{workTarget = .instance(id)})
+                    WorkSettingsLink(title:"工作班表与收入",subtitle:"此组件 · 继承或另设班表，月薪仅本机填写",run:{workTarget = .instance(id)})
                 }
-                HStack{Text("实例参数").font(.headline.weight(.medium));Spacer();Button{renameInstance=true}label:{Label("改名",systemImage:"pencil")}.buttonStyle(.glass)}
+                HStack{Text("此组件参数").font(.headline.weight(.medium));Spacer();Button{renameInstance=true}label:{Label("改名",systemImage:"pencil")}.buttonStyle(.glass)}
                 let values=store.resolvedParameters(for:id)
                 VStack(spacing:0){
                     ForEach(values){item in
@@ -1239,12 +1115,12 @@ private struct ParameterCenterPage: View {
                         }
                         if item.id != values.last?.id {Divider()}
                     }
-                    if values.isEmpty{Text("此实例尚无参数").font(.footnote).foregroundStyle(.secondary)}
+                    if values.isEmpty{Text("此组件尚无参数").font(.footnote).foregroundStyle(.secondary)}
                 }.hostPanel()
                 Button{custom=true}label:{Label("新增自定义参数",systemImage:"plus").frame(maxWidth:.infinity)}.buttonStyle(.glass).controlSize(.large)
                 Text("自定义参数仅在声明式模板明确引用时生效，不会自动执行代码或申请权限。").font(.footnote).foregroundStyle(.secondary)
             }
-        }else{empty("暂无组件与实例")}
+        }else{empty("暂无组件")}
     }
     private func save(_ r:EditRequest,_ v:ParameterValue?)throws {
         switch r.scope {
@@ -1424,7 +1300,7 @@ private struct CustomParameterSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment:.leading,spacing:17) {
-                    Text("实例独立字段").font(.title2.weight(.semibold))
+                    Text("此组件字段").font(.title2.weight(.semibold))
                     Text("字段在声明式模板明确引用时才影响组件。").font(.footnote).foregroundStyle(.secondary)
                     VStack(alignment:.leading,spacing:12) {
                         TextField("显示名称",text:$name).textFieldStyle(.roundedBorder)
@@ -1500,7 +1376,7 @@ private struct CustomParameterSheet: View {
 }
 
 @MainActor
-private struct InstanceDetailPage:View {
+private struct InstanceDetailPage:View{
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store:HostStore
     let instanceID:UUID
@@ -1508,108 +1384,311 @@ private struct InstanceDetailPage:View {
     @State private var custom=false
     @State private var rename=false
     @State private var delete=false
-    @State private var message:String?
-    @State private var copiedID=false
-    @State private var syncHelp=false
     @State private var workOpen=false
-    @Environment(\.scenePhase) private var scenePhase
+    @State private var appearanceOpen=false
+    @State private var weatherOpen=false
+    @State private var themeOpen=false
+    @State private var editor=false
+    @State private var duplicate=false
+    @State private var includePay=false
+    @State private var versions=false
+    @State private var exportConfirm=false
+    @State private var exporting=false
+    @State private var document:WidgetPackageDocument?
+    @State private var message:String?
     @State private var latestAttempt:PublicationAttempt?
+    @Environment(\.scenePhase) private var scenePhase
     private func readAttempt(){latestAttempt=HostPublicationDiagnostics.latest(instanceID:instanceID)}
-    var body:some View {
-        Group {
-            if let r=store.instances.first(where:{$0.id==instanceID}) {
-                ScrollView {
-                    VStack(alignment:.leading,spacing:18) {
-                        Button{rename=true}label:{Label("修改实例名称",systemImage:"pencil").frame(maxWidth:.infinity,alignment:.leading)}
-                            .buttonStyle(.bordered).accessibilityLabel("修改实例名称：" + r.name)
-                        if let plan=store.renderPlan(for:instanceID) {
-                            let wide=store.package(for:r.packageID).map(isWidePackage) == true
-                            if plan.kind == .composition {
-                                HostCompositionSample(plan:plan,logicalSize:hostSampleSize(wide:wide)).frame(maxWidth:.infinity)
-                                Label(wide ? "中号尺寸示意 · 已预留系统边距和收据栏":"小号尺寸示意 · 已预留系统边距和收据栏",systemImage:"iphone").font(.caption).foregroundStyle(.secondary)
-                            }else{
-                                NativeRenderView(plan:plan,mode:.appPreview).aspectRatio(wide ? 2.0:1.0,contentMode:.fit).frame(maxWidth:.infinity).clipShape(RoundedRectangle(cornerRadius:25))
+    private func run(_ action:()throws->Void){do{try action();message=nil}catch{message=error.localizedDescription}}
+    var body:some View{
+        Group{
+            if let record=store.instances.first(where:{$0.id==instanceID}),let p=store.package(for:record.packageID){
+                ScrollView{
+                    VStack(alignment:.leading,spacing:16){
+                        if let plan=store.renderPlan(for:instanceID){
+                            let wide=isWidePackage(p)
+                            HostCompositionSample(plan:plan,logicalSize:hostSampleSize(wide:wide)).frame(maxWidth:.infinity)
+                            Text("App 内预览 · 真实桌面比例").font(.caption).foregroundStyle(.secondary)
+                        }else{Label("暂时无法预览，请检查组件设置。",systemImage:"exclamationmark.triangle").foregroundStyle(.orange)}
+                        if let message{ErrorBanner(message:message,dismiss:{self.message=nil})}
+                        VStack(alignment:.leading,spacing:10){
+                            Button{appearanceOpen=true}label:{SettingRow(icon:"paintpalette",title:"外观与颜色",detail:"材质、普通背景、动物、动画")}.buttonStyle(.plain)
+                            if p.template.composition?.layout == .petScene{
+                                Divider()
+                                Button{themeOpen=true}label:{SettingRow(icon:"pawprint.fill",title:"主题设置",detail:"更换动物、画风及配色")}.buttonStyle(.plain)
                             }
-                        } else {
-                            Label("当前渲染配置无法生成预览，请检查参数或准备发布时查看具体错误。",systemImage:"exclamationmark.triangle").font(.footnote).foregroundStyle(.orange).hostPanel()
-                        }
-                        Text("App 内预览 · 修订 \(r.revision)").font(.caption).foregroundStyle(.secondary)
-                        if let message {ErrorBanner(message:message,dismiss:{self.message=nil})}
-                        if store.package(for:r.packageID)?.usesWorkSchedule == true || store.instanceWorkProfile(instanceID) != nil || store.monthlyPayText(instanceID) != nil {
-                            WorkSettingsLink(title:"设置班表与收入",subtitle:"先配置数据；保存后再同步到桌面",run:{workOpen=true})
-                        }
-                        VStack(alignment:.leading,spacing:10) {
-                            Text("桌面同步").font(.headline.weight(.medium))
-                            Text("组件或实例编辑后，使用系统动作发送最新版本。桌面接收后，在编辑小组件时先选组件、再选实例，即可显示已缓存内容。")
-                                .font(.footnote).foregroundStyle(.secondary)
-                            Button(intent:StageAndPublishIntent(instanceID:instanceID)){
-                                Label("同步到桌面",systemImage:"arrow.trianglehead.clockwise.rotate.90").frame(maxWidth:.infinity)
-                            }.buttonStyle(.glassProminent).controlSize(.large)
-                            if let attempt=latestAttempt{
-                                LabeledContent("最近同步",value:attempt.statusText).font(.footnote)
-                                Text("更新于 "+attempt.updatedAt.formatted(date:.omitted,time:.standard))
-                                    .font(.caption2).foregroundStyle(.secondary)
+                            if p.template.kind == .rainWindow || NativePetSpecies.legacyPoster(p.poster) == .otter || store.weatherStation(for:instanceID) != nil{
+                                Divider()
+                                Button{weatherOpen=true}label:{SettingRow(icon:"cloud.sun.rain",title:"真实天气",detail:store.weatherStation(for:instanceID)?.city ?? "手动选择中央气象台城市")}.buttonStyle(.plain)
                             }
-                            Text("请求已发起不代表桌面已收到；完成以桌面收据为准。无缓存时需首次同步；未验证的系统路由失败时可用下方备用方式。")
+                            if p.usesWorkSchedule{
+                                Divider()
+                                WorkSettingsLink(title:"班表与收入",subtitle:"继承全局班表或单独设置；金额仅本机",run:{workOpen=true})
+                            }
+                            Divider()
+                            Button{editor=true}label:{SettingRow(icon:"hammer",title:"高级编辑",detail:"组装与 JSON 源码")}.buttonStyle(.plain)
+                            Divider()
+                            Button{versions=true}label:{SettingRow(icon:"clock.arrow.circlepath",title:"组件版本",detail:"当前 V\(p.version) · 历史声明可恢复")}.buttonStyle(.plain)
+                        }.hostPanel()
+                        VStack(alignment:.leading,spacing:8){
+                            Text("桌面自动更新").font(.headline)
+                            let sent=store.bridgeSent(instanceID),ack=store.bridgeReceipt(instanceID)
+                            let delivered=sent != nil && ack?.revision==sent?.revision && ack?.sha256==sent?.sha256 && ack?.deleted==false
+                            if delivered && !store.bridgePending(instanceID){
+                                Label("桌面扩展已接收最新版本",systemImage:"checkmark.circle.fill").foregroundStyle(.green)
+                            }else if store.bridgePending(instanceID){
+                                Label("等待自动传输",systemImage:"clock").foregroundStyle(.orange)
+                                Text("如待接收的素材已占满 12 MiB 本地队列，先把已有待接收组件添加到桌面，或对当前组件使用备用接力；不会丢弃其他内容。").font(.caption).foregroundStyle(.secondary)
+                                Button{run{try store.retryAutomatic(instanceID)}}label:{Label("重试自动更新",systemImage:"arrow.clockwise")}.buttonStyle(.glass)
+                            }else if sent != nil{
+                                Label("自动发送成功，等待 iOS 桌面接收",systemImage:"arrow.up.circle").foregroundStyle(.secondary)
+                            }else{Text("首次选择后自动显示已接收内容").font(.caption)}
+                            Text("创建和保存后自动发送本地快照；iOS 决定实际刷新时间。失败时保留上次已校验内容。")
                                 .font(.caption).foregroundStyle(.secondary)
-                            DisclosureGroup("首次添加或同步失败？",isExpanded:$syncHelp){
-                                VStack(alignment:.leading,spacing:10){
-                                    Text("先添加「SunWidget」，长按编辑小组件，在组件及实例中选择此实例；没有缓存时使用桌面首次同步。若列表不可选，复制此 ID 到备用实例 ID（仅无实例选择时生效）。")
-                                        .font(.footnote).foregroundStyle(.secondary)
-                                    Button {
-                                        do{try store.stagePublication(instanceID:instanceID);message=nil}
-                                        catch{message=error.localizedDescription}
-                                    }label:{Label("仅暂存（备用）",systemImage:"doc.badge.arrow.up").frame(maxWidth:.infinity)}.buttonStyle(.glass)
-                                    HStack{Text("实例 ID").font(.caption.weight(.medium));Spacer();Button(copiedID ? "已复制":"复制"){UIPasteboard.general.string=instanceID.uuidString;copiedID=true}.buttonStyle(.glass).controlSize(.small)}
-                                    Text(instanceID.uuidString).font(.caption2.monospaced()).textSelection(.enabled).foregroundStyle(.secondary)
-                                }.padding(.top,8)
+                            DisclosureGroup("遇到更新问题"){
+                                Button(intent:StageAndPublishIntent(instanceID:instanceID)){
+                                    Label("系统文件接力（备用）",systemImage:"arrow.trianglehead.clockwise").frame(maxWidth:.infinity)
+                                }.buttonStyle(.glass)
+                                if let attempt=latestAttempt{LabeledContent("最近更新",value:attempt.statusText).font(.footnote)}
                             }.font(.subheadline)
-                            if let p=store.pendingPublication,p.instanceID==instanceID {
-                                LabeledContent("待发布修订",value:String(p.revision))
-                                LabeledContent("包大小",value:"\(p.byteCount) B")
-                                Text("待发布，编辑后请重新同步。完整指纹见设置中的发布诊断。").font(.caption).foregroundStyle(.secondary)
-                            }
-                            if let p=store.lastRequest,p.instanceID==instanceID {
-                                Label("宿主已发起 R\(p.revision) · 以桌面收据为准",systemImage:"arrow.up.circle").font(.caption).foregroundStyle(.secondary)
-                            }
+                            Text("技术详情见 设置 → 桌面发布诊断。").font(.caption2).foregroundStyle(.secondary)
                         }.hostPanel()
-                        Text("实例独立参数").font(.title3.weight(.semibold))
+                        Text("此组件参数").font(.title3.weight(.medium))
                         let resolved=store.resolvedParameters(for:instanceID)
-                        VStack(spacing:0) {
-                            ForEach(resolved,id:\.definition.id){ item in
-                                ParameterValueRow(definition:item.definition,value:item.value,source:item.source) {
-                                    edit=EditRequest(definition:item.definition,value:item.value,source:item.source,hasOverride:r.overrides[item.definition.id] != nil,scope:.instance,ownerID:instanceID)
+                        VStack(spacing:0){
+                            ForEach(resolved,id:\.definition.id){item in
+                                HStack{
+                                    ParameterValueRow(definition:item.definition,value:item.value,source:item.source){
+                                        edit=EditRequest(definition:item.definition,value:item.value,source:item.source,hasOverride:record.overrides[item.definition.id] != nil,scope:.instance,ownerID:instanceID)
+                                    }
+                                    if record.customDefinitions.contains(where:{$0.id==item.definition.id}){
+                                        Button(role:.destructive){run{try store.removeCustomParameter(instanceID:instanceID,id:item.definition.id)}}label:{Image(systemName:"trash").frame(width:44,height:44)}.buttonStyle(.plain).accessibilityLabel("移除自定义字段")
+                                    }
                                 }
-                                if item.definition.id != resolved.last?.definition.id {Divider()}
+                                if item.definition.id != resolved.last?.definition.id{Divider()}
                             }
                         }.hostPanel()
-                        Button{custom=true}label:{Label("新增自定义参数",systemImage:"plus").frame(maxWidth:.infinity)}
-                            .buttonStyle(.glass).controlSize(.large)
-                    }.padding(.horizontal,18).padding(.top,12).padding(.bottom,82)
-                }.hostPageBackground().navigationTitle(r.name)
+                        Button{custom=true}label:{Label("新增自定义参数",systemImage:"plus").frame(maxWidth:.infinity)}.buttonStyle(.glass)
+                    }.padding(18)
+                }.hostPageBackground().navigationTitle(p.name).toolbar(.visible,for:.navigationBar)
+                    .toolbar{
+                        ToolbarItem(placement:.primaryAction){
+                            Menu{
+                                Button("重命名",systemImage:"pencil"){rename=true}
+                                Button("复制为独立组件",systemImage:"plus.square.on.square"){includePay=false;duplicate=true}
+                                Button("导出定义",systemImage:"square.and.arrow.up"){exportConfirm=true}
+                                Button("删除组件",systemImage:"trash",role:.destructive){delete=true}
+                            }label:{Image(systemName:"ellipsis.circle")}
+                        }
+                    }
                     .onAppear{readAttempt()}
                     .onChange(of:scenePhase){_,phase in if phase == .active{readAttempt()}}
-                    .onReceive(NotificationCenter.default.publisher(for:.widgetHostPublicationChanged).receive(on:DispatchQueue.main)){_ in readAttempt()}
+                    .onReceive(NotificationCenter.default.publisher(for:.widgetHostPublicationChanged).receive(on:DispatchQueue.main)){_ in readAttempt();store.refresh()}
                     .sheet(isPresented:$workOpen){WorkSettingsSheet(store:store,target:.instance(instanceID))}
-                    .toolbar(.visible,for:.navigationBar)
-                    .toolbar{ToolbarItem(placement:.primaryAction) {
-                        Menu {
-                            Button("重命名",systemImage:"pencil"){rename=true}
-                            Button("删除实例",systemImage:"trash",role:.destructive){delete=true}
-                        }label:{Image(systemName:"ellipsis.circle")}
-                    }}
+                    .sheet(isPresented:$appearanceOpen){ComponentAppearanceSheet(store:store,instanceID:instanceID)}
+                    .sheet(isPresented:$weatherOpen){WeatherSettingsSheet(store:store,instanceID:instanceID)}
+                    .sheet(isPresented:$editor){WorkshopEditorView(store:store,componentID:p.id)}
+                    .sheet(isPresented:$themeOpen){
+                        if let k=p.template.composition?.modules.first?.kind,k.isWork{
+                            NavigationStack{
+                                CuratedPetWizard(store:store,theme:k == .earnedToday ? .savings:.clockOut,original:p,onCreated:{_ in themeOpen=false})
+                                    .toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){themeOpen=false}}}
+                            }
+                        }
+                    }
                     .sheet(item:$edit){req in ParameterEditSheet(request:req,onSave:{v in try store.setInstance(instanceID:instanceID,id:req.definition.id,value:v)},onReset:req.hasOverride ? {try store.setInstance(instanceID:instanceID,id:req.definition.id,value:nil)} : nil)}
-                    .sheet(isPresented:$custom){CustomParameterSheet {d in try store.addCustomParameter(instanceID:instanceID,definition:d)}}
-                    .sheet(isPresented:$rename){NameSheet(title:"修改实例名称",initial:r.name,help:NameSheet.instanceHelp){name in try store.renameInstance(instanceID,name:name)}}
-                    .confirmationDialog("删除独立实例？",isPresented:$delete,titleVisibility:.visible){
-                        Button("删除实例",role:.destructive){do{try store.deleteInstance(instanceID);dismiss()}catch{message=error.localizedDescription}}
+                    .sheet(isPresented:$custom){CustomParameterSheet{d in try store.addCustomParameter(instanceID:instanceID,definition:d)}}
+                    .sheet(isPresented:$rename){NameSheet(title:"修改组件名称",initial:p.name,help:NameSheet.componentHelp){name in try store.renamePackage(p.id,name:name)}}
+                    .sheet(isPresented:$versions){ComponentVersionSheet(store:store,componentID:p.id)}
+                    .sheet(isPresented:$duplicate){
+                        NavigationStack{
+                            Form{
+                                Text("生成一个拥有独立名称、主题、参数和班表的组件。以后对原组件的修改不会影响副本；明确继承全局的值继续继承全局。")
+                                if store.monthlyPayText(instanceID) != nil{Toggle("同时复制本机月薪",isOn:$includePay)}
+                                Button("复制") {run{try store.duplicatePackage(p.id,includeSensitivePay:includePay);duplicate=false;dismiss()}}
+                            }.navigationTitle("复制为独立组件").toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){duplicate=false}}}
+                        }.presentationDetents([.medium,.large])
+                    }
+                    .confirmationDialog("删除组件？",isPresented:$delete,titleVisibility:.visible){
+                        Button("删除",role:.destructive){run{try store.deletePackage(p.id);dismiss()}}
                         Button("取消",role:.cancel){}
-                    }message:{Text("删除宿主实例不会删除扩展缓存；已发布快照可能长期留在桌面。请手动移除或重新配置对应组件（移除桌面不等于清除缓存）。首版没有扩展清除控制，保留的缓存受总容量限制。")}
-            }else{ContentUnavailableView("实例不存在",systemImage:"square.dashed")}
+                    }message:{Text("删除会先发送安全墓碑，再移除本机定义和私人配置。若本地共享无法发送则保留原组件。iOS 可能暂存已归档画面；请移除桌面旧组件，扩展完成清理后记录实际回执。")}
+                    .confirmationDialog("导出包定义？",isPresented:$exportConfirm,titleVisibility:.visible){
+                        Button("导出"){run{document=WidgetPackageDocument(data:try PackageImport.encoded(p));exporting=true}}
+                        Button("取消",role:.cancel){}
+                    }message:{Text("仅导出声明、默认值和静态图片，不导出私人参数、班表、月薪、外观设置或历史版本，请检查固定文案和图片中的隐私。")}
+                    .fileExporter(isPresented:$exporting,document:document,contentType:.widgetPackage,defaultFilename:p.name.replacingOccurrences(of:"/",with:"_")+".wpack"){result in
+                        if case .failure(let error)=result{message=error.localizedDescription}
+                    }
+            }else{ContentUnavailableView("组件不存在",systemImage:"square.dashed")}
         }
     }
 }
-
+private struct WeatherSettingsSheet:View{
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var store:HostStore
+    let instanceID:UUID
+    @StateObject private var locator=WeatherCityLocator()
+    @State private var enabled:Bool
+    @State private var province:WeatherProvince?
+    @State private var station:WeatherStation?
+    @State private var provinces:[WeatherProvince]=[]
+    @State private var stations:[WeatherStation]=[]
+    @State private var reading:WeatherReadout?
+    @State private var issue:String?
+    init(store:HostStore,instanceID:UUID){
+        self.store=store;self.instanceID=instanceID
+        let selected=store.weatherStation(for:instanceID);_enabled=State(initialValue:selected != nil);_station=State(initialValue:selected)
+    }
+    var body:some View{
+        NavigationStack{
+            Form{
+                Section("天气数据源"){
+                    Toggle("启用中央气象台数据",isOn:$enabled)
+                    Text("仅从中央气象台公开网页使用的城市接口获取天气，不要求账号或 API Key。默认不定位；可主动请求前台省市匹配。选择城市后保存并自动更新组件；无可靠实况时注明预报。").font(.footnote).foregroundStyle(.secondary)
+                    if enabled{
+                        Menu(province?.name ?? "选择省份"){
+                            ForEach(provinces){p in Button(p.name){province=p;station=nil;Task{await loadCities(p)}}}
+                        }
+                        Menu(station?.city ?? "选择城市"){
+                            ForEach(stations){city in Button(city.city){station=city;reading=nil}}
+                        }
+                        Button("选择杭州"){station = .hangzhou;reading=nil}
+                        Button(locator.busy ? "正在查找城市…" : "使用当前位置查找城市"){locator.locate()}.disabled(locator.busy)
+                        Text("仅此次请求前台位置，使用 Apple 系统地理编码匹配省市；坐标不保存，不发送给中央气象台。匹配后仍由你确认保存。").font(.caption).foregroundStyle(.secondary)
+                        if let issue=locator.issue{Text(issue).font(.caption).foregroundStyle(.orange)}
+                        if provinces.isEmpty{Button("加载省市列表"){Task{await loadProvinces()}}}
+                        if let station{Button("查看真实天气"){Task{reading=await WeatherService.shared.read(station:station)}}}
+                    }
+                }
+                if let r=reading{
+                    Section("最近数据"){
+                        LabeledContent("城市",value:r.city);LabeledContent("温度",value:r.temperatureText(at:Date()))
+                        LabeledContent("天气",value:r.conditionText(at:Date()))
+                        Text(r.status(at:Date())).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                if let issue{Text(issue).foregroundStyle(.orange)}
+            }.navigationTitle("真实天气")
+                .task{if enabled{await loadProvinces()}}
+                .onChange(of:enabled){_,v in if v{Task{await loadProvinces()}}else{locator.cancel()}}
+                .onChange(of:locator.city){_,city in if let city{Task{await chooseLocation(city)}}}
+                .onDisappear{locator.cancel()}
+                .toolbar{
+                    ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}
+                    ToolbarItem(placement:.confirmationAction){Button("保存"){
+                        do{if enabled && station==nil{throw HostError.invalid("请先选择城市")}
+                            try store.setWeatherStation(instanceID,enabled ? station:nil);dismiss()
+                        }catch{issue=error.localizedDescription}
+                    }}
+                }
+        }
+    }
+    @MainActor private func chooseLocation(_ result:WeatherCityLocator.City)async{
+        func normalized(_ s:String)->String{
+            var t=s.trimmingCharacters(in:.whitespacesAndNewlines)
+            for suffix in ["特别行政区","维吾尔自治区","壮族自治区","回族自治区","自治区","省","市","地区","自治州"] where t.hasSuffix(suffix){t=String(t.dropLast(suffix.count));break}
+            return t
+        }
+        do{
+            provinces=try await WeatherService.shared.provinces()
+            let matching=provinces.filter{normalized($0.name)==normalized(result.province)}
+            guard matching.count==1,let p=matching.first else{issue="无法唯一匹配省份，请手动选择";return}
+            province=p;stations=try await WeatherService.shared.stations(in:p.code)
+            let cities=stations.filter{normalized($0.city)==normalized(result.city)}
+            guard cities.count==1,let candidate=cities.first else{issue="已找到省份；请选择城市以确认";return}
+            station=candidate;reading=nil;issue="已匹配 "+candidate.city+"，请确认保存"
+        }catch{issue="城市匹配失败，请手动选择"}
+    }
+    @MainActor private func loadProvinces()async{
+        do{provinces=try await WeatherService.shared.provinces();issue=nil}catch{issue="暂时无法加载城市目录，请重试"}
+    }
+    @MainActor private func loadCities(_ p:WeatherProvince)async{
+        do{stations=try await WeatherService.shared.stations(in:p.code);issue=nil}catch{stations=[];issue="暂时无法加载该省城市"}
+    }
+}
+private struct ComponentAppearanceSheet:View{
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var store:HostStore
+    let instanceID:UUID
+    @State private var value:ComponentAppearance
+    @State private var useColor:Bool
+    @State private var custom:String
+    @State private var issue:String?
+    init(store:HostStore,instanceID:UUID){
+        self.store=store;self.instanceID=instanceID
+        let old=store.appearance(for:instanceID);_value=State(initialValue:old);_useColor=State(initialValue:old.background != nil);_custom=State(initialValue:old.background ?? "#FFF2DD")
+    }
+    var body:some View{
+        NavigationStack{
+            Form{
+                Section("材质"){
+                    Picker("系统材质",selection:$value.material){ForEach(ComponentMaterialPreference.allCases){Text($0.title).tag($0)}}
+                    Text("独立透明玻璃、折射玻璃目前仅隔离实验通过，正式单组件入口无法独立更换真实壁纸折射。跟随系统仅遵循 iOS 主屏当前外观；不伪造折射。").font(.footnote).foregroundStyle(.secondary)
+                }
+                Section("普通背景颜色"){
+                    Toggle("自定义背景",isOn:$useColor)
+                    if useColor{
+                        HStack{ForEach(["#FFF2DD","#F5DFE6","#DBEAF8","#2A5042","#223344"],id:\.self){hex in
+                            Button{custom=hex}label:{Circle().fill(ThemeColor.color(hex)).frame(width:35,height:35).overlay{Circle().strokeBorder(custom==hex ? Color.primary:Color.secondary.opacity(0.2),lineWidth:custom==hex ? 2:1)}}.buttonStyle(.plain).accessibilityLabel(hex)
+                        }}
+                        ColorPicker("精细选色",selection:Binding(get:{ThemeColor.color(DesktopMaterial.rgb(custom) ?? "#FFF2DD")},set:{newColor in
+                            var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0
+                            if UIColor(newColor).getRed(&r,green:&g,blue:&b,alpha:&a){custom=String(format:"#%02X%02X%02X",Int((r*255).rounded()),Int((g*255).rounded()),Int((b*255).rounded()))}
+                        }),supportsOpacity:false)
+                        TextField("#RRGGBB",text:$custom).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                    }
+                    Text("仅用于全彩普通背景。系统清透/着色时由 iOS 控制实际外观；不覆盖其他组件。").font(.caption).foregroundStyle(.secondary)
+                }
+                Section("伙伴外观"){
+                    Picker("动物",selection:$value.animal){ForEach(ComponentAnimalPreference.allCases){Text($0.title).tag($0)}}
+                    Picker("动画",selection:$value.motion){ForEach(ComponentMotionPreference.allCases){Text($0.title).tag($0)}}
+                    Text("动物选择只对已支持的伙伴主题生效，其他图片保持原样。动画预览不代表真实状态。").font(.caption).foregroundStyle(.secondary)
+                }
+                if let issue{Text(issue).foregroundStyle(.orange)}
+            }.navigationTitle("外观与颜色")
+                .toolbar{
+                    ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}
+                    ToolbarItem(placement:.confirmationAction){Button("保存"){
+                        do{var next=value
+                            if useColor{
+                                guard let hex=DesktopMaterial.rgb(custom) else{throw HostError.invalid("请输入六位十六进制颜色")}
+                                next.background=hex
+                            }else{next.background=nil}
+                            try store.setAppearance(instanceID,next);dismiss()
+                        }catch{issue=error.localizedDescription}
+                    }}
+                }
+        }
+    }
+}
+private struct ComponentVersionSheet:View{
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var store:HostStore
+    let componentID:UUID
+    @State private var selected:ComponentVersionRecord?
+    @State private var issue:String?
+    var body:some View{
+        NavigationStack{
+            List{
+                Section("当前声明"){Text("V\(store.package(for:componentID)?.version ?? 0)")}
+                Section("历史声明"){
+                    ForEach(store.revisions(for:componentID)){version in
+                        Button{selected=version}label:{VStack(alignment:.leading){Text("V\(version.id) · "+version.package.name);Text(version.savedAt.formatted()).font(.caption).foregroundStyle(.secondary)}}
+                    }
+                    if store.revisions(for:componentID).isEmpty{Text("尚无历史版本").foregroundStyle(.secondary)}
+                }
+                Text("每个组件最多 5 条历史，全局 8 MiB。恢复生成新的版本，不更换组件身份，不还原私人参数、班表或月薪。若声明不兼容现有设置，恢复会拒绝，不删除配置。").font(.footnote).foregroundStyle(.secondary)
+                if let issue{Text(issue).foregroundStyle(.orange)}
+            }.navigationTitle("组件版本")
+                .toolbar{ToolbarItem(placement:.cancellationAction){Button("完成"){dismiss()}}}
+                .confirmationDialog("恢复历史声明？",isPresented:Binding(get:{selected != nil},set:{if !$0{selected=nil}}),titleVisibility:.visible){
+                    Button("恢复"){if let old=selected{do{try store.restoreVersion(componentID:componentID,version:old.id);selected=nil}catch{issue=error.localizedDescription;selected=nil}}}
+                    Button("取消",role:.cancel){selected=nil}
+                }message:{Text("原组件 UUID 和独立参数将保留，该操作创建新版本。")}
+        }
+    }
+}
 private struct SettingRow: View {
     let icon:String
     let title:String
@@ -1646,7 +1725,7 @@ private struct SettingsPage:View {
                     VStack(spacing:0){
                         NavigationLink{CapabilityPage()}label:{SettingRow(icon:"checkmark.shield",title:"能力与权限",detail:"支持的功能、权限与限制")}.buttonStyle(.plain)
                         Divider().padding(.leading,50)
-                        NavigationLink{DataManagementPage(store:store)}label:{SettingRow(icon:"externaldrive",title:"本地数据管理",detail:"\(store.packages.count) 个组件 · \(store.instances.count) 个实例；导出与管理")}.buttonStyle(.plain)
+                        NavigationLink{DataManagementPage(store:store)}label:{SettingRow(icon:"externaldrive",title:"本地数据管理",detail:"\(store.packages.count) 个组件；导出与管理")}.buttonStyle(.plain)
                     }.hostPanel(18)
                 }
                 VStack(alignment:.leading,spacing:5){
@@ -1674,14 +1753,14 @@ private struct CapabilityPage:View {
                     Divider()
                     capability("系统玻璃与材质","受系统限制","App使用系统Liquid Glass；桌面由iOS外观决定，不能强制复刻Dock折射。","circle.lefthalf.filled",.orange)
                     Divider()
-                    capability("实例与桌面文件接力","受系统限制","由用户主动触发；扩展缓存和宿主分开，无App Group，不保证后台自动同步。","square.and.arrow.up",.orange)
+                    capability("组件与桌面文件接力","受系统限制","保存后通过签名的本地钥匙串组自动发送，扩展验证后回执；无App Group，刷新时间由系统决定。必要时可使用原系统文件接力。","square.and.arrow.up",.orange)
                 }.hostPanel()
                 Text("数据接入与权限").font(.headline.weight(.medium))
                 VStack(alignment:.leading,spacing:0){
                     capability("日历与提醒事项","未接入","尚未请求 EventKit 权限，也不读取日历和提醒事项。","calendar",.secondary)
                     Divider()
                     capability("位置与天气","未接入","未请求位置权限；原天气角色仍是静态示例。","location",.secondary)
-                    capability("班表与工资估算","本机配置","班表可共享或自定义；月薪由实例单独设置。估算不等于入账，不读取银行或工资单。","yensign.circle",.green)
+                    capability("班表与工资估算","本机配置","班表可共享或自定义；月薪由组件单独设置。估算不等于入账，不读取银行或工资单。","yensign.circle",.green)
                     Divider()
                     capability("健康数据","未接入","尚未请求 HealthKit 权限或读取健康信息。","heart",.secondary)
                     Divider()
@@ -1717,25 +1796,25 @@ private struct DataManagementPage:View {
     var body:some View {
         ScrollView {
             VStack(alignment:.leading,spacing:16){
-                Text("组件定义、素材、各级参数和实例保存在这台设备。可以按组件导出定义或管理独立实例；不会自动上传。") .font(.subheadline).foregroundStyle(.secondary)
+                Text("组件定义、素材、各级参数和组件保存在这台设备。可以按组件导出定义或管理独立组件；不会自动上传。") .font(.subheadline).foregroundStyle(.secondary)
                 VStack(alignment:.leading,spacing:12){
                     LabeledContent("组件",value:"\(store.packages.count) 个")
-                    LabeledContent("独立实例",value:"\(store.instances.count) 个")
+
                     LabeledContent("宿主状态文件",value:stateBytes.map(sizeLabel) ?? "暂不可读")
                     LabeledContent("其中图片素材（原始压缩文件）",value:sizeLabel(imageBytes))
                     Button{store.refresh();measure()}label:{Label("重新检查本地数据",systemImage:"arrow.clockwise").frame(maxWidth:.infinity)}.buttonStyle(.glass)
                 }.hostPanel()
-                Text("管理组件与实例").font(.headline.weight(.medium))
+                Text("管理组件").font(.headline.weight(.medium))
                 VStack(spacing:0){
                     ForEach(store.packages){p in
                         NavigationLink{PackageDetailPage(store:store,packageID:p.id)}label:{
-                            HStack(spacing:12){PackageThumb(store:store,package:p,size:46);VStack(alignment:.leading,spacing:4){Text(p.name).font(.subheadline.weight(.medium));Text("\(store.instances.filter{$0.packageID==p.id}.count) 个实例 · 可导出定义、重命名或删除").font(.caption).foregroundStyle(.secondary)};Spacer();Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)}.frame(minHeight:58)
+                            HStack(spacing:12){PackageThumb(store:store,package:p,size:46);VStack(alignment:.leading,spacing:4){Text(p.name).font(.subheadline.weight(.medium));Text("可导出定义、重命名或删除").font(.caption).foregroundStyle(.secondary)};Spacer();Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)}.frame(minHeight:58)
                         }.buttonStyle(.plain)
                         if p.id != store.packages.last?.id{Divider()}
                     }
                     if store.packages.isEmpty{Text("还没有组件").font(.footnote).foregroundStyle(.secondary)}
                 }.hostPanel()
-                Text("导出的是组件定义、默认值及素材，不包含实例覆盖。桌面扩展有独立缓存，宿主不能读取其磁盘用量，删除本地项目不会自动擦除旧桌面快照。请先移除或重新配置对应桌面小组件。") .font(.footnote).foregroundStyle(.secondary)
+                Text("导出的是组件定义、默认值及素材，不包含组件覆盖。桌面扩展有独立缓存，宿主不能读取其磁盘用量，删除本地项目不会自动擦除旧桌面快照。请先移除或重新配置对应桌面小组件。") .font(.footnote).foregroundStyle(.secondary)
             }.padding(.horizontal,18).padding(.top,12).padding(.bottom,82)
         }.hostPageBackground().navigationTitle("本地数据管理").navigationBarTitleDisplayMode(.inline).toolbar(.visible,for:.navigationBar).task{measure()}
     }
@@ -1746,7 +1825,21 @@ private struct PublicationDiagnosticsPage:View {
     var body:some View {
         ScrollView {
             VStack(alignment:.leading,spacing:16){
-                Text("仅用于排查同步问题。宿主已准备或已发起不等于桌面已收到；请以对应桌面内容及收据为准。") .font(.subheadline).foregroundStyle(.secondary)
+                Text("仅用于排查更新问题。已发送不等于已接收；以扩展真实回执为准。").font(.subheadline).foregroundStyle(.secondary)
+                VStack(alignment:.leading,spacing:10){
+                    Text("自动发送及接收").font(.headline)
+                    if LocalSnapshotBridge.catalogSendFailed{Text("组件目录未能自动发送，请重新打开 App 重试；已接收的桌面内容保留。").font(.caption).foregroundStyle(.orange)}
+                    ForEach(store.instances){r in
+                        let out=store.bridgeSent(r.id),ack=store.bridgeReceipt(r.id)
+                        VStack(alignment:.leading,spacing:3){
+                            Text(r.name).font(.subheadline)
+                            if let out{Text("发送 R\(out.revision) · "+String(out.sha256.prefix(8))).font(.caption.monospaced())}
+                            if let ack{Text("接收 R\(ack.revision) · "+String(ack.sha256.prefix(8))).font(.caption.monospaced())}
+                            if store.bridgePending(r.id){Text("有待更新内容").font(.caption).foregroundStyle(.orange)}
+                        }
+                    }
+                    if store.componentDeletionPending()>0{Text("待扩展确认的删除：\(store.componentDeletionPending()) 项").font(.caption).foregroundStyle(.orange)}
+                }.hostPanel()
                 VStack(alignment:.leading,spacing:10){
                     Text("暂存").font(.headline)
                     if let p=store.pendingPublication{
@@ -1765,7 +1858,7 @@ private struct PublicationDiagnosticsPage:View {
                     }else{Text("暂无发起记录").foregroundStyle(.secondary)}
                 }.hostPanel()
                 Button{store.refresh()}label:{Label("刷新诊断",systemImage:"arrow.clockwise").frame(maxWidth:.infinity)}.buttonStyle(.glass)
-                Text("系统文件接力不是后台连续同步，也不使用App Group。收据仅在扩展独立缓存完整校验后显示。") .font(.footnote).foregroundStyle(.secondary)
+                Text("本地自动共享和系统文件接力均不需要 App Group。扩展完整校验后才产生实际回执；iOS 刷新可能延迟。") .font(.footnote).foregroundStyle(.secondary)
             }.padding(.horizontal,18).padding(.top,12).padding(.bottom,82)
         }.hostPageBackground().navigationTitle("桌面发布诊断").navigationBarTitleDisplayMode(.inline).toolbar(.visible,for:.navigationBar)
     }
@@ -1804,6 +1897,7 @@ private struct WorkSettingsSheet:View {
     @State private var salary:String
     @State private var message:String?
     @State private var confirmClear=false
+    @State private var confirmPreset=false
     private let originalLocal:Bool
     private let originalPay:Bool
     private let allowPay:Bool
@@ -1826,7 +1920,7 @@ private struct WorkSettingsSheet:View {
             Form{
                 if let message{Section{Label(message,systemImage:"exclamationmark.triangle").foregroundStyle(.orange)}}
                 Section{
-                    Toggle(target.instanceID == nil ? "配置共享班表":"单独设置这个实例的班表",isOn:$custom)
+                    Toggle(target.instanceID == nil ? "配置共享班表":"单独设置这个组件的班表",isOn:$custom)
                     if !custom, target.instanceID != nil{Text(store.sharedWorkProfile()==nil ? "继承通用设置：共享班表尚未设置。":"继承通用设置：已配置共享班表。").font(.footnote).foregroundStyle(.secondary)}
                 }header:{Text("班表来源")}footer:{Text("北京时间。使用 2026–2027 年中国大陆官方节假日、补班安排；超出年份显示未收录，不猜测。")}
                 if custom{
@@ -1841,6 +1935,7 @@ private struct WorkSettingsSheet:View {
                         }}
                         Button("选周一至周五"){weekdays=Set(1...5)}.font(.footnote)
                     }
+                    Button("填入冬夏作息（8:30上班）"){confirmPreset=true}.font(.footnote)
                     ForEach($seasons){$season in
                         WorkSeasonEditor(season:$season,mayRemove:seasons.count>1){seasons.removeAll{$0.id==season.id}}
                     }
@@ -1849,29 +1944,43 @@ private struct WorkSettingsSheet:View {
                     }footer:{Text("每组从所选月日开始，至下一组起始日之前，自动跨年循环。午休留空：上午、下午分别填一段，不填午休时段。")}
                     Section{
                         ForEach($exceptions){$e in
-                            HStack{
-                                DatePicker("日期",selection:$e.date,in:WorkExceptionDraft.range,displayedComponents:.date).labelsHidden()
+                            VStack(alignment:.leading,spacing:12){
+                                DatePicker("例外日期",selection:$e.date,in:WorkExceptionDraft.range,displayedComponents:.date)
                                     .environment(\.calendar,WorkExceptionDraft.calendar).environment(\.timeZone,WorkExceptionDraft.zone)
-                                Spacer()
-                                Picker("整日安排",selection:$e.working){Text("休息").tag(false);Text("上班").tag(true)}.pickerStyle(.menu)
-                                Button(role:.destructive){exceptions.removeAll{$0.id==e.id}}label:{Image(systemName:"minus.circle")}.buttonStyle(.borderless).accessibilityLabel("删除这条例外")
+                                Picker("常规安排",selection:$e.working){Text("整日休息").tag(false);Text("上班 / 部分工作").tag(true)}.pickerStyle(.segmented)
+                                if e.working{
+                                    Toggle("半日假 / 自定义实际常规时段",isOn:$e.customRegular)
+                                    if e.customRegular{
+                                        ForEach($e.regular){$segment in
+                                            WorkTimePair(session:$segment){e.regular.removeAll{$0.id==segment.id}}
+                                        }
+                                        Button("增加保留的工作时段"){e.regular.append(WorkSessionDraft(.init(start:510,end:690)))}.disabled(e.regular.count>=8)
+                                    }
+                                }
+                                Text("加班（独立估算）").font(.subheadline.weight(.medium))
+                                ForEach($e.overtime){$segment in WorkTimePair(session:$segment){e.overtime.removeAll{$0.id==segment.id}}}
+                                Button("增加加班时段"){e.overtime.append(WorkSessionDraft(.init(start:1080,end:1140)))}.disabled(e.overtime.count>=8)
+                                if !e.overtime.isEmpty{
+                                    TextField("加班估算倍率，如 1.5",text:$e.multiplier).keyboardType(.decimalPad)
+                                    Text("加班按普通工作分钟的估算单价 × 自定义倍率。默认1倍；非实际工资单或法定结算。").font(.caption).foregroundStyle(.secondary)
+                                }
+                                Button("删除日期例外",role:.destructive){exceptions.removeAll{$0.id==e.id}}.font(.caption)
                             }
                         }
-                        Button{exceptions.append(.init())}label:{Label("添加整日请假或补班",systemImage:"plus")}
-                            .disabled(exceptions.count>=732)
-                    }header:{Text("例外日期")}footer:{Text("个人例外优先于官方安排；仅整日生效。不支持半日假、加班或跨午夜班次。")}
+                        Button{exceptions.append(.init())}label:{Label("添加请假、补班或加班日期",systemImage:"plus")}.disabled(exceptions.count>=732)
+                    }header:{Text("例外日期")}footer:{Text("常规段可按当天实际保留时间设置；加班不得与常规段重合。跨午夜仍不支持。")}
                 }
                 if allowPay{
                     Section{
-                        Toggle("启用此实例的工资估算",isOn:$payEnabled)
+                        Toggle("启用此组件的工资估算",isOn:$payEnabled)
                         if payEnabled{
                             HStack{Text("月薪（元）");Spacer();SecureField("未设置",text:$salary).keyboardType(.decimalPad).multilineTextAlignment(.trailing).privacySensitive()}
                         }
-                    }header:{Text("本机月薪")}footer:{Text("估算 = 月薪 ÷ 当月实际工作日 × 今天已工作的比例，午休不计。空值不会当成零；显式填写 0 才会按零计算。金额不是实际收入。")}
+                    }header:{Text("本机月薪")}footer:{Text("按当月常规有效工作日估算：部分工作日按实际常规时长加权；加班额独立估算。午休不计。今日及本月累计均非实际收入。")}
                 }
                 Section("隐私与桌面"){
                     Text("班表和月薪保存在本机，不随普通模板、素材包导出；这不是加密存储的承诺。同步桌面会发送近期日期与工作时段。开启工资估算时，扩展还会收到日薪估计；结合本月工作日可能反推出月薪。").font(.footnote)
-                    Text("清空后请在实例详情重新同步。扩展成功接收后不保留上一个含班表或工资的版本，也不提供回退。iOS 仍可能暂时显示之前的画面；要先停止展示，请移除桌面小组件。").font(.footnote).foregroundStyle(.secondary)
+                    Text("清空保存后自动发送；失败才在组件详情重试。扩展成功接收后不保留上一个含班表或工资的版本，也不提供回退。iOS 仍可能暂时显示之前的画面；要先停止展示，请移除桌面小组件。").font(.footnote).foregroundStyle(.secondary)
                 }
             }
             .navigationTitle(target.instanceID==nil ? "共享工作班表":"工作班表与收入").navigationBarTitleDisplayMode(.inline)
@@ -1879,16 +1988,26 @@ private struct WorkSettingsSheet:View {
                 ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}
                 ToolbarItem(placement:.confirmationAction){Button("保存"){if (originalPay && !payEnabled) || (originalLocal && !custom){confirmClear=true}else{save()}}}
             }
+            .confirmationDialog("将当前编辑草稿改为冬夏作息？",isPresented:$confirmPreset,titleVisibility:.visible){
+                Button("填入预设"){
+                    weekdays=Set(1...5)
+                    seasons=[
+                        WorkSeasonDraft(.init(month:5,day:1,segments:[.init(start:510,end:690),.init(start:840,end:1050)])),
+                        WorkSeasonDraft(.init(month:10,day:1,segments:[.init(start:510,end:690),.init(start:810,end:1020)]))
+                    ]
+                }
+                Button("取消",role:.cancel){}
+            }message:{Text("仅替换当前草稿的星期和季节时段，保留已有例外、加班及金额；点击保存才生效。")}
             .confirmationDialog("清除已保存的本机值？",isPresented:$confirmClear,titleVisibility:.visible){
                 Button("清除并保存",role:.destructive){save()};Button("取消",role:.cancel){}
-            }message:{Text(target.instanceID == nil ? "将清除共享班表，所有继承这个班表的实例都会受影响。实例的单独班表和月薪不变；请分别重新同步桌面。" : "仅清除这个实例已关闭的班表覆盖或月薪；不会修改其他实例，桌面旧快照不会被立即清空。")}
+            }message:{Text(target.instanceID == nil ? "将清除共享班表，所有继承这个班表的组件都会受影响。组件的单独班表和月薪不变；保存后自动更新，实际刷新由 iOS 决定。" : "仅清除这个组件已关闭的班表覆盖或月薪；不会修改其他组件，桌面旧快照不会被立即清空。")}
         }
     }
     private func save(){
         do{
             let profile:LocalWorkProfile?
             if custom{
-                let p=LocalWorkProfile(weekdays:weekdays.sorted(),seasons:try seasons.map{try $0.season()},overrides:exceptions.map(\.exception))
+                let p=LocalWorkProfile(weekdays:weekdays.sorted(),seasons:try seasons.map{try $0.season()},overrides:try exceptions.map{try $0.exception()})
                 _=try p.engine(); profile=p
             }else{profile=nil}
             if let id=target.instanceID{
@@ -1928,14 +2047,71 @@ private struct WorkSeasonEditor:View{
                     season.sessions=[WorkSessionDraft(.init(start:540,end:720)),WorkSessionDraft(.init(start:780,end:1080))]
                 }.font(.footnote)
             }
-            ForEach($season.sessions){$s in HStack{
-                TextField("如 09:00",text:$s.start).keyboardType(.numbersAndPunctuation).multilineTextAlignment(.center).accessibilityLabel("上班时间")
-                Image(systemName:"arrow.right").font(.caption).foregroundStyle(.secondary)
-                TextField("如 12:00",text:$s.end).keyboardType(.numbersAndPunctuation).multilineTextAlignment(.center).accessibilityLabel("下班时间")
-                if season.sessions.count>1{Button(role:.destructive){season.sessions.removeAll{$0.id==s.id}}label:{Image(systemName:"minus.circle")}.buttonStyle(.borderless).accessibilityLabel("删除时段")}
-            }}
+            ForEach($season.sessions){$session in
+                WorkTimePair(session:$session){if season.sessions.count>1{season.sessions.removeAll{$0.id==session.id}}}
+            }
             Button{season.sessions.append(.init())}label:{Label("增加工作时段",systemImage:"plus")}.disabled(season.sessions.count>=8)
             if mayRemove{Button("删除这一季班次",role:.destructive,action:remove)}
         }header:{Text("工作时段 · 从 \(season.month) 月 \(season.day) 日起")}
+    }
+}
+
+// Wheel controls expose hours/minutes without free-form keyboard input.
+// 24:00 is a valid exclusive end boundary only.
+private struct WorkTimePair:View{
+    @Binding var session:WorkSessionDraft
+    let remove:()->Void
+    var body:some View{
+        VStack(alignment:.leading,spacing:7){
+            WorkClockPicker(label:"上班 / 起始",value:$session.start,isEnd:false)
+            WorkClockPicker(label:"下班 / 结束",value:$session.end,isEnd:true)
+            Button(role:.destructive,action:remove){Label("移除此时段",systemImage:"minus.circle")}.font(.caption).buttonStyle(.borderless)
+        }.padding(.vertical,4)
+    }
+}
+private struct WorkClockPicker:View{
+    let label:String
+    @Binding var value:String
+    let isEnd:Bool
+    @State private var open=false
+    @State private var selectedHour=8
+    @State private var selectedMinute=30
+    private var hour:Int{Int(value.split(separator:":").first ?? "08") ?? 8}
+    private var minute:Int{Int(value.split(separator:":").last ?? "30") ?? 30}
+    var body:some View{
+        Button{
+            selectedHour=min(isEnd ? 24:23,max(0,hour))
+            selectedMinute=selectedHour==24 ? 0:min(59,max(0,minute))
+            open=true
+        }label:{
+            HStack{Text(label).foregroundStyle(.primary);Spacer()
+                Text(value.isEmpty ? "未选择":value).monospacedDigit().foregroundStyle(value.isEmpty ? Color.secondary:hostAccent)
+                Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(.secondary)
+            }.frame(minHeight:44).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        .sheet(isPresented:$open){
+            NavigationStack{
+                HStack(spacing:4){
+                    Picker("小时",selection:$selectedHour){
+                        ForEach(0...(isEnd ? 24:23),id:\.self){Text(String(format:"%02d",$0)).tag($0)}
+                    }.pickerStyle(.wheel).labelsHidden().accessibilityLabel(label+"小时")
+                    Text(":").font(.title)
+                    Picker("分钟",selection:$selectedMinute){
+                        ForEach(selectedHour==24 ? [0]:Array(0...59),id:\.self){Text(String(format:"%02d",$0)).tag($0)}
+                    }.pickerStyle(.wheel).labelsHidden().accessibilityLabel(label+"分钟").disabled(selectedHour==24)
+                }.padding(.horizontal)
+                .onChange(of:selectedHour){_,h in if h==24{selectedMinute=0}}
+                .navigationTitle(label).navigationBarTitleDisplayMode(.inline)
+                .toolbar{
+                    ToolbarItem(placement:.cancellationAction){Button("取消"){open=false}}
+                    ToolbarItem(placement:.confirmationAction){
+                        Button("确定"){
+                            value=String(format:"%02d:%02d",selectedHour,selectedHour==24 ? 0:selectedMinute)
+                            open=false
+                        }
+                    }
+                }
+            }.presentationDetents([.height(350),.medium]).presentationDragIndicator(.visible)
+        }
     }
 }

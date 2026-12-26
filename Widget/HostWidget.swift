@@ -14,26 +14,32 @@ struct HostEntry:TimelineEntry{
     }
     var ordinaryColor:String? = nil
     var petMotion:DesktopPetMotion = .automatic
+    var animal:ComponentAnimalPreference = .inherit
+    var weather:WeatherReadout?=nil
+    var materialPreference:ComponentMaterialPreference = .ordinary
     var plan:RenderPlan? {state?.plan ?? builtin}
     func at(_ newDate:Date)->Self{
         var copy=Self(date:newDate,id:id,componentID:componentID,state:state,builtin:builtin,message:message,canSync:canSync)
-        copy.ordinaryColor=ordinaryColor;copy.petMotion=petMotion;return copy
+        copy.ordinaryColor=ordinaryColor;copy.petMotion=petMotion;copy.animal=animal;copy.weather=weather;copy.materialPreference=materialPreference;return copy
     }
 }
 struct HostTimelineProvider:AppIntentTimelineProvider {
     func placeholder(in context:Context)->HostEntry{.init()}
     private func entry(_ config:HostWidgetConfiguration)->HostEntry{
         var result=selectedEntry(config)
-        result.ordinaryColor=config.resolvedDesktopColor
-        result.petMotion=config.resolvedPetMotion
+        let app=result.plan?.appearance
+        result.ordinaryColor=app != nil ? app?.background:config.resolvedDesktopColor
+        result.petMotion=config.petMotion ?? app?.motion.motion ?? .automatic
+        result.animal=config.animal.flatMap{$0 == .inherit ? nil:$0} ?? app?.animal ?? .inherit
+        result.materialPreference=config.materialChoice?.preference ?? app?.material ?? .ordinary
         return result
     }
     private func selectedEntry(_ config:HostWidgetConfiguration)->HostEntry{
-        let componentID=config.component.flatMap{UUID(uuidString:$0.id)}
-        if config.component != nil && componentID==nil {return .init(message:"组件身份无效，请重选")}
-        let raw=config.instance?.id ?? config.fallbackID?.trimmingCharacters(in:.whitespacesAndNewlines)
+        let componentID=config.selectedComponent==nil ? config.component.flatMap{UUID(uuidString:$0.id)}:nil
+        if config.selectedComponent==nil && config.component != nil && componentID==nil {return .init(message:"组件身份无效，请重选")}
+        let raw=config.selectedComponent?.id ?? config.instance?.id ?? config.fallbackID?.trimmingCharacters(in:.whitespacesAndNewlines)
         guard let raw,raw.utf8.count==36,let id=UUID(uuidString:raw) else {
-            return .init(componentID:componentID,message:componentID==nil ? "长按编辑，先选择组件":"然后选择该组件的实例")
+            return .init(componentID:componentID,message:"长按编辑，选择组件")
         }
         // Read-only bundled examples never impersonate an editable instance.
         if BuiltinCatalog.isReservedInstance(id) {
@@ -50,8 +56,10 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
             return .init(id:id,componentID:componentID,message:"此组件只显示内置只读示例，请重选实例")
         }
         do{
+            try? WidgetRepository.receiveLocalBridge(id)
+            if WidgetRepository.isDeleted(id){return .init(id:id,componentID:componentID,message:"组件已删除，请长按重新选择")}
             let cached=try WidgetRepository.display(id)
-            if let cached,let componentID,componentID != cached.plan.packageID{
+            if let cached,let componentID,componentID != cached.plan.packageID,cached.plan.legacyPackageID != componentID{
                 return .init(id:id,componentID:componentID,message:"该实例不属于所选组件，请重新选择")
             }
             // Legacy configuration selected only an instance. Its verified
@@ -62,24 +70,44 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
             return .init(id:id,componentID:componentID,message:(error as? HostError)?.errorDescription ?? "快照不可用",canSync:true)
         }
     }
-    func snapshot(for configuration:HostWidgetConfiguration,in context:Context) async->HostEntry{entry(configuration)}
+    func snapshot(for configuration:HostWidgetConfiguration,in context:Context) async->HostEntry{
+        var e=entry(configuration)
+        if let station=e.plan?.weatherStation,!context.isPreview{e.weather=await WeatherService.shared.cached(station:station)}
+        return e
+    }
     func timeline(for configuration:HostWidgetConfiguration,in context:Context) async->Timeline<HostEntry>{
         // No polling, no private API, no unauthorized host container access.
-        let current=entry(configuration)
+        var current=entry(configuration)
+        if let station=current.plan?.weatherStation {
+            current.weather=await WeatherService.shared.read(station:station)
+            let next=current.weather?.recommendedRefresh(at:current.date) ?? current.date.addingTimeInterval(15*60)
+            return Timeline(entries:[current],policy:.after(next))
+        }
         if let c=current.plan?.composition,c.layout == .petScene,c.modules.count==2,
-           c.modules[0].kind == .offDutyCountdown,
-           NativePetSpecies.curatedImage(c.modules[1].image) == .penguin,
-           current.petMotion != .still,let readout=c.workReadout {
-            let boundaries=NativePetTimeline.upcoming(readout,after:current.date)
-            if !boundaries.isEmpty {
-                // Future entries use the same authenticated snapshot and
-                // exact compiled work schedule. WidgetKit chooses delivery.
-                return Timeline(entries:[current]+boundaries.map{current.at($0)},policy:.atEnd)
+           let animal=current.animal.species ?? NativePetSpecies.curatedImage(c.modules[1].image),
+           ((animal == .penguin && c.modules[0].kind == .offDutyCountdown) || (animal == .pig && c.modules[0].kind == .earnedToday)),
+           let readout=c.workReadout{
+            let boundaries=NativePetStateTimeline.upcoming(readout,after:current.date)
+            if c.modules[0].kind == .earnedToday,let refresh=CompositionClock.nextRefresh(c,after:current.date){
+                let safe=boundaries.filter{$0<refresh}
+                return Timeline(entries:[current]+safe.map{current.at($0)},policy:.after(refresh))
             }
+            if !boundaries.isEmpty{return Timeline(entries:[current]+boundaries.map{current.at($0)},policy:.atEnd)}
         }
         if let c=current.plan?.composition,let refresh=CompositionClock.nextRefresh(c,after:current.date){
             // A public request, not an entitlement to exact-time reloads.
             return Timeline(entries:[current],policy:.after(refresh))
+        }
+        if let plan=current.plan,let pet=NativePetSpecies.legacyPoster(plan.poster),pet != .otter {
+            let currentAction=pet.stateAction(title:plan.title,metric:plan.metric,subtitle:plan.subtitle,at:current.date,weather:nil)
+            let boundaries=NativePetStateTimeline.restBoundaries(after:current.date)
+            var previous=currentAction
+            let changes=boundaries.filter{next in
+                let action=pet.stateAction(title:plan.title,metric:plan.metric,subtitle:plan.subtitle,at:next,weather:nil)
+                defer{previous=action}
+                return action != previous
+            }
+            if !changes.isEmpty{return Timeline(entries:[current]+changes.map{current.at($0)},policy:.atEnd)}
         }
         return Timeline(entries:[current],policy:.never)
     }
@@ -88,7 +116,14 @@ struct HostEntryView:View {
     let entry:HostEntry
     let requested:DesktopMaterial
     private var material:DesktopMaterial {DesktopGlassGate.effective(requested)}
-    private var color:String? {material == .ordinary ? entry.ordinaryColor:nil}
+    private var color:String? {
+        guard material == .ordinary else{return nil}
+        if entry.materialPreference == .system && renderingMode == .fullColor{
+            return colorScheme == .dark ? "#1C1C1E":"#F2F2F7"
+        }
+        return entry.ordinaryColor
+    }
+    @Environment(\.colorScheme) private var colorScheme
     private var displayPlan:RenderPlan? {entry.plan?.withDesktopBackground(color)}
     @Environment(\.widgetFamily) private var family
     @Environment(\.widgetRenderingMode) private var renderingMode
@@ -97,106 +132,52 @@ struct HostEntryView:View {
         guard material == .ordinary,let plan=displayPlan,renderingMode == .fullColor else{return .secondary}
         return ThemeColor.foreground(plan.background).opacity(0.80)
     }
-    private var usesNativeCanvas:Bool {
-        guard let plan=displayPlan else{return false}
-        if NativePetSpecies.legacyPoster(plan.poster) != nil{return true}
-        if let c=plan.composition,c.layout == .petScene,c.modules.count==2,
-           let pet=NativePetSpecies.curatedImage(c.modules[1].image) {
-            return (pet == .pig && c.modules[0].kind == .earnedToday) ||
-                   (pet == .penguin && c.modules[0].kind == .offDutyCountdown)
-        }
-        return false
-    }
-    private var canvasFooter:CGFloat {
-        let hasControls=entry.state != nil && entry.id != nil &&
-            (entry.canSync || (entry.state?.hasPrevious == true && family != .systemSmall))
-        return NativePetChrome.footerInset(wide:family == .systemMedium,hasControls:hasControls,hasIssue:entry.message != nil)
-    }
+    private var usesNativeCanvas:Bool {displayPlan != nil}
+    private var canvasFooter:CGFloat {0}
     private func renderer(_ plan:RenderPlan)->some View{
         NativeRenderView(plan:plan,mode:.widget,renderedAt:entry.date)
             .environment(\.desktopMaterial,material)
             .environment(\.desktopCustomSurface,color != nil)
             .environment(\.desktopPetMotion,entry.petMotion)
+            .environment(\.desktopPetSelection,entry.animal)
+            .environment(\.desktopWeather,entry.weather)
             .environment(\.desktopArtworkFooterInset,usesNativeCanvas ? canvasFooter:0)
             .environment(\.desktopNativeCanvas,usesNativeCanvas)
             .frame(maxWidth:.infinity,maxHeight:.infinity)
     }
-    @ViewBuilder private var statusFooter:some View {
-        VStack(alignment:.trailing,spacing:1){
-            if let msg=entry.message {
-                Text(msg).font(.system(size:8)).foregroundStyle(.red).lineLimit(1).minimumScaleFactor(0.6)
-            }
-            if let state=entry.state {
-                HStack(spacing:3){
-                    Text((state.isFallback ? "回退 " : "R")+String(state.receipt.revision)+" · "+state.receipt.sha256.prefix(8))
-                        .font(.system(size:8,design:.monospaced)).foregroundStyle(secondary).lineLimit(1).minimumScaleFactor(0.5)
-                        .accessibilityLabel("已接收校验 SHA 256 "+state.receipt.sha256)
-                    Spacer(minLength:1)
-                    if state.hasPrevious,let id=entry.id,family != .systemSmall{
-                        Button(intent:RollbackPublishedIntent(instanceID:id)){
-                            Image(systemName:"arrow.uturn.backward").font(.system(size:10,weight:.medium))
-                        }.buttonStyle(.bordered).controlSize(.mini).accessibilityLabel("回退上一个已验证版本")
-                    }
-                    // Optional refresh after host edits, not a required
-                    // publish step every time a cached instance is selected.
-                    if let id=entry.id,entry.canSync{
-                        Button(intent:StageAndPublishIntent(instanceID:id,componentID:entry.componentID)){
-                            Image(systemName:"arrow.trianglehead.clockwise").font(.system(size:10,weight:.medium))
-                        }.buttonStyle(.bordered).controlSize(.mini).accessibilityLabel("同步此实例的当前已保存版本")
-                    }
-                }
-            }else{
-                Text(entry.petMotion == .preview ? "动作预览 · 不代表状态":"内置示例 · 只读").foregroundStyle(secondary).font(.system(size:8)).lineLimit(1)
-            }
-        }
-    }
     var body:some View{
-        Group {
-            if let plan=displayPlan,usesNativeCanvas{
+        Group{
+            if let plan=displayPlan{
                 GeometryReader{g in
-                    ZStack(alignment:.bottomTrailing){
+                    ZStack{
                         renderer(plan).frame(width:g.size.width,height:g.size.height)
-                        // Keep controls at the card's outer edge, not below a
-                        // separately inset renderer. Wide cards put receipts
-                        // under the left data column, away from the animal.
-                        statusFooter
-                            .frame(width:entry.state != nil && g.size.width>=g.size.height*1.38 ? g.size.width*0.44:g.size.width-18,
-                                   alignment:entry.state != nil ? .leading:.trailing)
-                            .padding(.horizontal,9).padding(.bottom,3)
-                            .frame(maxWidth:.infinity,maxHeight:.infinity,
-                                   alignment:entry.state != nil && g.size.width>=g.size.height*1.38 ? .bottomLeading:.bottomTrailing)
-                            .shadow(color:.black.opacity(0.22),radius:1)
+                        // Error/preview status only in accessibility; technical receipts
+                        // are handled in App diagnostics. The full visual is never shrunk.
+                        if let message=entry.message {
+                            Color.clear.accessibilityLabel(message)
+                        }
                     }.frame(width:g.size.width,height:g.size.height)
                 }
+                .widgetURL(entry.id.flatMap{URL(string:ProcessIdentity.hostBundleID+"://component/"+$0.uuidString)})
             }else{
-                // contentMarginsDisabled enables the known native canvas.
-                // Unknown/custom modules receive the original system insets
-                // manually; they do not become edge-to-edge by accident.
-                VStack(alignment:.leading,spacing:2){
-                    if let plan=displayPlan{
-                        renderer(plan)
-                        statusFooter
-                    }else{
-                        Spacer(minLength:0)
-                        VStack(alignment:.leading,spacing:6){
-                            Image(systemName:"square.grid.2x2.fill").font(.title3).foregroundStyle(.teal)
-                            Text(entry.id==nil ? "选择组件和实例" : entry.canSync ? "首次同步" : "请重新选择").font(.headline)
-                            Text(entry.message ?? "尚未收到该实例。点击一次同步其当前已保存版本。").font(.caption).foregroundStyle(.secondary).lineLimit(3)
-                            if let id=entry.id,entry.canSync{
-                                Button(intent:StageAndPublishIntent(instanceID:id,componentID:entry.componentID)){
-                                    Label("同步一次",systemImage:"arrow.trianglehead.clockwise")
-                                }.font(.system(size:12,weight:.medium)).buttonStyle(.borderedProminent)
-                            }else{Text("长按 → 编辑小组件").font(.caption2).foregroundStyle(.secondary)}
-                        }
-                        Spacer(minLength:0)
-                    }
-                }
-                .padding(systemMargins)
+                VStack(alignment:.leading,spacing:6){
+                    Image(systemName:"square.grid.2x2.fill").font(.title3).foregroundStyle(.teal)
+                    Text(entry.id==nil ? "选择组件":(entry.canSync ? "组件待更新":"请选择组件")).font(.headline)
+                    Text(entry.message ?? "请打开 SunWidget 检查自动更新").font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                    // Only when no usable bridge/cached plan exists; retain the
+                    // proved explicit action instead of showing a broken blank.
+                    if let id=entry.id,entry.canSync,!LocalSnapshotBridge.canAttempt{
+                        Button(intent:StageAndPublishIntent(instanceID:id,componentID:entry.componentID)){
+                            Label("同步一次",systemImage:"arrow.trianglehead.clockwise")
+                        }.font(.system(size:12,weight:.medium)).buttonStyle(.borderedProminent)
+                    }else{Text("长按 → 编辑小组件").font(.caption2).foregroundStyle(.secondary)}
+                }.padding(systemMargins).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
+                .widgetURL(entry.id.flatMap{URL(string:ProcessIdentity.hostBundleID+"://component/"+$0.uuidString)})
             }
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
         .containerBackground(for:.widget){
-            if material != .ordinary {Color.clear}
+            if material != .ordinary || displayPlan == nil {Color.clear}
             else if let plan=displayPlan {ThemeColor.color(plan.background)}
             else {Color(uiColor:.secondarySystemBackground)}
         }
@@ -223,7 +204,11 @@ enum DesktopGlassGate {
 struct HostRenderWidget:Widget{
     var requested:DesktopMaterial = .ordinary
     private var galleryPrefix:String {
-        #if DEBUG && SUNWIDGET_GLASS_CANDIDATE
+        #if DEBUG && (SUNWIDGET_GLASS_CANDIDATE || SUNWIDGET_ACCEPTANCE)
+        if Bundle.main.bundleIdentifier=="com.example.glassdescriptorlab.device20261226.widget" &&
+            ProcessIdentity.widgetKind=="com.example.glassdescriptorlab.device20261226.sunwidget07.render" {
+            return "SunWidget 0.7 验收"
+        }
         if Bundle.main.bundleIdentifier=="com.example.sunwidget.materialcandidate.20261226.widget" &&
             ProcessIdentity.widgetKind=="com.example.sunwidget.materialcandidate.20261226.render" {
             return "验收版"
@@ -234,8 +219,8 @@ struct HostRenderWidget:Widget{
     var body:some WidgetConfiguration{
         // Retain exact old kind and identifier for safe in-place migration.
         AppIntentConfiguration(kind:requested.kind(base:ProcessIdentity.widgetKind),intent:HostWidgetConfiguration.self,provider:HostTimelineProvider()){entry in HostEntryView(entry:entry,requested:requested)}
-            .configurationDisplayName(Text(verbatim:galleryPrefix+" · "+requested.title))
-            .description(Text(verbatim:requested == .ordinary ? "先选组件和实例。可用预设色或输入 #RRGGBB，单独改变这个桌面位置。":"先选组件和实例。保持系统图标外观不变；不支持时使用普通背景。"))
+            .configurationDisplayName(Text(verbatim:requested == .ordinary && galleryPrefix == "SunWidget" ? "SunWidget":galleryPrefix+" · "+requested.title))
+            .description(Text(verbatim:requested == .ordinary ? "选择组件、动物、动画和材质。普通背景颜色在 App 内设置。":"独立验收材质；保持系统图标外观不变，不支持时回退普通。"))
             .containerBackgroundRemovable(true)
             .supportedFamilies([.systemSmall,.systemMedium,.systemLarge])
             .contentMarginsDisabled()
@@ -248,7 +233,7 @@ struct HostRenderWidget:Widget{
         #if SUNWIDGET_GLASS_CANDIDATE
         HostRenderWidget(requested:.clear)
         HostRenderWidget(requested:.refractive)
-        #else
+        #elseif SUNWIDGET_CONFIG_PROBE
         ConfigFileProbeWidget()
         #endif
         #endif

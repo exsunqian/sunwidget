@@ -1,0 +1,41 @@
+import Foundation
+
+@main struct PetStateMotionChecks {
+    static var count=0
+    static func expect(_ message:String,_ ok:Bool){guard ok else{fatalError(message)};count += 1}
+    static func main()throws {
+        let day=try CivilDay(2026,12,26).midnight
+        func at(_ minute:Int)->Date{day.addingTimeInterval(Double(minute*60))}
+        for minute in [0,300,509,510,720,1020,1409,1410,1439]{
+            let night=minute<510 || minute>=1410
+            expect("true night cutoff \(minute)",NativePetSpecies.sleepingHours(at:at(minute))==night)
+            expect("pig real work overrides bedtime",NativePetSpecies.pig.stateAction(kind:.earnedToday,phase:.working,at:at(minute)) == .pig)
+            expect("penguin actual work overrides bedtime",NativePetSpecies.penguin.stateAction(kind:.offDutyCountdown,phase:.working,at:at(minute)) == .penguinStep)
+            for phase in [WorkPhase.onBreak,.beforeWork,.afterWork,.dayOff]{
+                expect("pig rest or sleep uses actual nonwork status",NativePetSpecies.pig.stateAction(kind:.earnedToday,phase:phase,at:at(minute))==(night ? .pigSleep:.pigNap))
+                expect("penguin game or sleep",NativePetSpecies.penguin.stateAction(kind:.offDutyCountdown,phase:phase,at:at(minute))==(night ? .penguinSleep:.penguinRest))
+            }
+        }
+        expect("unknown work not animated",NativePetSpecies.pig.stateAction(kind:.earnedToday,phase:.unknown,at:at(600))==nil && NativePetSpecies.penguin.stateAction(kind:.offDutyCountdown,phase:nil,at:at(600))==nil)
+        expect("explicit legacy sleep remains sleep",NativePetSpecies.pig.stateAction(title:"睡觉",metric:"",subtitle:"",at:at(900),weather:nil) == .pigSleep && NativePetSpecies.penguin.stateAction(title:"晚安",metric:"",subtitle:"",at:at(900),weather:nil) == .penguinSleep)
+        expect("legacy afterwork not mistakenly walking",NativePetSpecies.penguin.stateAction(title:"放松时间",metric:"下班啦",subtitle:"游戏和休息",at:at(1100),weather:nil) == .penguinRest)
+        expect("legacy evening turns into night sleep",NativePetSpecies.penguin.stateAction(title:"放松时间",metric:"下班啦",subtitle:"游戏和休息",at:at(1410),weather:nil) == .penguinSleep)
+        expect("legacy unknown weather never invents rain",NativePetSpecies.otter.stateAction(title:"天气",metric:"示例",subtitle:"小雨",at:at(1100),weather:nil) == .otterUnknown && !NativePetAction.otterUnknown.hasMotionGlyph)
+        let order:[NativePetAction]=[.otterSun,.otterCloud,.otter,.otterSnow,.otterWind,.otterNight,.otterUnknown]
+        expect("all six distinct weather actions and neutral fallback",WeatherScene.allCases.map(NativePetAction.weatherScene)==order)
+        expect("three verified rain masks distinct",WeatherRainLevel.light.nativeMotionFont=="PetRainLight-Regular" && WeatherRainLevel.medium.nativeMotionFont=="PetRainFast-Regular" && WeatherRainLevel.heavy.nativeMotionFont=="PetRainHeavy-Regular" && WeatherRainLevel.none.nativeMotionFont==nil)
+        let profile=LocalWorkProfile(weekdays:[1,2,3,4,5],seasons:[.init(month:1,day:1,segments:[.init(start:540,end:720),.init(start:780,end:1020)])])
+        let readout=try WorkReadout.make(profile:profile,monthlyPay:nil,needsPay:false,at:day)!
+        let plan=NativePetStateTimeline.upcoming(readout,after:at(300))
+        expect("preplanned sleep transitions",plan.contains(at(510)) && plan.contains(at(1410)) && plan.count<=12 && plan==plan.sorted())
+        expect("sleep crossing midnight no unbounded entries",NativePetStateTimeline.restBoundaries(after:at(1410)).first==at(1440+510))
+        for action in NativePetAction.allCases {
+            for (w,h,header) in [(153.0,153.0,43.0),(169,169,51),(344,169,0),(344,356,67)] {
+                let rw=header==0 ? w*0.54:w,rh=h-header
+                let fit=NativePetStagePlacement.fit(action,canvasW:w,canvasH:h,regionW:rw,regionH:rh,bottomInset:8)!
+                expect("safe alpha envelope \(action) \(w)",fit.visible.left>=3 && fit.visible.right<=rw-3 && fit.visible.top>=2.99 && abs(fit.visible.bottom-(rh-8))<0.001)
+            }
+        }
+        print("PET STATE: \(count) PASS")
+    }
+}

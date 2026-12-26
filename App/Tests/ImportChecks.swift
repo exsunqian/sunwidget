@@ -39,7 +39,7 @@ struct ImportChecks {
         try rejected("duplicate object keys") {_=try PackageImport.decode(Data("{\"schemaVersion\":1,\"schemaVersion\":1}".utf8))}
         try rejected("escaped duplicate key") {_=try PackageImport.decode(Data("{\"version\":1,\"\\u0076ersion\":2}".utf8))}
         try rejected("JSON nesting >16") {_=try PackageImport.decode(Data((String(repeating:"[",count:20)+"0"+String(repeating:"]",count:20)).utf8))}
-        try rejected("1MiB+1 limit") {_=try PackageImport.decode(Data(repeating:0,count:1_048_577))}
+        try rejected("4MiB+1 limit") {_=try PackageImport.decode(Data(repeating:0,count:HostLimits.packageBytes+1))}
         func mutated(_ block:(inout [String:Any])->Void)throws->Data{
             var object=try JSONSerialization.jsonObject(with:original) as! [String:Any]
             block(&object)
@@ -56,7 +56,7 @@ struct ImportChecks {
         }
         try rejected("incorrect schema version") {_=try PackageImport.decode(mutated{$0["schemaVersion"]=999})}
         try rejected("malformed image bytes") {_=try PackageImport.decode(mutated{$0["poster"]=Data("not an image".utf8).base64EncodedString()})}
-        try rejected("oversized image 256KiB+1") {_=try PackageImport.decode(mutated{$0["poster"]=Data(repeating:0,count:262_145).base64EncodedString()})}
+        try rejected("oversized image 1MiB+1") {_=try PackageImport.decode(mutated{$0["poster"]=Data(repeating:0,count:HostLimits.imageBytes+1).base64EncodedString()})}
         try rejected("SWT explicitly refused before reading") {_=try PackageImport.read(root.appendingPathComponent("example.swt"))}
         let p=packages[0]
         let a=InstanceRecord(id:UUID(),packageID:p.id,name:"实例 A",overrides:["shared.accent":.hexColor("#112233")],customDefinitions:[],revision:1)
@@ -175,7 +175,8 @@ struct ImportChecks {
         let roundSeason=try WorkSeasonDraft(firstSeason).season()
         try check(roundSeason == firstSeason,"season, time intervals and unpaid gap round trip in editor")
         let firstException=LocalWorkException(date:"2027-03-07",working:false)
-        try check(WorkExceptionDraft(firstException).exception==firstException,"exception date and rest override remain in Shanghai on reopen")
+        let revivedException=try WorkExceptionDraft(firstException).exception()
+        try check(revivedException==firstException,"exception date and rest override remain in Shanghai on reopen")
         let oneShift=try WorkshopRecipe.workDeparture.applying(to:blank,now:date)
         let payOnly=try WorkshopRecipe.workEarnings.applying(to:blank,now:date)
         let both=try WorkshopAssembly.appending(.init(kind:.offDutyCountdown),to:payOnly)

@@ -16,7 +16,7 @@ import Foundation
         try full.validate(needsPay:true);try timeOnly.validate(needsPay:false);try none.validate(needsPay:true)
         expect("14 known adjacent days",full.days.count==14 && full.days[0].date=="2026-12-21" && full.days.last?.date=="2027-01-03")
         let encoded=try JSONEncoder().encode(full),asText=String(decoding:encoded,as:UTF8.self)
-        for k in ["3712.34","weekdays","overrides","privateMonthlyPay","userID","seasons"] {expect("no raw fields "+k,!asText.contains(k))}
+        for k in ["\"monthlyPay\"","weekdays","overrides","privateMonthlyPay","userID","seasons","overtimeMultiplier"] {expect("no raw fields "+k,!asText.contains(k))}
         expect("only countdown has no amount",!String(decoding:try JSONEncoder().encode(timeOnly),as:UTF8.self).contains("dailyEstimate"))
         expect("non opt-in no amount",none.days.allSatisfy{$0.dailyEstimate==nil} && none.salaryEnabled==false)
         expect("nil profile",try WorkReadout.make(profile:nil,monthlyPay:nil,needsPay:true,at:boundary)==nil)
@@ -29,6 +29,8 @@ import Foundation
                 expect("phase actual day and break",view.phase==ref.phase)
                 expect("worked only within configured hours",view.since==ref.elapsedSeconds && view.total==ref.scheduledSeconds)
                 expect("displayed amount from real domain",view.amount==ref.earnings.map{Earnings.roundedCNY($0.today)})
+                expect("monthly amount from day cache",view.monthAmount==ref.earnings.map{Earnings.roundedCNY($0.monthToDate)})
+                expect("overtime amount from domain",view.overtimeAmount==ref.earnings.map{Earnings.roundedCNY($0.overtimeToday)})
                 expect("real shift endpoint",view.stops==ref.endOfShift)
                 expect("refresh from real civil calendar",view.nextBoundary==ref.nextChange)
                 let due=full.nextRefresh(after:now,needsPay:true)!
@@ -64,6 +66,33 @@ import Foundation
             let r=WorkCacheDay(date:full.start,shifts:full.days[0].shifts,dailyEstimate:"-3e10")
             try WorkReadout(start:full.start,days:[r],salaryEnabled:true).validate(needsPay:true)
         }
+        let oldJSON="""
+        {"start":"2026-12-21","days":[{"date":"2026-12-21","shifts":[{"start":540,"end":690}],"dailyEstimate":"100"}],"salaryEnabled":true}
+        """
+        let old=try JSONDecoder().decode(WorkReadout.self,from:Data(oldJSON.utf8));try old.validate(needsPay:true)
+        expect("old snapshot still decodes and monthly amount remains unknown",old.reading(at:boundary.addingTimeInterval(10*3600))?.amount==40 && old.reading(at:boundary)?.monthAmount==nil)
+        let partial=LocalWorkProfile(weekdays:profile.weekdays,seasons:profile.seasons,overrides:[
+            .init(date:"2026-12-21",working:true,regularSegments:[.init(start:750,end:990)],overtimeSegments:[.init(start:1080,end:1140)],overtimeMultiplier:"1.5"),
+            .init(date:"2026-12-26",working:false,overtimeSegments:[.init(start:600,end:720)],overtimeMultiplier:"2")])
+        let new=try WorkReadout.make(profile:partial,monthlyPay:"3712.34",needsPay:true,at:boundary)!,newEngine=try partial.engine()
+        try new.validate(needsPay:true)
+        for day in 0..<14 {for hour in [0,9,11,13,16,18,19,23] {
+            let t=boundary.addingTimeInterval(Double(day*86400+hour*3600)),view=new.reading(at:t)!,ref=try newEngine.evaluate(at:t,pay:pay)
+            expect("new segment amounts match domain",view.amount==ref.earnings.map{Earnings.roundedCNY($0.today)} && view.monthAmount==ref.earnings.map{Earnings.roundedCNY($0.monthToDate)} && view.overtimeAmount==ref.earnings.map{Earnings.roundedCNY($0.overtimeToday)})
+        }}
+        let timePartial=try WorkReadout.make(profile:partial,monthlyPay:nil,needsPay:false,at:boundary)!
+        expect("countdown-only cache has no compensation amounts",timePartial.days.allSatisfy{$0.monthBefore==nil && $0.paySegments==nil && $0.estimateUnavailable==nil})
+        reject("new salary payload cannot attach to countdown-only cache"){try new.validate(needsPay:false)}
+        reject("invalid decimal multiplier refused"){_=try LocalWorkException.multiplier("1e2")}
+        reject("allocation mismatch refused"){
+            var r=new.days[0];r.paySegments=[.init(start:0,end:5,amount:"1",isOvertime:false)]
+            try WorkReadout(start:new.start,days:[r],salaryEnabled:true).validate(needsPay:true)
+        }
+        var otOnly=off;otOnly.overrides[20].overtimeSegments=[.init(start:600,end:720)]
+        let noneRate=try WorkReadout.make(profile:otOnly,monthlyPay:"3712.34",needsPay:true,at:boundary)!
+        try noneRate.validate(needsPay:true)
+        let noRateReading=noneRate.reading(at:boundary.addingTimeInterval(11*3600))
+        expect("no normal denominator supports overtime clock without an amount",noRateReading?.phase == .working && noRateReading?.amount==nil && noRateReading?.monthAmount==nil)
         print("Workday bridge: \(good) checks passed.")
     }
 }

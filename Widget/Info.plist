@@ -2,14 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>SunWidgetHostBundleID</key>
-	<string>$(SUNWIDGET_HOST_BUNDLE_ID)</string>
-	<key>SunWidgetWidgetKind</key>
-	<string>$(SUNWIDGET_WIDGET_KIND)</string>
-	<key>SunWidgetPackageUTI</key>
-	<string>$(SUNWIDGET_PACKAGE_UTI)</string>
-	<key>SunWidgetConfigProbeKind</key>
-	<string>$(SUNWIDGET_CONFIG_PROBE_KIND)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
@@ -28,6 +20,21 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.widgetkit-extension</string>
+	</dict>
+	<key>SunWidgetBridgeAccessGroup</key>
+	<string>$(AppIdentifierPrefix)$(SUNWIDGET_HOST_BUNDLE_ID).snapshotbridge</string>
+	<key>SunWidgetConfigProbeKind</key>
+	<string>$(SUNWIDGET_CONFIG_PROBE_KIND)</string>
+	<key>SunWidgetHostBundleID</key>
+	<string>$(SUNWIDGET_HOST_BUNDLE_ID)</string>
+	<key>SunWidgetPackageUTI</key>
+	<string>$(SUNWIDGET_PACKAGE_UTI)</string>
+	<key>SunWidgetWidgetKind</key>
+	<string>$(SUNWIDGET_WIDGET_KIND)</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>RainBlink-Regular.ttf</string>
@@ -36,11 +43,16 @@
 		<string>PetPosePenguinRest-Regular.ttf</string>
 		<string>PetPoseOtter-Regular.ttf</string>
 		<string>PetRainFast-Regular.ttf</string>
+		<string>PetPoseOtterCloud-Regular.ttf</string>
+		<string>PetPoseOtterNight-Regular.ttf</string>
+		<string>PetPoseOtterSnow-Regular.ttf</string>
+		<string>PetPoseOtterSun-Regular.ttf</string>
+		<string>PetPoseOtterWind-Regular.ttf</string>
+		<string>PetPosePenguinSleep-Regular.ttf</string>
+		<string>PetPosePigNap-Regular.ttf</string>
+		<string>PetPosePigSleep-Regular.ttf</string>
+		<string>PetRainHeavy-Regular.ttf</string>
+		<string>PetRainLight-Regular.ttf</string>
 	</array>
-	<key>NSExtension</key>
-	<dict>
-		<key>NSExtensionPointIdentifier</key>
-		<string>com.apple.widgetkit-extension</string>
-	</dict>
 </dict>
 </plist>

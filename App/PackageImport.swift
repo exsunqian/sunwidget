@@ -18,7 +18,7 @@ enum PackageImportError: LocalizedError {
         case .unknownField(let key): return "不支持的字段：\(key)。请移除后重新导入。"
         case .duplicateKey(let key): return "JSON 有重复字段：\(key)，已拒绝导入。"
         case .excessiveStructure: return "JSON 层级或节点数超过限制。"
-        case .badPoster: return "图片必须是单帧 JPEG/PNG，≤256 KiB，宽高≤768，总像素≤400,000。"
+        case .badPoster: return "图片必须是单帧 JPEG/PNG，≤1 MiB，宽高≤1024，总像素≤1,048,576。"
         case .invalidPackage: return "版本、名称或字段数量不符合组件包规则。"
         }
     }
@@ -103,7 +103,7 @@ private struct JSONGate {
 }
 
 enum PackageImport {
-    static let limit = 1_048_576
+    static let limit = HostLimits.packageBytes
 
     static func read(_ url: URL) throws -> ComponentPackage {
         let ext = url.pathExtension.lowercased()
@@ -204,7 +204,7 @@ enum PackageImport {
         try keys(def, ["type","text","number","bool"], path)
     }
     static func checkPoster(_ data: Data) throws {
-        guard !data.isEmpty, data.count <= 262_144,
+        guard !data.isEmpty, data.count <= HostLimits.imageBytes,
               let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache:false] as CFDictionary),
               CGImageSourceGetCount(source) == 1,
               let type = CGImageSourceGetType(source) as String?,
@@ -212,7 +212,7 @@ enum PackageImport {
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, [kCGImageSourceShouldCache:false] as CFDictionary) as? [CFString:Any],
               let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
               let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
-              width > 0, height > 0, width <= 768, height <= 768, width * height <= 400_000 else {
+              width > 0, height > 0, width <= HostLimits.maxImageDimension, height <= HostLimits.maxImageDimension, width * height <= HostLimits.maxImagePixels else {
             throw PackageImportError.badPoster
         }
     }
@@ -496,7 +496,7 @@ struct WorkSessionDraft:Identifiable {
     let id=UUID();var start:String;var end:String
     static func clock(_ m:Int)->String {String(format:"%02d:%02d",m/60,m%60)}
     init(_ s:LocalWorkSegment){start=Self.clock(s.start);end=Self.clock(s.end)}
-    init(){start="";end=""}
+    init(){start="08:30";end="17:00"}
     private static func minutes(_ raw:String)throws->Int{
         let t=raw.trimmingCharacters(in:.whitespacesAndNewlines).replacingOccurrences(of:"：",with:":")
         let parts=t.split(separator:":",omittingEmptySubsequences:false)
@@ -515,17 +515,33 @@ struct WorkSeasonDraft:Identifiable {
     init(month:Int=1) {self.month=month;day=1;sessions=[WorkSessionDraft()]}
     func season()throws->LocalWorkSeason{.init(month:month,day:day,segments:try sessions.map{try $0.segment()})}
 }
-struct WorkExceptionDraft:Identifiable {
+struct WorkExceptionDraft:Identifiable{
     let id=UUID()
     var date:Date
     var working:Bool
+    var customRegular:Bool
+    var regular:[WorkSessionDraft]
+    var overtime:[WorkSessionDraft]
+    var multiplier:String
     static let zone=TimeZone(identifier:"Asia/Shanghai")!
-    static var calendar:Calendar {var c=Calendar(identifier:.gregorian);c.timeZone=zone;return c}
+    static var calendar:Calendar{var c=Calendar(identifier:.gregorian);c.timeZone=zone;return c}
     static var formatter:DateFormatter{let f=DateFormatter();f.locale=Locale(identifier:"en_US_POSIX");f.calendar=calendar;f.timeZone=zone;f.dateFormat="yyyy-MM-dd";return f}
-    static let range:ClosedRange<Date> = {let f=formatter;return f.date(from:"2026-01-01")!...f.date(from:"2027-12-31")!}()
-    init(_ exception:LocalWorkException){date=Self.formatter.date(from:exception.date) ?? Self.range.lowerBound;working=exception.working}
-    init(){date=min(max(Date(),Self.range.lowerBound),Self.range.upperBound);working=false}
-    var exception:LocalWorkException{.init(date:Self.formatter.string(from:date),working:working)}
+    static let range:ClosedRange<Date>={let f=formatter;return f.date(from:"2026-01-01")!...f.date(from:"2027-12-31")!}()
+    init(_ exception:LocalWorkException){
+        date=Self.formatter.date(from:exception.date) ?? Self.range.lowerBound;working=exception.working
+        customRegular=exception.regularSegments != nil
+        regular=exception.regularSegments?.map(WorkSessionDraft.init) ?? []
+        overtime=exception.overtimeSegments?.map(WorkSessionDraft.init) ?? []
+        multiplier=exception.overtimeMultiplier ?? "1"
+    }
+    init(){date=min(max(Date(),Self.range.lowerBound),Self.range.upperBound);working=false;customRegular=false;regular=[];overtime=[];multiplier="1"}
+    func exception()throws->LocalWorkException{
+        let r=customRegular && working ? try regular.map{try $0.segment()}:nil
+        if let r,r.isEmpty{throw HostError.invalid("请选择半日保留的常规时段")}
+        let o=try overtime.map{try $0.segment()}
+        if !o.isEmpty{_=try LocalWorkException.multiplier(multiplier)}
+        return .init(date:Self.formatter.string(from:date),working:working,regularSegments:r,overtimeSegments:o.isEmpty ? nil:o,overtimeMultiplier:o.isEmpty ? nil:multiplier)
+    }
 }
 
 /// Warn before saving any template edit (visual, recipe or JSON) that revokes private settings.
@@ -537,9 +553,9 @@ enum WorkshopWorkPrivacy {
         let losesWork=old.contains(where:work.contains) && !new.contains(where:work.contains)
         let losesPay=old.contains(.earnedToday) && !new.contains(.earnedToday)
         if losesWork {
-            return "移除最后一个工作模块后，将清除此组件所有实例的独立班表"+(losesPay ? "及月薪":"")+"。其他组件、通用班表和普通参数不动。再次添加模块不会恢复已清除的值；已同步桌面需重新同步。"
+            return "移除最后一个工作模块前需先处理此组件独立班表"+(losesPay ? "及月薪":"")+"。不会静默删除私人配置；请先在本机关闭相应设置。"
         }
-        if losesPay {return "移除最后一个工资模块后，将清除此组件所有实例的本机月薪；班表和其他设置保留。再次添加模块不会自动恢复月薪，桌面旧画面需重新同步。"}
+        if losesPay{return "移除最后一个工资模块前需先关闭此组件的本机月薪；不会静默删除私人设置。"}
         return nil
     }
 }

@@ -71,6 +71,27 @@ import Foundation
         rejects("identical markers"){_=try WorkPolicy(weekdays:[2],seasons:[standard,standard])}
         rejects("no weekdays"){_=try WorkPolicy(weekdays:[],seasons:[standard])}
         expect("24:00 allowed only as end",try Shift(1400,1440).end==1440)
+        // Partial leave retains only an explicitly selected subset of normal shifts.
+        let halfDate=try CivilDay(2026,4,15),weekend=try CivilDay(2026,4,18)
+        let partial=CalendarOverride(halfDate,working:true,regularSegments:[try Shift(780,1080)],overtimeSegments:[try Shift(1140,1200)],overtimeMultiplier:1.5)
+        let extra=CalendarOverride(weekend,working:false,overtimeSegments:[try Shift(600,720)],overtimeMultiplier:2)
+        let revised=try WorkCalendarEngine(policy:config,overrides:[partial,extra]),base=pay.amount/(20+Decimal(5)/8)
+        func updated(_ t:String)throws->WorkSnapshot {try revised.evaluate(at:time(t),pay:pay)}
+        let a=try updated("2026-04-15T04:30:00Z"),b=try updated("2026-04-15T10:00:00Z"),c=try updated("2026-04-15T11:30:00Z"),d=try updated("2026-04-18T04:00:00Z")
+        expect("partial leave weight and before afternoon start",a.workdayWeight==20+Decimal(5)/8 && a.phase == .beforeWork && a.earnings?.today==0)
+        expect("partial day pay is weighted, before overtime",b.earnings.map{Earnings.roundedCNY($0.regularToday)}==Earnings.roundedCNY(base*5/8) && b.earnings?.overtimeToday==0 && b.phase == .onBreak)
+        expect("actual half hour overtime counted separately",c.earnings.map{Earnings.roundedCNY($0.overtimeToday)}==Earnings.roundedCNY(base*Decimal(30)/480*Decimal(string:"1.5")!) && c.phase == .working)
+        expect("weekend overtime not part of salary denominator",d.workdayWeight==a.workdayWeight && d.earnings?.regularToday==0 && d.earnings.map{Earnings.roundedCNY($0.overtimeToday)}==Earnings.roundedCNY(base*120/480*2))
+        let end=try updated("2026-04-30T15:59:59Z")
+        expect("sum nominal month plus explicit overtime only",end.earnings.map{Earnings.roundedCNY($0.monthToDate)}==Earnings.roundedCNY(pay.amount+base*(Decimal(60)/480*Decimal(string:"1.5")!+Decimal(120)/480*2)))
+        let may=try updated("2026-04-30T16:00:03Z")
+        expect("month reset excludes prior month overtime",may.earnings?.monthToDate==0)
+        rejects("partial regular segments cannot cross lunch"){_=try WorkCalendarEngine(policy:config,overrides:[CalendarOverride(halfDate,working:true,regularSegments:[Shift(690,810)])])}
+        rejects("overtime cannot double-count regular hours"){_=try WorkCalendarEngine(policy:config,overrides:[CalendarOverride(halfDate,working:true,overtimeSegments:[Shift(600,660)])])}
+        rejects("negative overtime factor"){_=try WorkCalendarEngine(policy:config,overrides:[CalendarOverride(weekend,working:false,overtimeSegments:[Shift(600,720)],overtimeMultiplier:-1)])}
+        let allOff=(1...30).map{n in CalendarOverride(try! CivilDay(2026,4,n),working:false,overtimeSegments:n==18 ? [try! Shift(600,720)]:[])}
+        let noBase=try WorkCalendarEngine(policy:config,overrides:allOff).evaluate(at:time("2026-04-18T03:00:00Z"),pay:pay)
+        expect("overtime-only month has work clock but no invented estimated rate",noBase.phase == .working && noBase.earnings==nil && noBase.workdayWeight==0)
         print("WORKDAY DOMAIN: \(passed) PASS / \(failed) FAIL");if failed>0{exit(1)}
     }
 }

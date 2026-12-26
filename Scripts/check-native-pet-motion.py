@@ -126,8 +126,8 @@ def main():
                 # The geometry source and verified image payload must agree:
                 # no foreground, even alpha=1 antialiasing, can be cropped.
                 import re
-                part=(R/'Shared/WidgetModels.swift').read_text().split('var fullBounds:NativePoseBounds',1)[1].split('var bodyBounds:NativePoseBounds',1)[0]
-                key={"Pig":"pig","Penguin":"penguinStep","PenguinRest":"penguinRest","Otter":"otter"}[species]
+                part=(R/'Shared/PetStateMotion.swift').read_text().split('var fullBounds:NativePoseBounds',1)[1].split('var bodyBounds:NativePoseBounds',1)[0]
+                key=("penguinStep" if species=="Penguin" else species[:1].lower()+species[1:])
                 pattern=r'case \.'+key+r':return \.init\(left:(\d+),top:(\d+),right:(\d+),bottom:(\d+)\)'
                 want=tuple(map(int,re.search(pattern,part).groups()))
                 boxes=[alpha_bounds(p) for p in frames.values()]
@@ -139,5 +139,5 @@ def main():
                         (args.extract_approved_frames/f'{species.lower()}-{i:02}.png').write_bytes(image)
                 print(name,16,'source poses, 20 time slots, 100ms slots; sfnt/PNG/repack PASS')
             else:require(b'glyf' in t and b'sbix' not in t,'native monochrome rain mask')
-    print('PASS: 10 bounded, checksum-verified original-derived resources and all 80 pose slots')
+    print('PASS:',len(EXPECTED),'bounded checksum-verified original-derived resources')
 if __name__=='__main__':main()

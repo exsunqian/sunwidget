@@ -300,18 +300,17 @@ private struct LibraryPage:View{
     }
     private var visibleIDs:[UUID]{visiblePackages.map(\.id)}
     private var transitionAnimation:Animation?{reducedMotion ? nil:.smooth(duration:0.30)}
-    private var focusAnimation:Animation?{reducedMotion ? nil:.smooth(duration:0.36,extraBounce:0.08)}
     private func normalizeFocus(){
         let ids=visibleIDs
         if let centeredID,ids.contains(centeredID){return}
         centeredID=ids.first
         deckMoving = !grid && !ids.isEmpty
     }
-    private func focus(_ id:UUID){
-        guard visibleIDs.contains(id),centeredID != id else{return}
+    // Side-card navigation is driven by the child scroll proxy, not by
+    // changing a selected flag and hoping that SwiftUI scrolls to it.
+    private func prepareFlowNavigation(){
         searching=false
-        if !grid{deckMoving=true}
-        withAnimation(focusAnimation){centeredID=id}
+        deckMoving=true
     }
     private func open(_ p:ComponentPackage){
         searching=false
@@ -319,6 +318,7 @@ private struct LibraryPage:View{
         openedPackageID=p.id
     }
     var body:some View{
+        GeometryReader{screen in
         VStack(spacing:0){
             header
             ScrollViewReader{proxy in
@@ -336,15 +336,16 @@ private struct LibraryPage:View{
                                     .buttonStyle(.glass).controlSize(.regular)
                             }
                         }else{
-                            collection(visiblePackages)
+                            collection(visiblePackages,viewport:screen.size)
                         }
-                    }.padding(.horizontal,18).padding(.top,12).padding(.bottom,90)
+                    }.padding(.horizontal,18).padding(.top,grid ? 12:3).padding(.bottom,grid ? 90:28)
                 }.scrollDismissesKeyboard(.interactively)
                     .onChange(of:filter){_,_ in normalizeFocus();proxy.scrollTo(top,anchor:.top)}
                     .onChange(of:sort){_,_ in normalizeFocus();proxy.scrollTo(top,anchor:.top)}
                     .onChange(of:search){_,_ in normalizeFocus();proxy.scrollTo(top,anchor:.top)}
                     .onChange(of:visibleIDs){_,_ in normalizeFocus()}
             }
+        }
         }
         .hostPageBackground()
         .navigationTitle("")
@@ -446,7 +447,7 @@ private struct LibraryPage:View{
                 .buttonStyle(.plain).accessibilityLabel("关闭创建提示")
         }.padding(.leading,12).background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:15))
     }
-    @ViewBuilder private func collection(_ packages:[ComponentPackage])->some View{
+    @ViewBuilder private func collection(_ packages:[ComponentPackage],viewport:CGSize)->some View{
         if grid{
             LazyVGrid(columns:[GridItem(.adaptive(minimum:145),spacing:14,alignment:.top)],spacing:17){
                 ForEach(packages){p in
@@ -464,7 +465,7 @@ private struct LibraryPage:View{
             }.padding(.top,10).transition(reducedMotion ? .identity:.opacity)
         }else{
             LibraryCoverFlow(store:store,packages:packages,selection:$centeredID,moving:$deckMoving,
-                             transitions:transitions,onFocus:focus,onOpen:open)
+                             viewport:viewport,transitions:transitions,onBeginNavigation:prepareFlowNavigation,onOpen:open)
                 .padding(.horizontal,-18)
         }
     }
@@ -493,32 +494,66 @@ private func libraryIdentityDescription(store:HostStore,package:ComponentPackage
      store.isCurrentlyPlaced(packageID:package.id) ? "当前使用":nil].compactMap{$0}.joined(separator:"，")
 }
 
-/// The native scroll target is an invisible fixed-width layout allocation;
-/// only the actual rounded widget art/name appears, never an outer shell.
-/// Its UUID, physical center and idle state must agree before edit is enabled.
+/// The artwork follows the real scroll displacement instead of the old
+/// scrollTransition visibility phase (a wholly visible neighbor could have an
+/// identity phase). The editor is still guarded by an independent physical
+/// center, an idle scroll phase, and the UUID actually rendered.
 @MainActor
 private struct LibraryCoverFlow:View{
     @ObservedObject var store:HostStore
     let packages:[ComponentPackage]
     @Binding var selection:UUID?
     @Binding var moving:Bool
+    let viewport:CGSize
     let transitions:Namespace.ID
-    let onFocus:(UUID)->Void
+    let onBeginNavigation:()->Void
     let onOpen:(ComponentPackage)->Void
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.colorScheme) private var colorScheme
     @State private var physicalID:UUID?
+    @State private var nearestID:UUID?
+    @State private var requestedID:UUID?
     @State private var scrolling=false
+
+    private struct Center:Equatable{
+        let nearest:UUID?
+        let aligned:UUID?
+    }
     private struct Alignment:Equatable{
         let selected:UUID?
         let physical:UUID?
+        let requested:UUID?
         let scrolling:Bool
     }
-    private var alignment:Alignment{.init(selected:selection,physical:physicalID,scrolling:scrolling)}
-    private var ready:Bool{!scrolling && selection != nil && physicalID==selection}
-    private func updateInteraction(){moving = !ready}
-    private var index:Int?{selection.flatMap{id in packages.firstIndex{$0.id==id}}}
+    private var alignment:Alignment{.init(selected:selection,physical:physicalID,requested:requestedID,scrolling:scrolling)}
+    private var ready:Bool{!scrolling && requestedID==nil && selection != nil && physicalID==selection}
+    private var shownID:UUID?{
+        if let nearestID,packages.contains(where:{$0.id==nearestID}){return nearestID}
+        return selection
+    }
+    private var index:Int?{shownID.flatMap{id in packages.firstIndex{$0.id==id}}}
     private var selectedPackage:ComponentPackage?{index.map{packages[$0]}}
+    private func updateInteraction(){
+        if !scrolling,requestedID != nil,requestedID==physicalID{requestedID=nil}
+        moving = !ready
+    }
+
+    // Larger real art, not an enlarged exterior card. Cap square artwork on
+    // compact/landscape screens while retaining full, undistorted wide ratios.
+    private var slotWidth:CGFloat{max(166,min(380,viewport.width*0.76))}
+    private var squareWidth:CGFloat{max(154,min(slotWidth-10,viewport.height*0.53))}
+    private var wideWidth:CGFloat{slotWidth-6}
+    private var slotSpacing:CGFloat{8}
+    private var stride:CGFloat{slotWidth+slotSpacing}
+    private var displayedWide:Bool{selectedPackage.map(isWidePackage) ?? false}
+    private var geometryHeight:CGFloat{
+        let wideLogical=hostSampleSize(wide:true)
+        let wideHeight=wideWidth*wideLogical.height/wideLogical.width
+        // A square neighbor is still visibly intact beside a wide center.
+        let compactHeight=max(wideHeight+44,squareWidth*0.77+26)
+        let squareHeight=squareWidth+44
+        return displayedWide ? compactHeight:squareHeight
+    }
     private var stageTint:Color{
         guard let index,let row=store.instances.first(where:{$0.packageID==packages[index].id}) else{return hostAccent}
         if let saved=store.appearance(for:row.id).background{return ThemeColor.color(saved)}
@@ -526,104 +561,199 @@ private struct LibraryCoverFlow:View{
         let resolved=spec.parameterID.flatMap{id in store.resolvedParameters(for:row.id).first(where:{$0.id==id})?.value.text}
         return ThemeColor.color(resolved ?? spec.fallback.text ?? "#DBEAF8")
     }
-    private func step(_ delta:Int){
+    private func navigate(_ id:UUID,with proxy:ScrollViewProxy){
+        guard ready,!moving,packages.contains(where:{$0.id==id}),id != physicalID else{return}
+        onBeginNavigation()
+        requestedID=id
+        // Reserve the action lock before beginning the actual continuous
+        // scroll. The native scroll position remains our stable UUID binding.
+        if reducedMotion{
+            withAnimation(.linear(duration:0.20)){proxy.scrollTo(id,anchor:.center)}
+        }else{
+            withAnimation(.spring(response:0.64,dampingFraction:0.79,blendDuration:0.12)){
+                proxy.scrollTo(id,anchor:.center)
+            }
+        }
+    }
+    private func step(_ delta:Int,with proxy:ScrollViewProxy){
         guard let index else{return};let next=index+delta
-        if packages.indices.contains(next){onFocus(packages[next].id)}
+        if packages.indices.contains(next){navigate(packages[next].id,with:proxy)}
     }
     var body:some View{
-        VStack(spacing:16){
-            GeometryReader{geo in
-                let reduce=reducedMotion
-                let width=max(180,min(320,geo.size.width*0.68))
-                let inset=max(0,(geo.size.width-width)/2)
-                let ids=packages.map(\.id),stride=width+8
-                ZStack{
-                    RadialGradient(colors:[stageTint.opacity(colorScheme == .dark ? 0.22:0.31),
-                                           hostAccent.opacity(0.025),.clear],
-                                   center:.center,startRadius:8,endRadius:geo.size.width*0.56)
-                        .animation(reduce ? nil:.smooth(duration:0.40),value:selection)
+        let ids=packages.map(\.id)
+        let width=slotWidth,stepWidth=stride,viewWidth=viewport.width
+        let reduce=reducedMotion
+        ScrollViewReader{scroll in
+            VStack(spacing:9){
+                GeometryReader{stage in
+                    // Both measurements use the same global coordinate space.
+                    // ScrollView's own coordinate origin differs with content
+                    // margins on iOS 27.3, which formerly skewed centered art.
+                    let stageMidX=stage.frame(in:.global).midX
+                    let actualInset=max(0,(stage.size.width-width)/2)
                     ScrollView(.horizontal){
-                        LazyHStack(spacing:8){
+                        LazyHStack(spacing:slotSpacing){
                             ForEach(packages){p in
-                                let centered=selection==p.id
+                                let centered=shownID==p.id
                                 Button{
                                     if centered && ready && !moving{onOpen(p)}
-                                    else if !centered{onFocus(p.id)}
+                                    else{navigate(p.id,with:scroll)}
                                 }label:{
-                                    LibraryBareCard(store:store,package:p,width:width,height:338,
-                                                    selected:centered && !moving,focused:centered,compact:false)
+                                    LibraryFlowArtwork(store:store,package:p,squareWidth:squareWidth,wideWidth:wideWidth)
+                                        .equatable()
                                         .matchedTransitionSource(id:p.id,in:transitions)
                                         .accessibilityHidden(true)
                                 }
                                 .buttonStyle(.plain)
-                                .frame(width:width,height:340)
+                                .frame(width:width,height:geometryHeight)
                                 .accessibilityElement(children:.ignore)
                                 .accessibilityLabel(p.name)
                                 .accessibilityValue(libraryIdentityDescription(store:store,package:p))
                                 .accessibilityHint(centered ? "打开组件详情":"移到中心")
                                 .accessibilityAddTraits(centered ? [.isSelected,.isButton]:.isButton)
-                                .scrollTransition(.interactive,axis:.horizontal){content,phase in
-                                    let v=reduce ? 0.0:phase.value
+                                .visualEffect{content,geometry in
+                                    // Use the *actual*, continuously changing
+                                    // scroll-viewport geometry, not index or
+                                    // visibility transitions. Distances in
+                                    // units of one full card step are useful
+                                    // for both real dragging and spring taps.
+                                    let center=geometry.frame(in:.global).midX
+                                    let raw=(center-stageMidX)/stepWidth
+                                    let d:CGFloat=reduce ? 0 : max(-1.25,min(1.25,raw))
+                                    let t=min(1,abs(d))
+                                    let nearEdge:UnitPoint=d<0 ? .trailing:.leading
+                                    let scale=1-0.24*t
                                     return content
-                                        .scaleEffect(1-abs(v)*0.15,anchor:v<0 ? .trailing:.leading)
-                                        .rotation3DEffect(.degrees(-v*33),axis:(x:0,y:1,z:0),
-                                                          anchor:v<0 ? .trailing:.leading,perspective:0.48)
-                                        .offset(x:-v*20,y:abs(v)*14)
-                                        .opacity(1-abs(v)*0.23)
+                                        .scaleEffect(scale,anchor:nearEdge)
+                                        .rotation3DEffect(.degrees(-Double(d)*43),axis:(x:0,y:1,z:0),
+                                                          anchor:nearEdge,perspective:0.55)
+                                        .offset(x:-d*40,y:t*21)
+                                        // Keep original artwork alpha: whole-card
+                                        // opacity caused overlapping text to
+                                        // show through the card in front.
+                                        .brightness(-0.04*Double(t))
+                                        .saturation(1-0.06*Double(t))
                                 }
                                 .zIndex(centered ? 2:0)
                                 .id(p.id)
                             }
                         }.scrollTargetLayout()
                     }
-                    .contentMargins(.horizontal,inset,for:.scrollContent)
+                    .contentMargins(.horizontal,actualInset,for:.scrollContent)
                     .scrollIndicators(.hidden)
+                    .scrollClipDisabled()
                     .scrollTargetBehavior(.viewAligned(limitBehavior:.alwaysByOne,anchor:.center))
                     .scrollPosition(id:$selection,anchor:.center)
-                    // Retain the physical center lock from Build26. Selection
-                    // alone is insufficient during a rebuilt scroll view.
-                    .onScrollGeometryChange(for:Optional<UUID>.self){g in
+                    .onScrollGeometryChange(for:Center.self){g in
                         let offset=g.contentOffset.x+g.contentInsets.leading
-                        let position=offset/stride
-                        guard position.isFinite,position>=(-1),position<=CGFloat(ids.count) else{return nil}
-                        let i=Int(position.rounded())
-                        guard ids.indices.contains(i),abs(offset-CGFloat(i)*stride)<=3 else{return nil}
-                        return ids[i]
-                    }action:{_,actual in physicalID=actual;updateInteraction()}
+                        let position=offset/stepWidth
+                        guard position.isFinite,position>=(-1),position<=CGFloat(ids.count) else{return Center(nearest:nil,aligned:nil)}
+                        let i=max(0,min(ids.count-1,Int(position.rounded())))
+                        guard ids.indices.contains(i) else{return Center(nearest:nil,aligned:nil)}
+                        let id=ids[i]
+                        return Center(nearest:id,aligned:abs(offset-CGFloat(i)*stepWidth)<=3 ? id:nil)
+                    }action:{_,center in
+                        nearestID=center.nearest;physicalID=center.aligned;updateInteraction()
+                    }
                     .onScrollPhaseChange{_,phase in scrolling=phase.isScrolling;updateInteraction()}
                     .onChange(of:selection){_,_ in updateInteraction()}
                     .onAppear{updateInteraction()}
                     .task(id:alignment){
-                        guard !scrolling,let actual=physicalID,actual != selection else{return}
-                        do{try await Task.sleep(nanoseconds:450_000_000)}catch{return}
-                        guard !Task.isCancelled,!scrolling,physicalID==actual,selection != actual else{return}
+                        // The system can rebuild a scroll view after a filter,
+                        // grid or navigation change. Reconcile only when idle,
+                        // and do not discard a spring target mid-animation.
+                        guard !scrolling,let actual=physicalID,
+                              actual != selection || requestedID != nil else{return}
+                        do{try await Task.sleep(nanoseconds:requestedID == nil ? 400_000_000:900_000_000)}catch{return}
+                        guard !Task.isCancelled,!scrolling,physicalID==actual else{return}
                         var tx=Transaction(animation:nil);tx.disablesAnimations=true
-                        withTransaction(tx){selection=actual};updateInteraction()
+                        withTransaction(tx){selection=actual;requestedID=nil;nearestID=actual}
+                        updateInteraction()
                     }
                     .accessibilityIdentifier("library.deck")
                 }
-            }.frame(height:360)
-            // The only paging affordance is small n/N text. VoiceOver can
-            // adjust it without adding a second visible pager.
-            Text(index.map{"\($0+1)/\(packages.count)"} ?? "–/\(packages.count)")
-                .font(.caption.monospacedDigit().weight(.medium)).foregroundStyle(.secondary)
-                .accessibilityIdentifier("library.pageIndicator")
-                .accessibilityLabel("第 \((index ?? -1)+1) 项，共 \(packages.count) 项")
-                .accessibilityAdjustableAction{direction in
-                    switch direction{case .increment:step(1);case .decrement:step(-1);@unknown default:break}
+                .frame(height:geometryHeight)
+                .animation(reduce ? nil:.smooth(duration:0.34),value:displayedWide)
+
+                // The metadata has one consistent central position, detached
+                // from a clipped side card. Only the real nearest art changes.
+                VStack(spacing:3){
+                    Text(selectedPackage?.name ?? "")
+                        .font(.custom("PingFangSC-Regular",size:22,relativeTo:.title3))
+                        .foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.7)
+                        .contentTransition(.opacity)
+                        .frame(maxWidth:.infinity)
+                    Group{
+                        if let p=selectedPackage,store.isCurrentlyPlaced(packageID:p.id){
+                            Label("当前使用",systemImage:"checkmark.circle.fill")
+                                .font(.caption2.weight(.medium)).foregroundStyle(.teal)
+                        }else{Color.clear.accessibilityHidden(true)}
+                    }.frame(height:15)
                 }
-            // Stay in a constant slot during geometry reconciliation; only
-            // enable the one edit entry when its actual component is centered.
-            Button{
-                if let selectedPackage,ready,!moving{onOpen(selectedPackage)}
-            }label:{
-                Text("编辑组件").font(.subheadline.weight(.medium))
-                    .frame(minWidth:164,minHeight:31)
-            }.buttonStyle(.glassProminent)
-                .controlSize(.regular)
-                .accessibilityLabel(selectedPackage.map{"编辑"+$0.name} ?? "编辑组件")
-                .disabled(!ready || moving)
-        }.padding(.top,8)
+                .padding(.horizontal,28)
+                .accessibilityHidden(true)
+                .animation(reduce ? nil:.easeInOut(duration:0.23),value:shownID)
+
+                Text(index.map{"\($0+1)/\(packages.count)"} ?? "–/\(packages.count)")
+                    .font(.caption.monospacedDigit().weight(.medium)).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("library.pageIndicator")
+                    .accessibilityLabel("第 \((index ?? -1)+1) 项，共 \(packages.count) 项")
+                    .accessibilityAdjustableAction{direction in
+                        switch direction{case .increment:step(1,with:scroll);case .decrement:step(-1,with:scroll);@unknown default:break}
+                    }
+
+                Button{
+                    if let selectedPackage,ready,!moving,selectedPackage.id==physicalID{onOpen(selectedPackage)}
+                }label:{
+                    Text("编辑组件").font(.subheadline.weight(.medium))
+                        .frame(minWidth:172,minHeight:34)
+                }.buttonStyle(.glassProminent)
+                    .controlSize(.regular)
+                    .accessibilityLabel(selectedPackage.map{"编辑"+$0.name} ?? "编辑组件")
+                    .disabled(!ready || moving)
+            }
+            // Distribute the remaining height between the header and
+            // bottom tab bar instead of leaving one large blank block
+            // underneath the editor, especially with a wide component.
+            .padding(.top,max(12,min(68,(viewport.height-geometryHeight-310)*0.44)))
+            // The glow is behind the entire content group, not a clipped
+            // rectangular strip beneath the artwork. Its final stop is clear.
+            .background{
+                RadialGradient(colors:[stageTint.opacity(colorScheme == .dark ? 0.18:0.23),
+                                       hostAccent.opacity(0.025),.clear],
+                               center:.init(x:0.5,y:0.42),startRadius:8,
+                               endRadius:min(viewWidth*0.58,geometryHeight*0.60))
+                    .animation(reduce ? nil:.easeInOut(duration:0.40),value:shownID)
+            }
+        }
+    }
+}
+
+/// Only the actual preview contributes to the animated deck. It receives
+/// constant art sizes (not a selected flag) so a geometry transform does not
+/// recompile an animal, weather or work render plan on every animation tick.
+@MainActor
+private struct LibraryFlowArtwork:View,Equatable{
+    @ObservedObject var store:HostStore
+    let package:ComponentPackage
+    let squareWidth:CGFloat
+    let wideWidth:CGFloat
+    // The parent changes nearest/active geometry during a gesture. Equal
+    // preview inputs do not need another full compile. The observed HostStore
+    // still invalidates the view on real data changes, and HostCompositionSample
+    // independently receives actual weather preview updates.
+    nonisolated static func ==(lhs:Self,rhs:Self)->Bool{
+        lhs.package==rhs.package && lhs.squareWidth==rhs.squareWidth && lhs.wideWidth==rhs.wideWidth
+    }
+    var body:some View{
+        let wide=isWidePackage(package)
+        let logical=hostSampleSize(wide:wide)
+        let width=wide ? wideWidth:squareWidth
+        let artSize=CGSize(width:width,height:width*logical.height/logical.width)
+        let plan=store.instances.first(where:{$0.packageID==package.id}).flatMap{store.renderPlan(for:$0.id)}
+        LibraryBareArtwork(plan:plan,wide:wide,box:artSize,
+                           featured:store.isFeatured(packageID:package.id),selected:true,compact:false)
+            .contentShape(Rectangle())
     }
 }
 
@@ -679,7 +809,7 @@ private struct LibraryCornerTag:View{
             Text("内置")
                 .font(.system(size:max(7.5,side*0.21),weight:.semibold)).foregroundStyle(.white)
                 .rotationEffect(.degrees(45))
-                .position(x:side*0.65,y:side*0.32)
+                .position(x:side*0.63,y:side*0.37)
         }.frame(width:side,height:side).accessibilityHidden(true).allowsHitTesting(false)
     }
 }
@@ -712,7 +842,10 @@ private struct LibraryBareArtwork:View{
             }
         }
         .overlay(alignment:.topTrailing){
-            if featured && plan != nil{LibraryCornerTag(side:compact ? 31:44)}
+            // The larger square card also has a larger original rounded
+            // silhouette. Scale only this corner tag to keep both characters
+            // inside the rounded edge; wide or compact artwork stays small.
+            if featured && plan != nil{LibraryCornerTag(side:compact ? 31:max(44,min(60,radius*1.38)))}
         }
         .clipShape(RoundedRectangle(cornerRadius:radius,style:.continuous))
         .shadow(color:.black.opacity(selected ? 0.19:0.08),radius:selected ? 18:6,x:0,y:selected ? 13:5)

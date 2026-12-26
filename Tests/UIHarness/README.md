@@ -69,3 +69,7 @@ Copy MinimalLibraryUITests.swift into the temporary isolated target as UIRegress
 ### 独立 Build27 全18页物理复测
 
 复制 `MinimalIndependentUITests.swift` 到独立临时工程的 `UIRegression.swift`；仅该工程将宿主 bundle 改为 `com.example.sunwidget.minimalqa`，并将临时注入的 `CoverFlowFixture.swift` 中 QA bundle 白名单改为同一值，种子仅为15项真实工厂合成自建（与三个固定内置合计18）。执行 `-only-testing:IndependentUIQA/MinimalIndependentUITests/testUnifiedAllEighteenPhysicalPages`，无真实用户数据。搜索/筛选及管理菜单仍由独立的 MinimalLibraryUITests 测试实际用户入口；附加键盘 Search 曾被 XCUITest 返回屏幕外的 AX 位置，不作为18页检查的一部分。
+
+### Build28 真实连续交互复测
+
+沿用 Build27 独立 synthetic com.example.sunwidget.minimalqa 临时工程与 CoverFlowFixture。将 ContinuousFlowIndependentUITests.swift 与 MinimalIndependentUITests.swift 合并到该临时工程的 UIRegression.swift（只需一次 import XCTest）；运行 -only-testing:IndependentUIQA/ContinuousFlowIndependentUITests/testActualClickAndDragMotion 及 -only-testing:IndependentUIQA/MinimalIndependentUITests/testUnifiedAllEighteenPhysicalPages。前者真实邻卡点按、慢/快拖曳、最终正确编辑返回及实际普通色改为合成值后预览更新；后者真实横拖18/18。仅隔离模拟器可录制真实屏幕，不将录屏、签名证书或用户配置入库。系统减弱动态效果验证另由独立 MotionDeckUITests 复核。

@@ -1,0 +1,17 @@
+# Read-only "当前使用" identity (Build 27 candidate)
+
+The library badge means that WidgetKit currently reports a configured, supported SunWidget widget whose selected identity resolves to an existing local component. It does **not** mean that the component is centered in the library, the widget is physically visible on the current Home Screen page, or that the latest payload has been received/rendered. Multiple independently placed widgets for one component produce one badge.
+
+The iOS 27.3 SDK exposes public `WidgetCenter.currentConfigurations()` and `WidgetInfo.widgetConfigurationIntent(of:)`. The app requests the current configuration once each time it becomes active, accepts its exact registered ordinary kind (and the two existing glass kinds only in the opt-in three-kind package), requires a supported family and the concrete SunWidget configuration intent, and extracts only its component/legacy UUID fields. The new entity's internal instance UUID is authoritative; otherwise the same old parent/instance or fallback identifier rules are checked against the live local state and known migrated package alias. Incorrect/deleted/unknown identities are not marked. No unrelated app IDs, name labels, salary, weather, other settings, or full configuration objects are retained. The resultant set is volatile, invalidated when inactive, invalidated on overlapping/cancelled queries, and filtered when local components are removed. Query failure, missing/opaque configuration or unsupported kind means **no badge**, not proof of absence or a fabricated positive label. Publication delivery and diagnosis remain on the component detail screen unchanged.
+
+## Reproducible synthetic coverage
+
+Run `Scripts/check.sh` or compile the new Foundation-only regression with the actual SDK:
+
+```sh
+out="$(mktemp -d)"
+xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift Shared/WidgetCache.swift Tests/DesktopPlacementChecks.swift -o "$out/check"
+"$out/check" App/Resources
+```
+
+72 checks passed, including all three fixed built-in identities and kinds, exact old migrated aliases with two distinct children, public ordinary kind only, new-selection precedence, raw fallback trimming, malformed/stale/foreign-kind/unknown/wrong-parent/deleted IDs, and source state unchanged. The real native App source typecheck on iOS Simulator SDK 27.3 passed. A separate synthetic test app with an actual public API query in an isolated iPhone simulator with unrelated Glass Descriptor Lab widgets present reported zero configured-component identities. The test used no real personal data. The same actual simulator widget was added from its system gallery, opened through the system long-press “编辑小组件” action, and its component picker visibly selected “小猪存钱罐”. A second diagnostic recorded only the public API counters: `total=1 own=1 typed=0 chosen=0`. The returned WidgetInfo existed and was the correct kind, but the typed AppIntent configuration was not available in that simulator. The badge correctly remained absent. This is a measured readback limitation of the tested setup, not proof that the public API fails on physical devices. No alternative private selector, receipt, or guessed placement is used. Full physical iPhone readback for the signed candidate remains a separate hands-on acceptance check.

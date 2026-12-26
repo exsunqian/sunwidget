@@ -215,7 +215,7 @@ struct HostUI: View {
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     var body: some View {
         TabView(selection:$tab) {
-            NavigationStack { LibraryPage(store:store, onParameters: { withAnimation(reducedMotion ? nil:.smooth(duration:0.25)){tab = .parameters} }) }
+            NavigationStack { LibraryPage(store:store) }
                 .tabItem { Label("组件",systemImage:"square.grid.2x2") }.tag(HostTab.library)
             NavigationStack { ParameterCenterPage(store:store) }
                 .tabItem { Label("参数",systemImage:"slider.horizontal.3") }.tag(HostTab.parameters)
@@ -232,102 +232,80 @@ struct HostUI: View {
     }
 }
 
-private enum LibrarySection:String,CaseIterable,Identifiable{
-    case mine,featured
-    var id:Self{self}
-    var title:String{self == .mine ? "我的组件":"内置精选"}
-}
 private enum LibrarySort:String,CaseIterable,Identifiable{
-    case recent,name,size
+    case featuredFirst,recent,name,size
     var id:Self{self}
-    var title:String{switch self{case .recent:return "最近添加";case .name:return "名称排序";case .size:return "按尺寸"}}
+    var title:String{switch self{
+        case .featuredFirst:return "内置优先"
+        case .recent:return "最近添加"
+        case .name:return "名称排序"
+        case .size:return "按尺寸"
+    }}
 }
 
 @MainActor
-private struct LibraryPage: View {
-    @ObservedObject var store: HostStore
-    let onParameters: () -> Void
+private struct LibraryPage:View{
+    @ObservedObject var store:HostStore
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
-    @State private var section:LibrarySection
     @State private var search=""
     @State private var grid=false
     @State private var centeredID:UUID?
-    @State private var rememberedMine:UUID?
-    @State private var rememberedFeatured:UUID?
-    @State private var deckMoving=false
+    @State private var deckMoving=true
     @State private var openedPackageID:UUID?
     @FocusState private var searching:Bool
     @State private var showAdd=["import","curated","themeGallery"].contains(SimulatorPreviewSelection.page)
     @State private var previewDetail=false
     @State private var filter:LibraryFilter = .all
-    @State private var sort:LibrarySort = .recent
+    @State private var sort:LibrarySort = .featuredFirst
     @State private var pendingCreation:(packageID:UUID,advanced:Bool)?
     @State private var newEditor:ComponentPackage?
     @State private var createdInstanceID:UUID?
     @State private var notice:String?
-    @State private var renameTarget:ComponentPackage?
-    @State private var copyTarget:ComponentPackage?
-    @State private var deleteTarget:ComponentPackage?
-    @State private var resetTarget:ComponentPackage?
-    @State private var copyPay=false
     @Namespace private var transitions
     private let top="library-list-top"
 
-    init(store:HostStore,onParameters:@escaping ()->Void){
-        self.store=store;self.onParameters=onParameters
-        let mine=store.packages.filter{!store.isFeatured(packageID:$0.id)}
-        let featured=store.featuredComponents
-        _section=State(initialValue:mine.isEmpty ? .featured:.mine)
-        _centeredID=State(initialValue:mine.last?.id ?? featured.first?.id)
-        _rememberedMine=State(initialValue:mine.last?.id)
-        _rememberedFeatured=State(initialValue:featured.first?.id)
+    init(store:HostStore){
+        self.store=store
+        _centeredID=State(initialValue:store.featuredComponents.first?.id ?? store.packages.last?.id)
+        _deckMoving=State(initialValue:!store.packages.isEmpty)
     }
-    private var myPackages:[ComponentPackage]{store.packages.filter{!store.isFeatured(packageID:$0.id)}}
-    private var filtered:[ComponentPackage]{
+    // The fixed featured identities already live in the actual package list.
+    // The defensive unique intersection never renders a second copy of them.
+    private var allPackages:[ComponentPackage]{
+        var seen=Set<UUID>()
+        return (store.featuredComponents+store.packages).filter{seen.insert($0.id).inserted}
+    }
+    private var visiblePackages:[ComponentPackage]{
         let q=search.trimmingCharacters(in:.whitespacesAndNewlines)
-        let matching=myPackages.filter { p in
+        let matching=allPackages.filter{p in
             (q.isEmpty || (p.name+" "+p.summary).localizedCaseInsensitiveContains(q)) &&
             (filter == .all || (filter == .medium ? isWidePackage(p):!isWidePackage(p)))
         }
-        switch sort{
-        case .recent:return Array(matching.reversed())
-        case .name:return matching.sorted{
-            let order=$0.name.localizedStandardCompare($1.name)
-            return order == .orderedSame ? $0.id.uuidString < $1.id.uuidString : order == .orderedAscending
+        func byName(_ a:ComponentPackage,_ b:ComponentPackage)->Bool{
+            let cmp=a.name.localizedStandardCompare(b.name)
+            return cmp == .orderedSame ? a.id.uuidString<b.id.uuidString:cmp == .orderedAscending
         }
-        case .size:return matching.sorted{
-            let aw=isWidePackage($0),bw=isWidePackage($1)
-            if aw != bw{return !aw}
-            let order=$0.name.localizedStandardCompare($1.name)
-            return order == .orderedSame ? $0.id.uuidString < $1.id.uuidString : order == .orderedAscending
+        switch sort{
+        case .featuredFirst:
+            let builtins=matching.filter{store.isFeatured(packageID:$0.id)}
+            let custom=matching.filter{!store.isFeatured(packageID:$0.id)}
+            return builtins+Array(custom.reversed())
+        case .recent:return Array(matching.reversed())
+        case .name:return matching.sorted(by:byName)
+        case .size:return matching.sorted{a,b in
+            let aw=isWidePackage(a),bw=isWidePackage(b)
+            return aw==bw ? byName(a,b):!aw
         }
         }
     }
-    private var visiblePackages:[ComponentPackage]{section == .mine ? filtered:store.featuredComponents}
     private var visibleIDs:[UUID]{visiblePackages.map(\.id)}
     private var transitionAnimation:Animation?{reducedMotion ? nil:.smooth(duration:0.30)}
     private var focusAnimation:Animation?{reducedMotion ? nil:.smooth(duration:0.36,extraBounce:0.08)}
     private func normalizeFocus(){
         let ids=visibleIDs
         if let centeredID,ids.contains(centeredID){return}
-        let remembered=section == .mine ? rememberedMine:rememberedFeatured
-        centeredID=remembered.flatMap{ids.contains($0) ? $0:nil} ?? ids.first
+        centeredID=ids.first
         deckMoving = !grid && !ids.isEmpty
-    }
-    private func choose(_ selected:LibrarySection){
-        searching=false
-        guard selected != section else{return}
-        if let centeredID{
-            if section == .mine{rememberedMine=centeredID}else{rememberedFeatured=centeredID}
-        }
-        withAnimation(transitionAnimation){
-            section=selected
-            // A newly created native ScrollView starts at its first target.
-            // Reset source switches together instead of showing the previous
-            // UUID/page over a different physical card.
-            centeredID=visibleIDs.first
-            deckMoving = !grid && !visibleIDs.isEmpty
-        }
     }
     private func focus(_ id:UUID){
         guard visibleIDs.contains(id),centeredID != id else{return}
@@ -337,40 +315,35 @@ private struct LibraryPage: View {
     }
     private func open(_ p:ComponentPackage){
         searching=false
-        guard !deckMoving else{return}
+        guard grid || !deckMoving else{return}
         openedPackageID=p.id
-    }
-    private func run(_ action:()throws->Void){
-        do{try action()}catch{store.error=error.localizedDescription}
     }
     var body:some View{
         VStack(spacing:0){
             header
-            Divider().opacity(0.55).padding(.horizontal,18)
             ScrollViewReader{proxy in
                 ScrollView{
                     LazyVStack(alignment:.leading,spacing:10){
                         Color.clear.frame(height:1).id(top).accessibilityHidden(true)
                         if let message=store.error{ErrorBanner(message:message,dismiss:{store.error=nil})}
                         if let notice{noticeRow(notice)}
-                        if section == .mine{myComponents}
-                        else{featuredLibrary}
-                        if section == .mine && !myPackages.isEmpty{
-                            Button(action:onParameters){Label("共享参数设置",systemImage:"slider.horizontal.3").font(.subheadline)}.buttonStyle(.plain).foregroundStyle(hostAccent).padding(.vertical,12).frame(maxWidth:.infinity)
+                        if visiblePackages.isEmpty{
+                            ContentUnavailableView(allPackages.isEmpty ? "还没有组件":"没有匹配的组件",
+                                                   systemImage:allPackages.isEmpty ? "square.grid.2x2":"magnifyingglass",
+                                                   description:Text(allPackages.isEmpty ? "使用右上角＋创建或导入组件。":"改变关键词或筛选试试。"))
+                            if !allPackages.isEmpty{
+                                Button{withAnimation(transitionAnimation){filter = .all;search=""}}label:{Text("清除筛选").frame(maxWidth:.infinity)}
+                                    .buttonStyle(.glass).controlSize(.regular)
+                            }
+                        }else{
+                            collection(visiblePackages)
                         }
-                    }
-                    .padding(.horizontal,18).padding(.top,5).padding(.bottom,84)
-                }
-                .scrollDismissesKeyboard(.interactively)
-                .onChange(of:section){_,_ in normalizeFocus();proxy.scrollTo(top,anchor:.top)}
-                .onChange(of:filter){_,_ in normalizeFocus();proxy.scrollTo(top,anchor:.top)}
-                .onChange(of:sort){_,_ in normalizeFocus();proxy.scrollTo(top,anchor:.top)}
-                .onChange(of:search){_,_ in normalizeFocus();proxy.scrollTo(top,anchor:.top)}
-                .onChange(of:visibleIDs){_,_ in normalizeFocus()}
-                .onChange(of:centeredID){_,id in
-                    guard let id,visibleIDs.contains(id) else{return}
-                    if section == .mine{rememberedMine=id}else{rememberedFeatured=id}
-                }
+                    }.padding(.horizontal,18).padding(.top,12).padding(.bottom,90)
+                }.scrollDismissesKeyboard(.interactively)
+                    .onChange(of:filter){_,_ in normalizeFocus();proxy.scrollTo(top,anchor:.top)}
+                    .onChange(of:sort){_,_ in normalizeFocus();proxy.scrollTo(top,anchor:.top)}
+                    .onChange(of:search){_,_ in normalizeFocus();proxy.scrollTo(top,anchor:.top)}
+                    .onChange(of:visibleIDs){_,_ in normalizeFocus()}
             }
         }
         .hostPageBackground()
@@ -382,41 +355,9 @@ private struct LibraryPage: View {
             pendingCreation=nil;openCreated(creation.packageID,advanced:creation.advanced)
         }){AddPackageSheet(store:store,onCreated:{id,advanced in pendingCreation=(id,advanced)})}
         .sheet(item:$newEditor){p in WorkshopEditorView(store:store,componentID:p.id)}
-        .sheet(item:$renameTarget){p in
-            NameSheet(title:"修改组件名称",initial:p.name,help:NameSheet.componentHelp){name in
-                try store.renamePackage(p.id,name:name)
-                notice="已重命名「"+name+"」。"
-                search=""
-            }
-        }
-        .sheet(item:$copyTarget){p in copySheet(p)}
-        .confirmationDialog("删除组件？",isPresented:Binding(get:{deleteTarget != nil},set:{if !$0{deleteTarget=nil}}),titleVisibility:.visible){
-            Button("删除组件",role:.destructive){
-                if let p=deleteTarget{run{
-                    try store.deletePackage(p.id)
-                    notice="已删除「"+p.name+"」；桌面旧画面可能暂时保留。"
-                }}
-                deleteTarget=nil
-            }
-            Button("取消",role:.cancel){deleteTarget=nil}
-        }message:{
-            Text("删除「"+(deleteTarget?.name ?? "")+"」及其独立设置，先发送安全删除记录；无法发送时保留原组件。桌面旧画面可能暂留。")
-        }
-        .confirmationDialog("恢复内置组件的默认设计？",isPresented:Binding(get:{resetTarget != nil},set:{if !$0{resetTarget=nil}}),titleVisibility:.visible){
-            Button("重置为默认设计",role:.destructive){
-                if let p=resetTarget{run{
-                    try store.resetFeatured(packageID:p.id)
-                    notice="已恢复默认设计；名称、月薪、班表、城市和桌面身份保留。"
-                }}
-                resetTarget=nil
-            }
-            Button("取消",role:.cancel){resetTarget=nil}
-        }message:{
-            Text("重置「"+(resetTarget?.name ?? "")+"」的默认声明、外观及此组件自定义参数。保留当前名称、原桌面身份、本机月薪、班表、已选城市及全局值，不影响其他组件。")
-        }
         .onAppear{
             normalizeFocus()
-            if SimulatorPreviewSelection.page == "detail",!store.instances.isEmpty{previewDetail=true}
+            if SimulatorPreviewSelection.page=="detail",!store.instances.isEmpty{previewDetail=true}
         }
         .navigationDestination(item:$openedPackageID){id in
             if let p=store.package(for:id){destination(p)}
@@ -429,16 +370,15 @@ private struct LibraryPage: View {
     }
 
     private var header:some View{
-        VStack(alignment:.leading,spacing:10){
+        VStack(alignment:.leading,spacing:12){
             HStack(alignment:.center,spacing:8){
-                HostPageTitle(title:"组件库",subtitle:"\(myPackages.count) 个自建 · \(store.featuredComponents.count) 个内置")
+                HostPageTitle(title:"组件库",subtitle:"")
                 Button{
                     searching=false
                     withAnimation(transitionAnimation){
                         grid.toggle()
                         if !grid{centeredID=visibleIDs.first}
-                        normalizeFocus()
-                        deckMoving = !grid && !visibleIDs.isEmpty
+                        normalizeFocus();deckMoving = !grid && !visibleIDs.isEmpty
                     }
                 }label:{
                     Image(systemName:grid ? "rectangle.on.rectangle.angled":"square.grid.2x2")
@@ -448,18 +388,15 @@ private struct LibraryPage: View {
                 Button{searching=false;showAdd=true}label:{
                     Image(systemName:"plus").font(.title3.weight(.medium)).foregroundStyle(hostAccent).frame(width:28,height:28)
                 }.buttonStyle(.glass).controlSize(.regular).frame(minWidth:44,minHeight:44)
-                  .accessibilityLabel("新建或导入组件")
+                    .accessibilityLabel("新建或导入组件")
             }
-            Picker("组件来源",selection:Binding(get:{section},set:{choose($0)})){
-                ForEach(LibrarySection.allCases){value in Text(value.title).tag(value)}
-            }.pickerStyle(.segmented).accessibilityIdentifier("library.sections")
-            if section == .mine && !myPackages.isEmpty{
+            if !allPackages.isEmpty{
                 ViewThatFits(in:.horizontal){
-                    HStack(spacing:6){searchBar;sizeMenu;sortMenu}
+                    HStack(spacing:7){searchBar;sizeMenu;sortMenu}
                     VStack(alignment:.leading,spacing:3){searchBar;HStack{sizeMenu;sortMenu;Spacer(minLength:0)}}
                 }
             }
-        }.padding(.horizontal,18).padding(.top,3).padding(.bottom,9)
+        }.padding(.horizontal,18).padding(.top,3).padding(.bottom,8)
     }
     private var searchBar:some View{
         HStack(spacing:8){
@@ -483,11 +420,9 @@ private struct LibraryPage: View {
                 }
             }
         }label:{
-            HStack(spacing:4){
-                Image(systemName:"line.3.horizontal.decrease")
-                Text(filter.title).lineLimit(1)
-            }.font(.caption.weight(.medium)).foregroundStyle(hostAccent)
-        }.buttonStyle(.glass).controlSize(.small).frame(minHeight:44)
+            Image(systemName:filter == .all ? "line.3.horizontal.decrease":"line.3.horizontal.decrease.circle.fill")
+                .font(.subheadline.weight(.medium)).foregroundStyle(hostAccent).frame(width:21,height:21)
+        }.buttonStyle(.glass).controlSize(.small).frame(minWidth:44,minHeight:44)
             .accessibilityLabel("组件尺寸").accessibilityValue(filter.title)
     }
     private var sortMenu:some View{
@@ -511,143 +446,60 @@ private struct LibraryPage: View {
                 .buttonStyle(.plain).accessibilityLabel("关闭创建提示")
         }.padding(.leading,12).background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:15))
     }
-    @ViewBuilder private var myComponents:some View{
-        if store.componentDeletionPending()>0{
-            Label("有 \(store.componentDeletionPending()) 个删除待桌面确认",systemImage:"clock").font(.caption).foregroundStyle(.orange)
-        }
-        if myPackages.isEmpty{
-            VStack(spacing:14){
-                Image(systemName:"square.grid.2x2").font(.system(size:40,weight:.light)).foregroundStyle(hostAccent)
-                Text("还没有自建组件").font(.title3.weight(.medium))
-                Text("内置精选可直接使用和编辑；也可以创建、导入自己的组件。").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                Button{choose(.featured)}label:{Label("浏览内置精选",systemImage:"sparkles").frame(maxWidth:.infinity)}
-                    .buttonStyle(.glassProminent).controlSize(.large)
-            }.frame(maxWidth:.infinity).padding(24)
-                .background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:24))
-        }else{
-            HStack{
-                Text("\(filtered.count) 项").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Text(sort.title).font(.caption).foregroundStyle(.secondary)
-            }.padding(.horizontal,3).padding(.vertical,2)
-            if filtered.isEmpty{
-                ContentUnavailableView("没有匹配的组件",systemImage:"magnifyingglass",description:Text("改变关键词或尺寸筛选试试。"))
-                Button{withAnimation(transitionAnimation){filter = .all;search=""}}label:{Text("清除筛选").frame(maxWidth:.infinity)}
-                    .buttonStyle(.glass).controlSize(.regular)
-            }else{
-                collection(filtered,featured:false)
-            }
-        }
-    }
-    private func management(_ p:ComponentPackage,featured:Bool,deck:Bool=false)->some View{
-        Menu{
-            Button("重命名",systemImage:"pencil"){searching=false;renameTarget=p}
-            Button("复制为独立组件",systemImage:"plus.square.on.square"){searching=false;copyPay=false;copyTarget=p}
-            if featured{
-                Button("重置为默认设计",systemImage:"arrow.counterclockwise"){searching=false;resetTarget=p}
-            }else{
-                Button("删除组件",systemImage:"trash",role:.destructive){searching=false;deleteTarget=p}
-            }
-        }label:{
-            if deck{Label("管理",systemImage:"ellipsis.circle").font(.subheadline.weight(.medium)).frame(minHeight:34)}
-            else{Image(systemName:"ellipsis").font(.body.weight(.medium)).foregroundStyle(.secondary).frame(width:44,height:44)}
-        }.buttonStyle(.glass).accessibilityLabel("管理"+p.name)
-    }
-    @ViewBuilder private func collection(_ packages:[ComponentPackage],featured:Bool)->some View{
+    @ViewBuilder private func collection(_ packages:[ComponentPackage])->some View{
         if grid{
-            LazyVGrid(columns:[GridItem(.adaptive(minimum:168),spacing:10,alignment:.top)],spacing:10){
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:145),spacing:14,alignment:.top)],spacing:17){
                 ForEach(packages){p in
-                    VStack(spacing:3){
-                        Button{centeredID=p.id;open(p)}label:{
-                            LibraryCoverCard(store:store,package:p,featured:featured,width:168,height:182,selected:false,compact:true)
-                                .matchedTransitionSource(id:p.id,in:transitions)
-                                .frame(height:182)
-                        }.buttonStyle(.plain).accessibilityElement(children:.ignore)
-                            .accessibilityLabel(p.name).accessibilityHint("打开组件详情").accessibilityAddTraits(.isButton)
-                        management(p,featured:featured)
-                    }.frame(maxWidth:.infinity)
-                        .padding(5).background(Color(uiColor:.secondarySystemGroupedBackground).opacity(0.70),in:RoundedRectangle(cornerRadius:22))
+                    Button{centeredID=p.id;open(p)}label:{
+                        LibraryBareCard(store:store,package:p,width:156,height:192,selected:false,focused:true,compact:true)
+                            .matchedTransitionSource(id:p.id,in:transitions)
+                            .accessibilityHidden(true)
+                    }.buttonStyle(.plain)
+                        .accessibilityElement(children:.ignore).accessibilityLabel(p.name)
+                        .accessibilityHint("打开组件详情")
+                        .accessibilityValue(libraryIdentityDescription(store:store,package:p))
+                        .accessibilityAddTraits(.isButton)
+                        .frame(maxWidth:.infinity)
                 }
-            }.transition(reducedMotion ? .identity:.opacity)
+            }.padding(.top,10).transition(reducedMotion ? .identity:.opacity)
         }else{
-            LibraryCoverFlow(store:store,packages:packages,featured:featured,selection:$centeredID,moving:$deckMoving,
+            LibraryCoverFlow(store:store,packages:packages,selection:$centeredID,moving:$deckMoving,
                              transitions:transitions,onFocus:focus,onOpen:open)
                 .padding(.horizontal,-18)
-                .id(section)
-            if let id=centeredID,let p=packages.first(where:{$0.id==id}){
-                HStack(spacing:11){
-                    Button{open(p)}label:{
-                        Label("编辑组件",systemImage:"slider.horizontal.3").font(.subheadline.weight(.medium))
-                            .frame(maxWidth:.infinity,minHeight:34)
-                    }.buttonStyle(.glassProminent).accessibilityLabel("编辑"+p.name).disabled(deckMoving)
-                    management(p,featured:featured,deck:true).disabled(deckMoving)
-                }.padding(.horizontal,7)
-            }
         }
-    }
-    private var featuredLibrary:some View{
-        VStack(alignment:.leading,spacing:9){
-            HStack{
-                Label("内置精选",systemImage:"sparkles").font(.subheadline.weight(.medium)).foregroundStyle(hostAccent)
-                Spacer()
-                Text("\(store.featuredComponents.count) 款 · 直接编辑").font(.caption).foregroundStyle(.secondary)
-            }.padding(.horizontal,3).padding(.top,2)
-            collection(store.featuredComponents,featured:true)
-            Text("内置精选与桌面是同一个组件。可直接编辑；重置保留名称、月薪、班表和已选城市。")
-                .font(.caption).foregroundStyle(.secondary).padding(.horizontal,5).padding(.top,5)
-        }
-    }
-    private func copySheet(_ p:ComponentPackage)->some View{
-        NavigationStack{
-            Form{
-                Text("复制「"+p.name+"」会生成一份可独立编辑的组件。原组件不会改变；明确继承全局的参数继续继承全局。")
-                if let i=store.instances.first(where:{$0.packageID==p.id}),store.monthlyPayText(i.id) != nil{
-                    Toggle("同时复制本机月薪",isOn:$copyPay)
-                }
-                Button("复制"){
-                    run{
-                        try store.duplicatePackage(p.id,includeSensitivePay:copyPay)
-                        notice="已创建独立副本。"
-                        copyTarget=nil
-                        withAnimation(transitionAnimation){section = .mine;filter = .all;search="";sort = .recent;centeredID=store.packages.last?.id}
-                    }
-                }.frame(maxWidth:.infinity)
-            }.navigationTitle("复制为独立组件").navigationBarTitleDisplayMode(.inline)
-                .toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){copyTarget=nil}}}
-        }.presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
     }
     private func openCreated(_ packageID:UUID,advanced:Bool){
         guard let p=store.package(for:packageID) else{return}
-        let id=store.instances.first(where:{$0.packageID==p.id})?.id
-        let sent=id.flatMap{store.bridgeSent($0)}
-        let ack=id.flatMap{store.bridgeReceipt($0)}
-        let pending=id.map{store.bridgePending($0)} ?? false
-        let received=sent != nil && ack?.revision==sent?.revision && ack?.sha256==sent?.sha256 && ack?.deleted==false && !pending
-        let status=received ? "桌面扩展已接收；iOS 决定显示时间。":
-            (pending ? "已保存，自动更新待处理；可在详情重试。":
-                (sent != nil ? "已自动发送，等待桌面扩展接收。":"已保存；添加到桌面并选择此组件。"))
-        notice="已创建「"+p.name+"」。"+status
+        notice="已创建「"+p.name+"」。"
         searching=false
-        withAnimation(transitionAnimation){section = .mine;filter = .all;search="";sort = .recent;centeredID=packageID;rememberedMine=packageID}
+        withAnimation(transitionAnimation){
+            filter = .all;search="";sort = .recent;centeredID=packageID
+            deckMoving = !grid
+        }
         if advanced{newEditor=p}
         else if let instance=store.instances.first(where:{$0.packageID==p.id && $0.id==store.selectedInstanceID}) ?? store.instances.first(where:{$0.packageID==p.id}){
             createdInstanceID=instance.id;previewDetail=true
         }
     }
-    @ViewBuilder private func destination(_ p:ComponentPackage)->some View {
+    @ViewBuilder private func destination(_ p:ComponentPackage)->some View{
         if reducedMotion{PackageDetailPage(store:store,packageID:p.id)}
         else{PackageDetailPage(store:store,packageID:p.id).navigationTransition(.zoom(sourceID:p.id,in:transitions))}
     }
 }
 
-/// One horizontal native scroll target per real component. Scroll geometry,
-/// not manually moved animal layers, drives continuous depth. All previews
-/// use the shared renderer and weather state, with static animal pose.
+@MainActor
+private func libraryIdentityDescription(store:HostStore,package:ComponentPackage)->String{
+    [store.isFeatured(packageID:package.id) ? "内置":nil,
+     store.isCurrentlyPlaced(packageID:package.id) ? "当前使用":nil].compactMap{$0}.joined(separator:"，")
+}
+
+/// The native scroll target is an invisible fixed-width layout allocation;
+/// only the actual rounded widget art/name appears, never an outer shell.
+/// Its UUID, physical center and idle state must agree before edit is enabled.
 @MainActor
 private struct LibraryCoverFlow:View{
     @ObservedObject var store:HostStore
     let packages:[ComponentPackage]
-    let featured:Bool
     @Binding var selection:UUID?
     @Binding var moving:Bool
     let transitions:Namespace.ID
@@ -665,28 +517,30 @@ private struct LibraryCoverFlow:View{
     private var alignment:Alignment{.init(selected:selection,physical:physicalID,scrolling:scrolling)}
     private var ready:Bool{!scrolling && selection != nil && physicalID==selection}
     private func updateInteraction(){moving = !ready}
-    private var index:Int{selection.flatMap{id in packages.firstIndex{$0.id==id}} ?? 0}
+    private var index:Int?{selection.flatMap{id in packages.firstIndex{$0.id==id}}}
+    private var selectedPackage:ComponentPackage?{index.map{packages[$0]}}
     private var stageTint:Color{
-        guard packages.indices.contains(index),let row=store.instances.first(where:{$0.packageID==packages[index].id}) else{return hostAccent}
+        guard let index,let row=store.instances.first(where:{$0.packageID==packages[index].id}) else{return hostAccent}
         if let saved=store.appearance(for:row.id).background{return ThemeColor.color(saved)}
         let spec=packages[index].template.background
         let resolved=spec.parameterID.flatMap{id in store.resolvedParameters(for:row.id).first(where:{$0.id==id})?.value.text}
         return ThemeColor.color(resolved ?? spec.fallback.text ?? "#DBEAF8")
     }
     private func step(_ delta:Int){
-        let next=index+delta
+        guard let index else{return};let next=index+delta
         if packages.indices.contains(next){onFocus(packages[next].id)}
     }
     var body:some View{
-        VStack(spacing:3){
+        VStack(spacing:16){
             GeometryReader{geo in
                 let reduce=reducedMotion
-                let width=max(190,min(304,geo.size.width*0.67))
+                let width=max(180,min(320,geo.size.width*0.68))
                 let inset=max(0,(geo.size.width-width)/2)
                 let ids=packages.map(\.id),stride=width+8
                 ZStack{
-                    RadialGradient(colors:[stageTint.opacity(colorScheme == .dark ? 0.25:0.38),hostAccent.opacity(0.035),.clear],
-                                   center:.center,startRadius:10,endRadius:geo.size.width*0.57)
+                    RadialGradient(colors:[stageTint.opacity(colorScheme == .dark ? 0.22:0.31),
+                                           hostAccent.opacity(0.025),.clear],
+                                   center:.center,startRadius:8,endRadius:geo.size.width*0.56)
                         .animation(reduce ? nil:.smooth(duration:0.40),value:selection)
                     ScrollView(.horizontal){
                         LazyHStack(spacing:8){
@@ -696,15 +550,16 @@ private struct LibraryCoverFlow:View{
                                     if centered && ready && !moving{onOpen(p)}
                                     else if !centered{onFocus(p.id)}
                                 }label:{
-                                    LibraryCoverCard(store:store,package:p,featured:featured,width:width,height:314,
-                                                     selected:centered && !moving,compact:false)
+                                    LibraryBareCard(store:store,package:p,width:width,height:338,
+                                                    selected:centered && !moving,focused:centered,compact:false)
                                         .matchedTransitionSource(id:p.id,in:transitions)
+                                        .accessibilityHidden(true)
                                 }
                                 .buttonStyle(.plain)
-                                .frame(width:width,height:324)
-                                .contentShape(Rectangle())
+                                .frame(width:width,height:340)
                                 .accessibilityElement(children:.ignore)
                                 .accessibilityLabel(p.name)
+                                .accessibilityValue(libraryIdentityDescription(store:store,package:p))
                                 .accessibilityHint(centered ? "打开组件详情":"移到中心")
                                 .accessibilityAddTraits(centered ? [.isSelected,.isButton]:.isButton)
                                 .scrollTransition(.interactive,axis:.horizontal){content,phase in
@@ -713,8 +568,8 @@ private struct LibraryCoverFlow:View{
                                         .scaleEffect(1-abs(v)*0.15,anchor:v<0 ? .trailing:.leading)
                                         .rotation3DEffect(.degrees(-v*33),axis:(x:0,y:1,z:0),
                                                           anchor:v<0 ? .trailing:.leading,perspective:0.48)
-                                        .offset(x:-v*12,y:abs(v)*14)
-                                        .opacity(1-abs(v)*0.25)
+                                        .offset(x:-v*20,y:abs(v)*14)
+                                        .opacity(1-abs(v)*0.23)
                                 }
                                 .zIndex(centered ? 2:0)
                                 .id(p.id)
@@ -725,9 +580,8 @@ private struct LibraryCoverFlow:View{
                     .scrollIndicators(.hidden)
                     .scrollTargetBehavior(.viewAligned(limitBehavior:.alwaysByOne,anchor:.center))
                     .scrollPosition(id:$selection,anchor:.center)
-                    // Native selection can restore before the geometry of a
-                    // recreated scroll view. Only a target physically aligned
-                    // to its center snap point is allowed to open/manage.
+                    // Retain the physical center lock from Build26. Selection
+                    // alone is insufficient during a rebuilt scroll view.
                     .onScrollGeometryChange(for:Optional<UUID>.self){g in
                         let offset=g.contentOffset.x+g.contentInsets.leading
                         let position=offset/stride
@@ -740,157 +594,132 @@ private struct LibraryCoverFlow:View{
                     .onChange(of:selection){_,_ in updateInteraction()}
                     .onAppear{updateInteraction()}
                     .task(id:alignment){
-                        // Allow a requested programmatic scroll to start.
-                        // If the native binding did not move at all, choose
-                        // the actually snapped card after idle rather than
-                        // leaving a stale selection/edit action enabled.
                         guard !scrolling,let actual=physicalID,actual != selection else{return}
                         do{try await Task.sleep(nanoseconds:450_000_000)}catch{return}
                         guard !Task.isCancelled,!scrolling,physicalID==actual,selection != actual else{return}
                         var tx=Transaction(animation:nil);tx.disablesAnimations=true
-                        withTransaction(tx){selection=actual}
-                        updateInteraction()
+                        withTransaction(tx){selection=actual};updateInteraction()
                     }
                     .accessibilityIdentifier("library.deck")
                 }
-            }.frame(height:350)
-            HStack(spacing:13){
-                Button{step(-1)}label:{Image(systemName:"chevron.left").font(.subheadline.weight(.medium)).frame(width:30,height:30)}
-                    .buttonStyle(.glass).frame(minWidth:44,minHeight:44).disabled(index==0 || packages.isEmpty).accessibilityLabel("上一项")
-                VStack(spacing:3){
-                    Text(packages.isEmpty ? "0 / 0":"\(index+1) / \(packages.count)")
-                        .font(.subheadline.monospacedDigit().weight(.medium)).foregroundStyle(.primary)
-                        .accessibilityIdentifier("library.pageIndicator")
-                        .accessibilityLabel("第 \(packages.isEmpty ? 0:index+1) 项，共 \(packages.count) 项")
-                    Text(packages.count>1 ? "左右滑动切换":"已选组件").font(.caption2).foregroundStyle(.secondary)
-                }.frame(minWidth:116).accessibilityElement(children:.contain)
-                Button{step(1)}label:{Image(systemName:"chevron.right").font(.subheadline.weight(.medium)).frame(width:30,height:30)}
-                    .buttonStyle(.glass).frame(minWidth:44,minHeight:44).disabled(index>=packages.count-1).accessibilityLabel("下一项")
-            }.foregroundStyle(hostAccent)
-            if packages.count>1{
-                ScrollViewReader{proxy in
-                    ScrollView(.horizontal){
-                        HStack(spacing:4){
-                            ForEach(Array(packages.enumerated()),id:\.element.id){i,p in
-                                let current=selection==p.id
-                                Button{onFocus(p.id)}label:{
-                                    Text(String(format:"%02d",i+1)).font(.caption2.monospacedDigit().weight(current ? .semibold:.regular))
-                                        .foregroundStyle(current ? hostAccent:.secondary)
-                                        .frame(width:33,height:26)
-                                        .background(current ? hostAccent.opacity(0.13):Color.clear,in:Capsule())
-                                        .frame(minWidth:44,minHeight:44)
-                                }.buttonStyle(.plain).accessibilityLabel("定位"+p.name)
-                                    .accessibilityAddTraits(current ? .isSelected:[]).id(p.id)
-                            }
-                        }.padding(.horizontal,8)
-                    }.scrollIndicators(.hidden).frame(maxWidth:packages.count<7 ? CGFloat(packages.count)*48+16:320)
-                        .onAppear{if let selection{proxy.scrollTo(selection,anchor:.center)}}
-                        .onChange(of:selection){_,id in
-                            if let id{withAnimation(reducedMotion ? nil:.smooth(duration:0.24)){proxy.scrollTo(id,anchor:.center)}}
-                        }
+            }.frame(height:360)
+            // The only paging affordance is small n/N text. VoiceOver can
+            // adjust it without adding a second visible pager.
+            Text(index.map{"\($0+1)/\(packages.count)"} ?? "–/\(packages.count)")
+                .font(.caption.monospacedDigit().weight(.medium)).foregroundStyle(.secondary)
+                .accessibilityIdentifier("library.pageIndicator")
+                .accessibilityLabel("第 \((index ?? -1)+1) 项，共 \(packages.count) 项")
+                .accessibilityAdjustableAction{direction in
+                    switch direction{case .increment:step(1);case .decrement:step(-1);@unknown default:break}
                 }
-            }
-        }
+            // Stay in a constant slot during geometry reconciliation; only
+            // enable the one edit entry when its actual component is centered.
+            Button{
+                if let selectedPackage,ready,!moving{onOpen(selectedPackage)}
+            }label:{
+                Text("编辑组件").font(.subheadline.weight(.medium))
+                    .frame(minWidth:164,minHeight:31)
+            }.buttonStyle(.glassProminent)
+                .controlSize(.regular)
+                .accessibilityLabel(selectedPackage.map{"编辑"+$0.name} ?? "编辑组件")
+                .disabled(!ready || moving)
+        }.padding(.top,8)
     }
 }
+
 @MainActor
-private struct LibraryCoverCard:View{
+private struct LibraryBareCard:View{
     @ObservedObject var store:HostStore
     let package:ComponentPackage
-    let featured:Bool
     let width:CGFloat
     let height:CGFloat
     let selected:Bool
+    let focused:Bool
     let compact:Bool
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
-    @Environment(\.colorScheme) private var colorScheme
     private var row:InstanceRecord?{store.instances.first(where:{$0.packageID==package.id})}
-    private var description:String{
-        let mods=package.template.composition?.modules ?? []
-        if mods.contains(where:{$0.kind == .earnedToday}){return "工资估算"}
-        if mods.contains(where:{$0.kind == .offDutyCountdown}){return "下班倒计时"}
-        if NativePetSpecies.legacyPoster(package.poster) == .otter || package.template.kind == .rainWindow{return "天气"}
-        return package.template.kind == .composition ? "自定义":"图文"
-    }
-    private var status:(String,String,Color){
-        guard let id=row?.id else{return("待初始化","circle.dashed",.secondary)}
-        if store.bridgePending(id){return("待自动更新","clock",.secondary)}
-        if let sent=store.bridgeSent(id){
-            let ack=store.bridgeReceipt(id)
-            if ack?.revision==sent.revision && ack?.sha256==sent.sha256 && ack?.deleted==false{return("桌面已接收","checkmark.circle.fill",.teal)}
-            return("待桌面接收","arrow.up.circle",.secondary)
-        }
-        return("未发送","circle.dashed",.secondary)
-    }
     var body:some View{
         let wide=isWidePackage(package)
-        let artSize=CGSize(width:width-24,height:compact ? (wide ? 76:100):(wide ? 123:210))
-        let panelHeight=compact ? (wide ? 117.0:139.0):(wide ? 177.0:263.0)
-        let panel=RoundedRectangle(cornerRadius:compact ? 16:32,style:.continuous)
-        VStack(spacing:compact ? 5:10){
-            VStack(spacing:compact ? 6:8){
-                HStack(spacing:4){
-                    Label(wide ? "横向":"方形",systemImage:wide ? "rectangle":"square")
-                        .font(.caption2.weight(.medium)).foregroundStyle(.secondary)
-                    Spacer(minLength:1)
-                    if featured{
-                        Text("内置精选").font(.caption2.weight(.medium)).foregroundStyle(hostAccent)
-                            .padding(.horizontal,7).padding(.vertical,4).background(hostAccent.opacity(0.10),in:Capsule())
-                    }
-                }
-                LibraryCoverArt(plan:row.flatMap{store.renderPlan(for:$0.id)},wide:wide,box:artSize)
-                    .shadow(color:.black.opacity(selected ? 0.14:0.075),radius:selected ? 9:5,x:0,y:selected ? 6:3)
-            }.padding(compact ? 8:10)
-                .frame(width:width,height:panelHeight)
-                .background{
-                    panel.fill(Color(uiColor:.secondarySystemGroupedBackground))
-                        .overlay{panel.fill(LinearGradient(colors:[hostAccent.opacity(colorScheme == .dark ? 0.09:0.01),Color.clear,hostAccent.opacity(colorScheme == .dark ? 0.16:0.045)],startPoint:.topLeading,endPoint:.bottomTrailing))}
-                }
-                .overlay{panel.strokeBorder(LinearGradient(colors:[.white.opacity(colorScheme == .dark ? 0.22:0.95),hostAccent.opacity(selected ? 0.23:0.08),.clear],startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:selected ? 1.5:1)}
-                .shadow(color:hostAccent.opacity(selected ? 0.19:0.06),radius:selected ? 16:5,x:0,y:selected ? 9:3)
-            // Name and status live below, never straddle the rounded shell.
-            VStack(spacing:compact ? 3:4){
+        let logical=hostSampleSize(wide:wide)
+        let artWidth=wide ? width-4:min(width-6,compact ? 136:232)
+        let artSize=CGSize(width:artWidth,height:artWidth*logical.height/logical.width)
+        VStack(spacing:compact ? 7:13){
+            LibraryBareArtwork(plan:row.flatMap{store.renderPlan(for:$0.id)},wide:wide,box:artSize,
+                               featured:store.isFeatured(packageID:package.id),selected:selected,compact:compact)
+            VStack(spacing:5){
                 Text(package.name)
-                    .font(compact ? .subheadline.weight(.medium):.title3.weight(.medium))
-                    .lineLimit(1).minimumScaleFactor(0.72).foregroundStyle(.primary)
-                HStack(spacing:7){
-                    Text(description)
-                    if !compact{Circle().frame(width:3,height:3); Label(status.0,systemImage:status.1).foregroundStyle(status.2)}
-                }.font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-            }.padding(.horizontal,5).frame(maxWidth:.infinity)
-        }.frame(width:width,height:height)
-            .animation(reducedMotion ? nil:.smooth(duration:0.30,extraBounce:0.06),value:selected)
-            .contentShape(Rectangle())
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .accessibilityValue((wide ? "横向":"方形")+"，"+description+"，"+status.0)
+                    .font(.custom("PingFangSC-Regular",size:compact ? 14:20,relativeTo:compact ? .subheadline:.title3))
+                    .foregroundStyle(.primary).lineLimit(compact ? 2:1).minimumScaleFactor(0.75)
+                    .multilineTextAlignment(.center)
+                Group{
+                    if store.isCurrentlyPlaced(packageID:package.id){
+                        Label("当前使用",systemImage:"checkmark.circle.fill")
+                            .font(.caption2.weight(.medium)).foregroundStyle(.teal)
+                    }else{Color.clear.accessibilityHidden(true)}
+                }.frame(height:15)
+            }.opacity(focused || compact ? 1:0)
+             .animation(reducedMotion ? nil:.smooth(duration:0.18),value:focused)
 
+        }.frame(width:width)
+            .contentShape(Rectangle())
+            .frame(width:width,height:height)
+            .animation(reducedMotion ? nil:.smooth(duration:0.30,extraBounce:0.06),value:selected)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 }
-/// Display the existing resolved widget at its actual logical size and use
-/// one uniform scale. Square and wide scenes never stretch or crop.
-private struct LibraryCoverArt:View{
+
+/// Tiny folded corner cut into the original preview's rounded silhouette.
+private struct LibraryCornerTag:View{
+    let side:CGFloat
+    var body:some View{
+        ZStack{
+            Path{p in
+                p.move(to:.zero);p.addLine(to:CGPoint(x:side,y:0));p.addLine(to:CGPoint(x:side,y:side));p.closeSubpath()
+            }.fill(hostAccent.opacity(0.92))
+            Text("内置")
+                .font(.system(size:max(7.5,side*0.21),weight:.semibold)).foregroundStyle(.white)
+                .rotationEffect(.degrees(45))
+                .position(x:side*0.65,y:side*0.32)
+        }.frame(width:side,height:side).accessibilityHidden(true).allowsHitTesting(false)
+    }
+}
+/// A uniform scale of the actual logical widget. No shell, no faux material,
+/// no padding-colored backing, and no outside border. Shadow is the only depth
+/// cue apart from the Cover Flow transform and the soft stage light.
+private struct LibraryBareArtwork:View{
     let plan:RenderPlan?
     let wide:Bool
     let box:CGSize
+    let featured:Bool
+    let selected:Bool
+    let compact:Bool
     var body:some View{
         let logical=hostSampleSize(wide:wide)
         let scale=min(box.width/logical.width,box.height/logical.height)
-        ZStack{
+        let radius=24*scale
+        let viewSize=CGSize(width:logical.width*scale,height:logical.height*scale)
+        Group{
             if let plan{
                 HostCompositionSample(plan:plan,logicalSize:logical,forceStill:true)
                     .frame(width:logical.width,height:logical.height)
                     .scaleEffect(scale)
-                    .frame(width:logical.width*scale,height:logical.height*scale)
-                    .clipped()
+                    .frame(width:viewSize.width,height:viewSize.height)
             }else{
-                RoundedRectangle(cornerRadius:18).fill(Color(uiColor:.tertiarySystemGroupedBackground))
-                    .overlay{Image(systemName:"square.dashed").foregroundStyle(.secondary)}
-                    .frame(width:logical.width*scale,height:logical.height*scale)
+                VStack(spacing:7){
+                    Image(systemName:"square.dashed").font(.title2)
+                    Text("暂无预览").font(.caption)
+                }.foregroundStyle(.secondary).frame(width:viewSize.width,height:viewSize.height)
             }
-        }.frame(width:box.width,height:box.height)
-            .accessibilityHidden(true).allowsHitTesting(false)
+        }
+        .overlay(alignment:.topTrailing){
+            if featured && plan != nil{LibraryCornerTag(side:compact ? 31:44)}
+        }
+        .clipShape(RoundedRectangle(cornerRadius:radius,style:.continuous))
+        .shadow(color:.black.opacity(selected ? 0.19:0.08),radius:selected ? 18:6,x:0,y:selected ? 13:5)
+        .accessibilityHidden(true).allowsHitTesting(false)
     }
 }
+
 private struct ErrorBanner: View {
     let message: String
     let dismiss: () -> Void
@@ -1238,7 +1067,7 @@ private struct AddPackageSheet: View {
                     }.font(.headline).hostPanel()
                     DisclosureGroup("雨窗演示（可选）",isExpanded:$legacy){
                         VStack(alignment:.leading,spacing:8){
-                            Text("手动数据的动画演示，不会自动加入组件库。三款可编辑内置组件请直接在内置精选查看。").font(.caption).foregroundStyle(.secondary)
+                            Text("手动数据的动画演示，不会自动加入组件库。组件库中带「内置」角标的三款组件可以直接编辑。").font(.caption).foregroundStyle(.secondary)
                             Button{review=WidgetCompiler.example()}label:{
                                 Label("雨窗 · 原生动画演示",systemImage:"cloud.rain").frame(maxWidth:.infinity,alignment:.leading).frame(minHeight:44)
                             }.buttonStyle(.plain)
@@ -1929,6 +1758,7 @@ private struct InstanceDetailPage:View{
                                     Button("删除组件",systemImage:"trash",role:.destructive){delete=true}
                                 }
                             }label:{Image(systemName:"ellipsis.circle")}
+                            .accessibilityLabel("管理组件").accessibilityIdentifier("detail.management")
                         }
                     }
                     .onAppear{readAttempt()}

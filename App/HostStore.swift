@@ -10,6 +10,10 @@ final class HostStore:ObservableObject {
     @Published var selectedInstanceID:UUID?
     @Published private(set) var pendingPublication:PublicationRequest?
     @Published private(set) var lastRequest:PublicationReceipt?
+    // Memory only; clearing or failing the WidgetKit query never means that
+    // a component was deleted, nor that a publication receipt is a placement.
+    @Published private(set) var currentlyPlacedPackageIDs:Set<UUID>=[]
+    private var placementRequest=UUID()
     @Published var error:String?
     private var state=HostState()
 
@@ -17,6 +21,7 @@ final class HostStore:ObservableObject {
     private func apply(_ s:HostState){
         state=s;packages=s.packages;instances=s.instances;globalValues=s.globalValues
         pendingPublication=s.pending?.request;lastRequest=s.lastRequest
+        currentlyPlacedPackageIDs.formIntersection(Set(s.packages.map(\.id)))
         if selectedInstanceID==nil || s.instance(selectedInstanceID!)==nil {selectedInstanceID=s.selected ?? s.instances.first?.id}
         error=nil
     }
@@ -71,6 +76,38 @@ final class HostStore:ObservableObject {
         state.instances.first(where:{$0.packageID==packageID})?.overrides ?? [:]
     }
     func componentID(for instanceID:UUID)->UUID?{state.instance(instanceID)?.packageID}
+    func isCurrentlyPlaced(packageID:UUID)->Bool{currentlyPlacedPackageIDs.contains(packageID)}
+    func clearDesktopPlacements(){
+        placementRequest=UUID()
+        currentlyPlacedPackageIDs=[]
+    }
+    func refreshDesktopPlacements()async{
+        clearDesktopPlacements()
+        let request=placementRequest
+        guard ProcessIdentity.isHost else{return}
+        do {
+            let widgets=try await WidgetCenter.shared.currentConfigurations()
+            guard request==placementRequest,!Task.isCancelled else{return}
+            // WidgetCenter reports configurations for this app only. In
+            // addition, accept exact supported kinds and our concrete intent
+            // class before extracting IDs. Do not retain names, settings or
+            // the WidgetInfo objects themselves.
+            let threeKinds=PersonalGlassDeployment.isThreeKindBuild
+            var placed=Set<UUID>()
+            for widget in widgets {
+                guard ConfiguredDesktopComponent.supports(kind:widget.kind,baseKind:ProcessIdentity.widgetKind,threeKinds:threeKinds),
+                      [.systemSmall,.systemMedium,.systemLarge].contains(widget.family),
+                      let config=widget.widgetConfigurationIntent(of:HostWidgetConfiguration.self) else{continue}
+                let identity=ConfiguredDesktopComponent(kind:widget.kind,selectedID:config.selectedComponent?.id,
+                    legacyPackageID:config.component?.id,legacyInstanceID:config.instance?.id,fallbackID:config.fallbackID)
+                if let packageID=identity.packageID(in:state,baseKind:ProcessIdentity.widgetKind,threeKinds:threeKinds){placed.insert(packageID)}
+            }
+            currentlyPlacedPackageIDs=placed
+        }catch{
+            // Error or unavailable metadata is unknown, not a positive claim.
+            if request==placementRequest{currentlyPlacedPackageIDs=[]}
+        }
+    }
     func weatherStation(for id:UUID)->WeatherStation?{state.weatherStations?[id]}
     func setWeatherStation(_ id:UUID,_ station:WeatherStation?)throws{
         if let station,!station.isValid{throw HostError.invalid("天气站")}

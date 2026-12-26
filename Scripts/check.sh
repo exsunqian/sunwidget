@@ -14,6 +14,8 @@ xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared
 "$WORK/migration" "$WORK/migration-run"
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift Shared/WidgetCache.swift Tests/EditableBuiltinChecks.swift -o "$WORK/editable-builtin"
 "$WORK/editable-builtin" App/Resources
+xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift Shared/WidgetCache.swift Tests/DesktopPlacementChecks.swift -o "$WORK/desktop-placement"
+"$WORK/desktop-placement" App/Resources
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift Shared/WidgetCache.swift Tests/MaterialIndependentChecks.swift -o "$WORK/material"
 "$WORK/material"
 python3 Tests/PreflightIndependentChecks.py .
@@ -48,7 +50,7 @@ if sim="$(xcrun --sdk iphonesimulator --show-sdk-path 2>/dev/null)" && test -d "
         if [[ "${ver%%.*}" -ge 26 ]]; then
             xcrun --sdk iphonesimulator swiftc "${flags[@]}" -module-name SunWidgetRendererCheck \
                 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift \
-                Shared/HostPersistence.swift Shared/NativeRenderer.swift App/HostStore.swift App/HostWeatherPreview.swift App/PackageImport.swift
+                Shared/HostPersistence.swift Shared/NativeRenderer.swift App/HostWeatherPreview.swift App/PackageImport.swift
         fi
         echo "Full native App/Widget typecheck NOT RUN: iOS 27+ SDK required, installed SDK $ver."
         exit 0

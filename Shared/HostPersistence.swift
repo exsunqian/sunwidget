@@ -316,6 +316,46 @@ enum LocalSnapshotBridge{
         #endif
     }
 }
+// A read-only projection of the public WidgetInfo configuration. This is
+// deliberately independent of publication receipts, focus, or cache state.
+// Only a currently registered WidgetKit configuration for an extant local
+// component can justify the "当前使用" badge.
+struct ConfiguredDesktopComponent {
+    let kind:String
+    let selectedID:String?
+    let legacyPackageID:String?
+    let legacyInstanceID:String?
+    let fallbackID:String?
+
+    static func supports(kind:String,baseKind:String,threeKinds:Bool)->Bool {
+        let allowed=threeKinds ? DesktopMaterial.allCases.map{$0.kind(base:baseKind)} : [baseKind]
+        return allowed.contains(kind)
+    }
+    private static func id(_ value:String?)->UUID? {
+        guard let value,value.utf8.count==36 else{return nil}
+        return UUID(uuidString:value)
+    }
+    func packageID(in state:HostState,baseKind:String,threeKinds:Bool)->UUID? {
+        guard Self.supports(kind:kind,baseKind:baseKind,threeKinds:threeKinds) else{return nil}
+        // Mirror HostTimelineProvider selection precedence. A malformed new
+        // selection is NOT rescued by an unrelated valid old parameter.
+        let current=selectedID != nil
+        let oldPackage=current ? nil:Self.id(legacyPackageID)
+        if !current && legacyPackageID != nil && oldPackage == nil{return nil}
+        let raw=selectedID ?? legacyInstanceID ?? fallbackID?.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard let id=Self.id(raw),state.deletedComponents?[id]==nil,
+              let row=state.instance(id),state.package(row.packageID) != nil,
+              BuiltinCatalog.isEditablePair(packageID:row.packageID,instanceID:id) else{return nil}
+        if let oldPackage{
+            if BuiltinCatalog.isReservedPackage(oldPackage) || BuiltinCatalog.isReservedInstance(id){
+                guard BuiltinCatalog.isEditablePair(packageID:oldPackage,instanceID:id) else{return nil}
+            }
+            guard oldPackage==row.packageID || oldPackage==state.legacyIdentity?[id]?.packageID else{return nil}
+        }
+        return row.packageID
+    }
+}
+
 struct LegacyComponentIdentity:Codable,Equatable{
     let packageID:UUID
     let packageName:String

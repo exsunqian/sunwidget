@@ -1,6 +1,14 @@
 # SunWidget 最新架构设计
 
-### 组件库原生 Cover Flow 展示层
+### Build27 · 统一极简组件库展示层
+
+一个真实组件对应一个稳定 package UUID。库的内容将固定精选与自建按 UUID 去重合并，默认内置优先；搜索、尺寸筛选和排序作用于同一集合，不改变组件身份或历史。原 WidgetKit 预览由现有 HostCompositionSample(forceStill) 绘制，保持其宽高比，直接作为展示画面，不增加第二层白框、尺寸壳或比例变形。内置三角角标仅属于库预览，不进入桌面渲染。焦点项显示名称、真实系统放置状态（未确认不显示）、n/N 和唯一编辑入口；详情菜单承接重命名、复制、恢复或删除确认。无用户数据、材质、动物动画或天气查询改动。可选网格复用同一画面、UUID 和导航。
+
+SwiftUI 横向 LazyHStack、scrollTargetLayout、viewAligned(center)、scrollPosition(center) 与对称内容边距确保首末中心；有限侧卡透视/缩放/沉降、中心阴影及对应颜色柔和光晕保留原生连续滑动。真实滚动偏移计算物理中心，须 UUID 一致、误差≤3pt、idle 才开放编辑；邻卡点按只聚焦。过滤后保留仍匹配的中心，否则对齐首项；网格返回首项，详情返回保留实际 UUID。减少动态效果取消本层自定义透视/zoom/显式动画，身份和选择不变。使用状态由独立系统 WidgetCenter 放置读取层提供，查询失败、不匹配 UUID 或未知配置不显示标签；不写入用户持久数据。UI验收仅通过独立合成 iOS27.3 模拟器，不代表实际桌面状态或刷新时机已核实。见 [极简库独立UIQA](MINIMAL-LIBRARY-INDEPENDENT-QA.md)。
+
+- **当前使用的证据边界：** App 活跃时仅使用公共 `WidgetCenter.shared.currentConfigurations()` 与 `WidgetInfo.widgetConfigurationIntent(of: HostWidgetConfiguration.self)`，按已注册精确 kind、family 与新/旧 UUID 同本机当前组件映射，临时保存匹配组件ID集合。失活、错误、未知、删除项或不能解码的配置一律无徽标，中心选中与自动桥回执绝不参与判断。已经实测公共模拟器放置并选择固定小猪后返回1个本App WidgetInfo，但无法解码，其已选择实体不可确认；72项纯身份测试通过，真机读回需实测。详见 [公开组件放置QA](DESKTOP-PLACEMENT-QA.md)。
+
+### Build26 历史 Cover Flow（被上方统一极简外观取代）
 组件库默认卡片横滑，不再将不同尺寸的实际组件图混排为长列表。每个真实组件的稳定 package UUID 同时为滚动目标、焦点与导航源。使用 SwiftUI horizontal LazyHStack / scrollTargetLayout / viewAligned(center) / scrollPosition(center)，首尾对称内容边距，限制每次惯性至相邻项；交互 scrollTransition 对整张卡做连续有限透视、缩放与垂直沉降，不改变任何动物帧、工资计算或天气数据。只在中心停稳时打开详情，邻卡点击先定位；统一使用原有 HostCompositionSample(forceStill) 和实际逻辑宽高比，方/宽壳有独立高度，名称/状态在壳下。光晕读取现有已解析背景值，不额外编译或查询天气。我的/内置切换及网格回卡片重建时明确采用可见首项；详情返回保留同UUID，搜索、筛选或删除导致焦点消失时选首项。SwiftUI onScrollGeometryChange 通过真实contentOffset加leadingInset及固定目标步距，验证物理中心误差≤3pt；仅实际中心UUID与当前选择一致且idle才解禁编辑/管理。若原生绑定未移动，idle延时再校正到实际物理项，避免首卡配旧页码或编辑错误对象。可选紧凑网格与中心索引，默认永远为 Cover Flow。实例唯一、三内置固定UUID、旧选择字段、数据桥、签名和材质门禁保持不变；减少动态效果取消本层透视/zoom/显式动画，不取消选择能力。屏幕布局与手势测试在两个独立iOS27.3模拟器，见 [Cover Flow 独立QA](COVER-FLOW-INDEPENDENT-QA.md)；桌面真机体验以实际设备为准。
 
 

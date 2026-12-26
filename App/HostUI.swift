@@ -3036,6 +3036,7 @@ private struct DataManagementPage:View {
                     LabeledContent("其中图片素材（原始压缩文件）",value:sizeLabel(imageBytes))
                     Button{store.refresh();measure()}label:{Label("重新检查本地数据",systemImage:"arrow.clockwise").frame(maxWidth:.infinity)}.buttonStyle(.glass)
                 }.hostPanel()
+                NavigationLink{BackupCenter(store:store)}label:{SettingRow(icon:"externaldrive.badge.timemachine",title:"备份与恢复",detail:"设计文件、本机私密备份与脱敏诊断")}.buttonStyle(.plain).hostPanel(18).accessibilityIdentifier("data.backup")
                 Text("管理组件").font(.headline.weight(.medium))
                 VStack(spacing:0){
                     ForEach(store.packages){p in

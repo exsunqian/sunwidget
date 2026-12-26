@@ -87,7 +87,7 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
             return Timeline(entries:[current],policy:.after(next))
         }
         if let c=current.plan?.composition,c.layout == .petScene,c.modules.count==2,
-           let animal=current.animal.species ?? NativePetSpecies.curatedImage(c.modules[1].image),
+           let animal=NativeCompanionCatalog.choice(image:c.modules[1].image,requested:current.animal.species).motionSpecies,
            ((animal == .penguin && c.modules[0].kind == .offDutyCountdown) || (animal == .pig && c.modules[0].kind == .earnedToday)),
            let readout=c.workReadout{
             let boundaries=NativePetStateTimeline.upcoming(readout,after:current.date)
@@ -101,7 +101,8 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
             // A public request, not an entitlement to exact-time reloads.
             return Timeline(entries:[current],policy:.after(refresh))
         }
-        if let plan=current.plan,let pet=NativePetSpecies.legacyPoster(plan.poster),pet != .otter {
+        if let plan=current.plan,let pet=NativePetSpecies.legacyPoster(plan.poster),pet != .otter,
+           NativeCompanionCatalog.legacyReplacement(poster:plan.poster,requested:current.animal.species)==nil {
             let currentAction=pet.stateAction(title:plan.title,metric:plan.metric,subtitle:plan.subtitle,at:current.date,weather:nil)
             let boundaries=NativePetStateTimeline.restBoundaries(after:current.date)
             var previous=currentAction

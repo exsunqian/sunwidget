@@ -274,6 +274,99 @@ struct ComponentAppearance:Codable,Equatable{
         if let background,DesktopMaterial.rgb(background) != background{throw HostError.invalid("组件背景颜色")}
     }
 }
+
+
+/// The closed stock illustration catalog used by both the host and extension.
+/// Recognize exact approved bytes, never the component title or an imported
+/// path. Only an explicit choice of one of the three supported companions
+/// replaces an image; all other original stock/unknown images stay intact.
+enum AnimalFinish:String,CaseIterable,Identifiable{
+    case plush="Plush",pixel="Pixel",anime="Anime"
+    var id:Self{self}
+    var label:String{switch self{case .plush:return "毛绒";case .pixel:return "像素";case .anime:return "动漫"}}
+}
+
+struct NativeCompanionArt:Equatable {
+    let name:String
+    let finish:AnimalFinish
+    var species:NativePetSpecies?{NativePetSpecies(rawValue:name.lowercased())}
+}
+struct NativeCompanionChoice:Equatable {
+    let replacement:NativeCompanionArt?
+    let motionSpecies:NativePetSpecies?
+}
+enum NativeCompanionCatalog {
+    private static let originals:[String:NativeCompanionArt]=[
+        "5f95a153328e4ce7eceeeb100359ffd1bbc26396a785596c2165b97aa9f6f7d0":.init(name:"Dog",finish:.anime),
+        "8debee0ae68b7557b25cef7350d2312bf053d635aa1462cef4e3eef699ab4038":.init(name:"Dragon",finish:.anime),
+        "50511f9fb8d4d2ab8da483f43a024c3896040a2758cf434abe2565c193a1daf1":.init(name:"Goat",finish:.anime),
+        "abe217eb7d2187cfc725e66080320879f986ec2a94b24968184468906d38484a":.init(name:"Horse",finish:.anime),
+        "0653ae4717c4eb861628deb0ff75f9cf61d13290ede7af8783529e1accbe91e1":.init(name:"Monkey",finish:.anime),
+        "d86a25819c085823aa1809c8744f4d6631f42d90b51646b6a20eb7b5b10172fc":.init(name:"Otter",finish:.anime),
+        "552788712d063fdfed1e2d62045ce01338331ee6fd676c666f63f882c331f963":.init(name:"Ox",finish:.anime),
+        "76511f9983ce597980a735d78926de293120c030364c669e19ba4f08501912a5":.init(name:"Penguin",finish:.anime),
+        "0bbe0dfcf3eda6b760814dc7d671a2992542ae9bf26ac1bc947096ca728d109d":.init(name:"Pig",finish:.anime),
+        "52f2bb33318d5fda5d9d1d35e0df16eb4740cfed25967b454c25f08bcb12d77b":.init(name:"Rabbit",finish:.anime),
+        "f2819968e66d78e1489581a3190f2074aa73de2d33bd55f5e282b42a05df4e08":.init(name:"Rat",finish:.anime),
+        "6b95489fe9c8210a612f29c615d497d96c82cacdddadd567647b7da99a3335c2":.init(name:"Rooster",finish:.anime),
+        "8ee9e292865dd89a1670743001664c24f543a1ba67587b963eed4a3a5309367b":.init(name:"Snake",finish:.anime),
+        "5c0b85072ee4ea41e7323024ed8469e15b1097499977bde1b193fdd2b53c4b3b":.init(name:"Tiger",finish:.anime),
+        "b04ac856a006f73267088f2a147ce9b07d8eb77d23ee4567600a721259158f0d":.init(name:"Dog",finish:.pixel),
+        "b765632daafa207c983f5c5345b409b9a0a525faaa25da8dad3e5f4188f882c2":.init(name:"Dragon",finish:.pixel),
+        "7cf4da0a89a9b081960d398cbd2b7530a1763b2eab99f3ed07e7a6bd716f3d3d":.init(name:"Goat",finish:.pixel),
+        "2a807399793cd9d0aa9d3e645453aa630f910f863fb4db72249eff8af4054ef7":.init(name:"Horse",finish:.pixel),
+        "d2c6eba91c0dfffdb9a78af5980d70518b177c50983703bf5da21dc01b96610c":.init(name:"Monkey",finish:.pixel),
+        "12fe15939633749483e7213d6445b21e5c306720d842182bec4a56d0d07ce9fd":.init(name:"Otter",finish:.pixel),
+        "a1963bdc332712fe6567945d005b718c428fb1e28a80d51ab9f07bac2df4dafe":.init(name:"Ox",finish:.pixel),
+        "b5b1d79bf3a5f642c33d13f108cdeaa55a508b13c3a10fe429b055e4a077829a":.init(name:"Penguin",finish:.pixel),
+        "7626d93dd051e6840fd1e3e9413f97b9a8092ae7642c59de9c4ed8f1c2a2c735":.init(name:"Pig",finish:.pixel),
+        "7f3aa238dac0f980663a08960d8d53963390944242b996897074cb4b0307d02b":.init(name:"Rabbit",finish:.pixel),
+        "44082c4cfbdd132ba961cdd17e6e6f92d7f3890aab9eb5ba80f9d3dc122a5909":.init(name:"Rat",finish:.pixel),
+        "a4931285ddbdd47eb0e83fae8bc3b4b9d332368accb47080cec31e3b9f99b14b":.init(name:"Rooster",finish:.pixel),
+        "550f178c8666046b51c3b65c82dd6f307d8504eb8c6f34f66bbcd09bb93d79e7":.init(name:"Snake",finish:.pixel),
+        "2b7ff5dc49d47f86c5cb5d37d893b54ebe0b0b060f6010693e8e89e3fc1ecf4c":.init(name:"Tiger",finish:.pixel),
+        "9b38795ff37b24f53f2cdb01a15c3ca327159f13ccb71cf8f6d6c82d863a5191":.init(name:"Dog",finish:.plush),
+        "51c493b053ad75a7e01f3bb1d8792f47b94c9c35e591f9095d0132a7a1794c75":.init(name:"Dragon",finish:.plush),
+        "a5aeef10ac4eb982e2106a8c54d6148503fe88ee056bab3ca1d8c45e313e39fd":.init(name:"Goat",finish:.plush),
+        "e8b031a50525f7d272e42989a65cab11302dbff1f627f891771f1ab94500e967":.init(name:"Horse",finish:.plush),
+        "71cc6a89df9ea10851280f6ca5b5adf1a4191f168604a9cb73e410fcf4221ae1":.init(name:"Monkey",finish:.plush),
+        "7774cbcb67723efa74077f312d3b7bbb0ad34042c08e2b3c9c7a6d23c294a76a":.init(name:"Otter",finish:.plush),
+        "c909468ec19124c0f41526b36493b8d49276a7359c0167f17600178f6714adfb":.init(name:"Ox",finish:.plush),
+        "01e331fcf3fb7ad429cc7d654ffe82aa84321720fd09b597eea4a50415558b41":.init(name:"Penguin",finish:.plush),
+        "c7a8f9e2b8b33adc38e9b0877956fabb34f83c5cb0e360345b2d0b1b8858bfbc":.init(name:"Pig",finish:.plush),
+        "d90a255366344e5f5a595806b5607c246008bf7224ab4fc3d8db35834c43fd41":.init(name:"Rabbit",finish:.plush),
+        "907fe5dd8fb903e5508fba0e71d8d1b14d6469dc28f2d026d81464f26178d923":.init(name:"Rat",finish:.plush),
+        "92541c4d267a9331cb2668c59fc7875566b5406872f2fba7ea14557b55665ce8":.init(name:"Rooster",finish:.plush),
+        "b66ee051622fc4114bfd8203c9a2e70009e271ed0788b2217107fa609a28abcf":.init(name:"Snake",finish:.plush),
+        "04ca67f7941a5a486808f3219e34de3d39863f2fc660f7382319f3720d43928c":.init(name:"Tiger",finish:.plush),
+    ]
+    static func identify(_ bytes:Data?)->NativeCompanionArt?{
+        guard let bytes else{return nil}
+        return originals[WidgetCodec.sha256(bytes)]
+    }
+    static func choice(image:Data?,requested:NativePetSpecies?)->NativeCompanionChoice{
+        guard let original=identify(image) else{return .init(replacement:nil,motionSpecies:nil)}
+        let replacement=requested.flatMap{target -> NativeCompanionArt? in
+            target==original.species ? nil:.init(name:target.rawValue.capitalized,finish:original.finish)
+        }
+        let species=original.finish == .plush ? (requested ?? original.species):nil
+        return .init(replacement:replacement,motionSpecies:species)
+    }
+    static func legacyReplacement(poster:Data?,requested:NativePetSpecies?)->NativeCompanionArt?{
+        guard let original=NativePetSpecies.legacyPoster(poster),let requested,requested != original else{return nil}
+        return .init(name:requested.rawValue.capitalized,finish:.plush)
+    }
+    static func url(for art:NativeCompanionArt,bundle:Bundle = .main)->URL?{
+        // Only the supported destination species are allowed lookup keys.
+        guard art.species != nil else{return nil}
+        if let url=bundle.url(forResource:art.name,withExtension:"png",subdirectory:"AnimalAssets/"+art.finish.rawValue){return url}
+        // The original widget extension copies the three approved plush
+        // images at its root. Pixel/Anime never fall back to plush.
+        guard art.finish == .plush else{return nil}
+        return bundle.url(forResource:art.name,withExtension:"png")
+    }
+}
+
 // Recognize only approved original illustration bytes; package titles and
 // user-supplied text are never an asset identifier. Animation is a
 // presentation choice, outside the persisted RenderPlan/WPACK schema.

@@ -296,12 +296,6 @@ struct WidgetPackageDocument: FileDocument {
 }
 
 /// Explicit, closed asset catalog. Paths never come from a downloaded package.
-enum AnimalFinish:String,CaseIterable,Identifiable{
-    case plush="Plush",pixel="Pixel",anime="Anime"
-    var id:Self{self}
-    var label:String{switch self{case .plush:return "毛绒";case .pixel:return "像素";case .anime:return "动漫"}}
-}
-
 enum WorkshopAnimal:String,CaseIterable,Identifiable{
     case rat="Rat",ox="Ox",tiger="Tiger",rabbit="Rabbit",dragon="Dragon",snake="Snake",horse="Horse",goat="Goat",monkey="Monkey",rooster="Rooster",dog="Dog",pig="Pig",penguin="Penguin",otter="Otter"
     var id:Self{self}

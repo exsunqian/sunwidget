@@ -614,13 +614,31 @@ private struct NativeModuleView:View {
 // One native composition for the portable [work metric, illustration] contract.
 // A little paper landscape lives entirely in the illustration area. It is
 // knowingly static: only genuine work data and the system timer change.
+// Use the same approved asset catalog in every host preview and in the
+// extension. The source PNG may be under AnimalAssets/Finish in the App, or
+// the three preexisting plush PNGs at the extension root. Do not silently
+// substitute a different finish when a requested resource is unavailable.
+private enum NativeCompanionImages {
+    private static let cache:NSCache<NSString,UIImage>={
+        let c=NSCache<NSString,UIImage>();c.countLimit=9;c.totalCostLimit=6*1_048_576;return c
+    }()
+    static func load(_ art:NativeCompanionArt?)->UIImage?{
+        guard let art,let url=NativeCompanionCatalog.url(for:art) else{return nil}
+        let key=url.path as NSString
+        if let image=cache.object(forKey:key){return image}
+        guard let image=UIImage(contentsOfFile:url.path),let cg=image.cgImage else{return nil}
+        cache.setObject(image,forKey:key,cost:cg.bytesPerRow*cg.height)
+        return image
+    }
+}
+
 private struct PetSceneIllustration:View {
     let module:ResolvedModule, kind:ModuleKind, ink:Color, night:Bool, animalLabel:String
     let width:CGFloat,height:CGFloat
     var motionAction:NativePetAction?=nil
     var motionCanvas:CGSize = .zero
     var motionAnchor:Date=Date(timeIntervalSince1970:0)
-    var selectedAnimal:NativePetSpecies?=nil
+    var replacementImage:UIImage?=nil
     private func ridge(_ y:CGFloat,_ swell:CGFloat)->Path {
         Path { p in
             p.move(to:CGPoint(x:0,y:height*y))
@@ -656,7 +674,7 @@ private struct PetSceneIllustration:View {
                 .frame(width:square*0.59,height:max(3,square*0.058))
                 .position(x:x,y:y+square*0.394)
             }
-            if let ui=selectedAnimal.flatMap({UIImage(named:$0.rawValue.capitalized)}) ?? module.image.flatMap({PosterCache.thumbnail($0)}) {
+            if let ui=replacementImage ?? module.image.flatMap({PosterCache.thumbnail($0)}) {
                 if let motionAction{
                     NativePetStageView(action:motionAction,canvas:motionCanvas,region:CGSize(width:width,height:height),
                                        bottomInset:3,anchor:motionAnchor,fallback:ui)
@@ -734,16 +752,20 @@ private struct CompositionNativeView:View {
                     height:Double(max(1,g.size.height-(nativeCanvas ? footerInset:0))),
                     nativeMotion:nativeCanvas){
                 let data=scene.data,art=scene.illustration,work=composition.modules[0],picture=composition.modules[1]
-                let shownPet=petSelection.species
+                let chosen=petSelection.species ?? plan.appearance?.animal.species
+                let artChoice=NativeCompanionCatalog.choice(image:picture.image,requested:chosen)
+                let replacement=NativeCompanionImages.load(artChoice.replacement)
                 let hour=CivilDay.calendar.component(.hour,from:renderedAt)
                 let reading=composition.workReadout?.reading(at:renderedAt)
-                let known=shownPet ?? NativePetSpecies.curatedImage(picture.image)
+                // Never fall back to old art but animate a different animal.
+                // Only exact plush imagery supports the original native motions.
+                let known=artChoice.replacement == nil || replacement != nil ? artChoice.motionSpecies:nil
                 let action=known?.stateAction(kind:work.kind,phase:reading?.phase,at:renderedAt)
                 let motionAction=mode == .widget ? action:nil
                 ZStack(alignment:.topLeading){
                     PetSceneIllustration(module:picture,kind:work.kind,ink:ink(work),night:hour<6 || hour>=19,
                                          animalLabel:plan.title.isEmpty ? "伙伴插画":plan.title,width:art.width,height:art.height,
-                                         motionAction:motionAction,motionCanvas:g.size,motionAnchor:nativePetAnchor(renderedAt),selectedAnimal:shownPet)
+                                         motionAction:motionAction,motionCanvas:g.size,motionAnchor:nativePetAnchor(renderedAt),replacementImage:replacement)
                         .offset(x:art.x,y:art.y)
                     WorkdayTile(kind:work.kind,date:renderedAt,readout:composition.workReadout,foreground:foreground,
                                 accent:ink(work),width:data.width,height:data.height,scale:1,petStyle:true)
@@ -792,6 +814,7 @@ struct NativeRenderView:View {
     @Environment(\.desktopCustomSurface) private var customSurface
     @Environment(\.desktopPetMotion) private var petMotion
     @Environment(\.desktopWeather) private var liveWeather
+    @Environment(\.desktopPetSelection) private var petSelection
     private var visibleTitle:String{plan.weatherStation?.city ?? plan.title}
     private var visibleMetric:String{plan.weatherStation == nil ? plan.metric:(liveWeather?.temperatureText(at:renderedAt ?? Date()) ?? "暂无实况")}
     private var visibleSubtitle:String{plan.weatherStation == nil ? plan.subtitle:(liveWeather?.conditionText(at:renderedAt ?? Date()) ?? "暂无有效天气")}
@@ -884,6 +907,10 @@ struct NativeRenderView:View {
         }.frame(maxWidth:.infinity,alignment:.leading).accessibilityElement(children:.combine)
     }
     private var legacyPet:NativePetSpecies? {NativePetSpecies.legacyPoster(plan.poster)}
+    private var legacyReplacement:UIImage?{
+        NativeCompanionImages.load(NativeCompanionCatalog.legacyReplacement(
+            poster:plan.poster,requested:petSelection.species ?? plan.appearance?.animal.species))
+    }
     private var contextualLegacyAction:NativePetAction?{
         guard let pet=legacyPet else{return nil}
         if pet == .otter && plan.weatherStation==nil{
@@ -896,14 +923,15 @@ struct NativeRenderView:View {
         return WeatherRainLevel(rawValue:plan.intensity) ?? .medium
     }
     private var activeLegacyAction:NativePetAction?{
-        guard mode == .widget,petMotion != .still,let pet=legacyPet else{return nil}
+        guard mode == .widget,petMotion != .still,legacyReplacement == nil,let pet=legacyPet else{return nil}
         let action=petMotion == .preview ? (contextualLegacyAction ?? pet.neutralStillAction):contextualLegacyAction
         return action?.hasMotionGlyph == true ? action:nil
     }
     private var activeLegacyPet:NativePetSpecies?{activeLegacyAction?.species}
-    private var hasAlternativeSurface:Bool {mode == .widget && (material != .ordinary || customSurface || contextualLegacyAction != nil || activeLegacyAction != nil || plan.weatherStation != nil)}
+    private var hasAlternativeSurface:Bool {legacyReplacement != nil || (mode == .widget && (material != .ordinary || customSurface || contextualLegacyAction != nil || activeLegacyAction != nil || plan.weatherStation != nil))}
     private var separatedAnimal:UIImage? {
         guard hasAlternativeSurface else{return nil}
+        if let replacement=legacyReplacement{return replacement}
         if let pet=legacyPet,let still=NativeMotionFonts.still(contextualLegacyAction ?? pet.neutralStillAction){return still}
         // An editable built-in may now contain an arbitrary user-selected
         // image. Only legacy, read-only identities may imply a fixed asset.
@@ -943,7 +971,16 @@ struct NativeRenderView:View {
         let artRegion=wide ? CGSize(width:width-split,height:height):CGSize(width:width,height:max(1,height-header))
         return ZStack(alignment:.topLeading){
             bg
-            if hasAlternativeSurface {
+            if let replacement=legacyReplacement{
+                // The recognized poster keeps its text/data and native
+                // text-safe region; a cross-theme companion is a neutral
+                // transparent still rather than an incompatible weather pose.
+                let side=min(artRegion.width*0.96,max(1,artRegion.height-footer))
+                Image(uiImage:replacement).renderingMode(.original).resizable()
+                    .widgetAccentedRenderingMode(.fullColor).scaledToFit()
+                    .frame(width:side,height:side)
+                    .position(x:split+artRegion.width/2,y:(wide ? 0:header)+artRegion.height-footer-side/2)
+            }else if hasAlternativeSurface {
                 NativePetStageView(action:action,canvas:canvas,region:artRegion,
                                    bottomInset:footer,anchor:nativePetAnchor(renderedAt ?? Date()),
                                    fallback:separatedAnimal ?? image,play:play)

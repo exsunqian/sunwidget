@@ -52,6 +52,23 @@ def main():
     must(len(phases)==1,"duplicate/missing build copy")
     targets = [name for phases2,name in re.findall(r'isa = PBXNativeTarget;.*?buildPhases = \(([^)]*)\);.*?name = ([^;]+);',pbx) if phases[0] in phases2]
     must(targets==["WidgetHostMVP"],"animal directory must be in the main app only")
+    # Only six additional original images are copied for explicit companion
+    # overrides. Keep the full 42-image catalog in the App only. Distinct
+    # destinations prevent PNG basename collisions across finishes.
+    for style in ("Pixel", "Anime"):
+        phase = re.search(r'([A-F0-9]{24}) = \{ isa = PBXCopyFilesBuildPhase; [^\n]*?dstPath = "AnimalAssets/'+style+r'"; dstSubfolderSpec = 7; files = \(([^)]*)',pbx)
+        must(phase is not None,"missing style-selective extension copy: "+style)
+        phase_id, members = phase.groups()
+        expected_refs=[]
+        for name in ("Pig","Penguin","Otter"):
+            ref=re.search(r'([A-F0-9]{24}) = \{ isa = PBXFileReference; lastKnownFileType = image.png; path = "App/Resources/AnimalAssets/'+style+'/'+name+r'\.png";',pbx)
+            must(ref is not None,"missing approved source ref")
+            build=re.search(r'([A-F0-9]{24}) = \{ isa = PBXBuildFile; fileRef = '+ref.group(1)+r';',pbx)
+            must(build is not None,"missing approved copy reference")
+            expected_refs.append(build.group(1))
+        must(set(m.strip() for m in members.split(","))==set(expected_refs),"unexpected extension catalog membership")
+        selected_targets=[name for phases2,name in re.findall(r'isa = PBXNativeTarget;.*?buildPhases = \(([^)]*)\);.*?name = ([^;]+);',pbx) if phase_id in phases2]
+        must(selected_targets==["WidgetHostMVPWidget"],"copy only to widget target")
     for old in ("Piggy","Penguin","Otter"):
         must((ROOT/"App/Resources"/(old+".wpack")).is_file(),"original scene not retained")
     if "--json" in sys.argv:
@@ -60,6 +77,6 @@ def main():
         for style in STYLES:
             subset=[v[0] for path,v in rows.items() if path.startswith(style+"/")]
             print(f"PASS {style}: {len(subset)} PNGs; {sum(subset):,} bytes; largest {max(subset):,}")
-        print("PASS: 42 unique, bounded, static RGBA/GA files; app-only copy; legacy scenes preserved.")
+        print("PASS: 42 unique, bounded, static RGBA/GA files; full app catalog; six exact alternate-style extension images; legacy scenes preserved.")
         print("No iOS rendering or artistic judgement is implied.")
 if __name__=="__main__": main()

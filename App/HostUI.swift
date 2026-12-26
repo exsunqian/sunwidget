@@ -136,8 +136,8 @@ private struct PackageThumb: View {
                 // Lay out at the renderer's real logical widget dimensions,
                 // then downscale the entire resolved card. Text participates in
                 // the same scale, so a small preview cannot clip its layout.
-                if plan.kind == .composition || plan.weatherStation != nil {
-                    HostCompositionSample(plan:thumbnailPlan(plan),logicalSize:hostSampleSize(wide:wide))
+                if plan.kind == .composition || plan.weatherStation != nil || NativePetSpecies.legacyPoster(plan.poster) != nil {
+                    HostCompositionSample(plan:thumbnailPlan(plan),logicalSize:hostSampleSize(wide:wide),forceStill:true)
                         .frame(width:size)
                 } else {
                 NativeRenderView(plan:thumbnailPlan(plan),mode:.appPreview)
@@ -155,7 +155,7 @@ private struct PackageThumb: View {
         RenderPlan(schemaVersion:p.schemaVersion,instanceID:p.instanceID,packageID:p.packageID,packageVersion:p.packageVersion,
                    publicationID:p.publicationID,revision:p.revision,createdAt:p.createdAt,instanceName:p.instanceName,packageName:p.packageName,
                    title:p.title,metric:p.metric,subtitle:p.subtitle,footer:p.footer,accent:p.accent,background:p.background,
-                   kind:p.kind,intensity:p.intensity,animationRequested:false,frames:p.frames,poster:p.poster,composition:p.composition,weatherStation:p.weatherStation)
+                   kind:p.kind,intensity:p.intensity,animationRequested:false,frames:p.frames,poster:p.poster,composition:p.composition,appearance:p.appearance,legacyPackageID:p.legacyPackageID,weatherStation:p.weatherStation)
     }
 }
 @MainActor
@@ -261,7 +261,6 @@ private struct LibraryPage:View{
     @State private var newEditor:ComponentPackage?
     @State private var createdInstanceID:UUID?
     @State private var notice:String?
-    @Namespace private var transitions
     private let top="library-list-top"
 
     init(store:HostStore){
@@ -453,7 +452,6 @@ private struct LibraryPage:View{
                 ForEach(packages){p in
                     Button{centeredID=p.id;open(p)}label:{
                         LibraryBareCard(store:store,package:p,width:156,height:148,selected:false,focused:true,compact:true)
-                            .matchedTransitionSource(id:p.id,in:transitions)
                             .accessibilityHidden(true)
                     }.buttonStyle(.plain)
                         .accessibilityElement(children:.ignore).accessibilityLabel(p.name)
@@ -465,7 +463,7 @@ private struct LibraryPage:View{
             }.padding(.top,10).transition(reducedMotion ? .identity:.opacity)
         }else{
             LibraryCoverFlow(store:store,packages:packages,selection:$centeredID,moving:$deckMoving,
-                             viewport:viewport,transitions:transitions,onBeginNavigation:prepareFlowNavigation,onOpen:open)
+                             viewport:viewport,onBeginNavigation:prepareFlowNavigation,onOpen:open)
                 .padding(.horizontal,-18)
         }
     }
@@ -483,8 +481,9 @@ private struct LibraryPage:View{
         }
     }
     @ViewBuilder private func destination(_ p:ComponentPackage)->some View{
-        if reducedMotion{PackageDetailPage(store:store,packageID:p.id)}
-        else{PackageDetailPage(store:store,packageID:p.id).navigationTransition(.zoom(sourceID:p.id,in:transitions))}
+        // Preserve the system push/pop animation; do not capture the
+        // transformed transparent cover-flow card as a zoom snapshot.
+        PackageDetailPage(store:store,packageID:p.id)
     }
 }
 
@@ -505,7 +504,6 @@ private struct LibraryCoverFlow:View{
     @Binding var selection:UUID?
     @Binding var moving:Bool
     let viewport:CGSize
-    let transitions:Namespace.ID
     let onBeginNavigation:()->Void
     let onOpen:(ComponentPackage)->Void
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
@@ -626,8 +624,7 @@ private struct LibraryCoverFlow:View{
                                     }label:{
                                         LibraryFlowArtwork(store:store,package:p,squareWidth:squareWidth,wideWidth:wideWidth)
                                             .equatable()
-                                            .matchedTransitionSource(id:p.id,in:transitions)
-                                            .accessibilityHidden(true)
+                                                            .accessibilityHidden(true)
                                     }
                                     .buttonStyle(.plain)
                                     // Hit/accessibility bounds match the actual

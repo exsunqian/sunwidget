@@ -134,6 +134,36 @@ import Foundation
             let pixel=try Data(contentsOf:res.appendingPathComponent("AnimalAssets/Pixel/"+species.rawValue.capitalized+".png"))
             check("don't override alternate style "+name,NativePetSpecies.curatedImage(pixel)==nil)
         }
+        // Real original catalog bytes, not user labels, decide finish.
+        // All 14 original species remain themselves when inheriting, and
+        // the three explicit companion overrides preserve each original style.
+        let stockNames=["Rat","Ox","Tiger","Rabbit","Dragon","Snake","Horse","Goat","Monkey","Rooster","Dog","Pig","Penguin","Otter"]
+        for finish in AnimalFinish.allCases {
+            for name in stockNames {
+                let image=try Data(contentsOf:res.appendingPathComponent("AnimalAssets/"+finish.rawValue+"/"+name+".png"))
+                let original=NativeCompanionArt(name:name,finish:finish)
+                check("catalog exact bytes "+finish.rawValue+" "+name,NativeCompanionCatalog.identify(image)==original)
+                let inherited=NativeCompanionCatalog.choice(image:image,requested:nil)
+                check("inherit preserves original "+finish.rawValue+" "+name,inherited.replacement==nil && inherited.motionSpecies==(finish == .plush ? original.species:nil))
+                for target in NativePetSpecies.allCases {
+                    let selected=NativeCompanionCatalog.choice(image:image,requested:target)
+                    let expected:NativeCompanionArt?=original.species==target ? nil:.init(name:target.rawValue.capitalized,finish:finish)
+                    check("override preserves finish "+finish.rawValue+" "+name+" -> "+target.rawValue,
+                          selected.replacement==expected && selected.motionSpecies==(finish == .plush ? target:nil))
+                }
+            }
+        }
+        for target in NativePetSpecies.allCases{
+            let unknown=Data([7,9,11])
+            check("explicit override cannot replace unknown art",NativeCompanionCatalog.choice(image:unknown,requested:target)==NativeCompanionChoice(replacement:nil,motionSpecies:nil))
+            check("explicit override cannot replace missing art",NativeCompanionCatalog.choice(image:nil,requested:target)==NativeCompanionChoice(replacement:nil,motionSpecies:nil))
+            for name in ["Piggy","Penguin","Otter"]{
+                let p=try WidgetCodec.decodePackage(Data(contentsOf:res.appendingPathComponent(name+".wpack")))
+                let old=NativePetSpecies.legacyPoster(p.poster)
+                let expected:NativeCompanionArt?=old==target ? nil:.init(name:target.rawValue.capitalized,finish:.plush)
+                check("legacy override preserves approved poster data "+name+" -> "+target.rawValue,NativeCompanionCatalog.legacyReplacement(poster:p.poster,requested:target)==expected)
+            }
+        }
         check("A override beats shared",a1.0.title=="独立A" && a1.0.accent=="#446677")
         check("B component beats global",b1.0.title=="组件" && b1.0.accent=="#334455")
         check("global accent beats schema",try make(b,1,globals:global).0.accent=="#223344")

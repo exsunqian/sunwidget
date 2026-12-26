@@ -41,8 +41,10 @@ private struct Raster: View {
     let tag:String
     let phase:Int
     let display:CGSize
+    var stable:Bool = false
     var body: some View {
-        if let url=Bundle.main.url(forResource:String(format:"%@-%02d",tag,phase),withExtension:"png",subdirectory:"AnimalFrames"),let image=UIImage(contentsOfFile:url.path) {
+        let name=phase < 0 ? tag+"-base" : String(format:"%@-%02d",tag,phase)
+        if let url=Bundle.main.url(forResource:name,withExtension:"png",subdirectory:stable ? "StableAnimalFrames" : "AnimalFrames"),let image=UIImage(contentsOfFile:url.path) {
             Image(uiImage:image).renderingMode(.original).resizable()
                 .widgetAccentedRenderingMode(.fullColor)
                 .scaledToFit().frame(width:display.width,height:display.height)
@@ -62,13 +64,16 @@ private struct Motion:View {
     var body:some View {
         if reduceMotion || !RainBlinkFont.ready {Raster(tag:tag,phase:0,display:display)}
         else {
-            // Intersection of two opposite-parity adjacent square waves opens one slot per 2 s.
-            // No always-visible copy of the animal: transparent edges must never ghost.
+            // Keep an unconditional alpha-correct common core. Selected frame pixels
+            // are source-over compensations for that exact layer, not duplicate bodies.
+            // A short handoff overlap protects against neighboring system timer masks
+            // updating on different display pulses (observed on physical-device v6).
             ZStack {
+                Raster(tag:tag,phase:-1,display:display,stable:true)
                 ForEach(0..<16,id:\.self) {i in
-                    Raster(tag:tag,phase:i,display:display)
+                    Raster(tag:tag,phase:i,display:display,stable:true)
                         .mask {gate(Double(i)*0.125)}
-                        .mask {gate(Double(i+1)*0.125+1)}
+                        .mask {gate(Double(i+1)*0.125+1+0.040)}
                 }
             }.frame(width:display.width,height:display.height)
         }

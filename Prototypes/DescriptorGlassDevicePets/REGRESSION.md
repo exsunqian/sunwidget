@@ -17,8 +17,16 @@
 - 源码轮廓：Scripts/bake-pets.py、bake-otter.py 从私有输入生成动画；Scripts/check-frames.py 做完整性与理想相位模型验证；Widget/HostWidget.swift 注册三种材料/两种尺寸与用户设置；原独立 lab 的 DEBUG 材质适配和 Bundle guard 原样保留，不面向公开商店包。
 - 该独立包不包含原输入 SWT、个人工作参数、壁纸、账号或预置用户资料。
 
-## 本地复现与验收进度
+## Build 7 – 独立素材保持，不消失修复
 
-2026-12-26：build 6 构建、签名、64 张 RGBA 帧打包及真机独立 App 更新安装通过；手机锁屏导致首次启动未完成，待真实主屏回归。
+Build 6 用户真机视频确认三个动物会整只闪一下：小号、三材质中号均使用互斥双计时遮罩；设备端这些遮罩实际并非原子切换，存在前一帧关闭、后一帧未开启的瞬间。不是 PNG 原件没有透明度，也不能说只是折射材质问题。
 
-源码及原字体公开，原 SWT 含用户设置，不随仓库发布。复现时在本目录 `input/` 放入此前的 `Piggy-Cozy-Footline.swt`、`Penguin-Home-Aligned.swt`、`Otter-Weather-Living-RainLevels.swt`，安装 Pillow，执行 `python3 Scripts/bake-pets.py`、`python3 Scripts/bake-otter.py`、`python3 Scripts/check-frames.py`，重建 `Resources/AnimalFrames`，再使用自己的开发签名与 `GLASS_LAB_MUTATE=2` Debug 构建。禁止在生产或商店包使用。
+Build 7 增加始终可见的透明共同身体核心，并生成 alpha-correct source-over 补偿帧。没有直接叠加完整静态图，正常选中一张时能够重组原目标姿态（预乘 RGBA 最大误差低于一个 8-bit 色阶）。相邻补偿遮罩允许 40ms 交接防空档。无全背景色块、无工资或天气个人数据；依然保留 16 个原始姿态每两秒。缓冲区交接时可能出现很短的轮廓叠加或备用轮廓；必须实拍验收，不能仅据数学模型保证消除所有视觉抖动。
+
+新增 Scripts/prepare-stable-frames.py 和 check-stable.py；Resources/StableAnimalFrames/ 为透明核心及补偿素材。普通色与三材质、折射计时 mask 保持原设计；工作包图层和签名独立。
+
+## 真实设备回归 build 6 → build 7
+
+用户 09:27 小号录屏 6.57 秒/187 个样本：猪前景完全消失 2 帧，水獭 1 帧，企鹅未在短样本中完全消失（用户观察到闪烁）。09:29 中号录屏 7.17 秒/205 个样本：普通和折射玻璃整组动物各有一次单帧全消失，透明玻璃短样本未出现整组全消失。三个材质外观与计时通过，动画不通过。无私密录像或壁纸上传。
+
+Build 7 采用透明共同核心、alpha 补偿与 40ms 容错交接，保持16原姿态；局部透明轮廓仍需检查。原始 64 PNG + 新稳定 68 PNG，编译签名安装启动成功，等待录屏验收。复现先运行前版 bake-pets、bake-otter、check-frames，再执行 `python3 Scripts/prepare-stable-frames.py` 和 `python3 Scripts/check-stable.py`。原 SWT 与生成图不附公开仓库以保留用户资料隐私。

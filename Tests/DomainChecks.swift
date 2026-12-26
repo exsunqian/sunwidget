@@ -27,8 +27,12 @@ import Foundation
         try fm.createDirectory(at:root,withIntermediateDirectories:true)
         let disk=HostDiskStore(root:root.appendingPathComponent("host"))
         let cache=PlanCache(root:root.appendingPathComponent("cache"))
-        let state=try disk.load()
-        check("first-run seed persisted",try disk.load()==state)
+        let empty=try disk.load()
+        check("first-run has no unsolicited examples",empty.packages.isEmpty && empty.instances.isEmpty && empty.selected==nil)
+        check("empty first-run persisted",try disk.load()==empty)
+        let state=HostState.initial()
+        try disk.save(state)
+        check("existing seeded library remains unchanged",try disk.load()==state)
         let pkg=state.packages[0]
         var a=state.instances[0]
         var b=InstanceRecord(id:UUID(),packageID:pkg.id,name:"B",overrides:[:],customDefinitions:[],revision:0)
@@ -47,6 +51,66 @@ import Foundation
         b.overrides["rain.animated"] = .flag(false)
         let a1=try make(a,1,globals:global,comp:component)
         let b1=try make(b,1,globals:global,comp:component)
+        check("legacy ordinary widget kind unchanged",DesktopMaterial.ordinary.kind(base:"base")=="base")
+        check("three distinct material kinds",Set(DesktopMaterial.allCases.map{$0.kind(base:"base")}).count==3)
+        check("normalize RGB",DesktopMaterial.rgb(" ab12EF ")=="#AB12EF")
+        check("handle valid opaque black",DesktopMaterial.rgb("#000000")=="#000000")
+        for value in ["12345","22CC11FF","#xyzxyz","#ABA","＃123456","1234567",""] {
+            check("reject invalid color "+value,DesktopMaterial.rgb(value)==nil)
+        }
+        check("absent or invalid colors preserve byte-identical plan",try WidgetCodec.encodePlan(a1.0.withDesktopBackground("bad"))==a1.1)
+        let custom=a1.0.withDesktopBackground("Fa207e")
+        check("custom color stored only in presentation copy",custom.background=="#FA207E" && a1.0.background != custom.background && custom.withDesktopBackground(a1.0.background)==a1.0)
+        for (n,expected) in [(2,"Pig"),(3,"Penguin"),(4,"Otter")] {
+            check("reserved animal foreground "+expected,BuiltinCatalog.foregroundAsset(UUID(uuidString:"B7200000-0000-4000-8000-00000000000"+String(n))!)==expected)
+        }
+        check("unknown imported artwork is not substituted",BuiltinCatalog.foregroundAsset(UUID())==nil)
+        check("no motion for absent or custom art",NativePetSpecies.legacyPoster(nil)==nil && NativePetSpecies.curatedImage(Data([1,2,3]))==nil)
+        check("salary pet follows actual work state",NativePetSpecies.pig.workMotion(kind:.earnedToday,working:true,resting:false) && !NativePetSpecies.pig.workMotion(kind:.earnedToday,working:false,resting:true))
+        check("countdown pet can animate during break",NativePetSpecies.penguin.workMotion(kind:.offDutyCountdown,working:false,resting:true))
+        check("no work-rain false interpretation",!NativePetSpecies.otter.workMotion(kind:.earnedToday,working:true,resting:false))
+        check("legacy penguin resting uses real game action",NativePetSpecies.penguin.legacyAction(title:"放松时间",metric:"下班啦",subtitle:"游戏和休息") == .penguinRest)
+        check("legacy penguin sleeping is not gaming",NativePetSpecies.penguin.legacyAction(title:"睡觉",metric:"已下班",subtitle:"休息")==nil)
+        check("legacy penguin work uses stepping, not gaming",NativePetSpecies.penguin.legacyAction(title:"距离下班",metric:"01:25:00",subtitle:"工作中")==NativePetAction.penguinStep)
+        for phase in [WorkPhase.beforeWork,.onBreak,.afterWork,.dayOff] {
+            check("real rest game phase "+phase.rawValue,NativePetSpecies.penguin.workAction(kind:.offDutyCountdown,phase:phase)==NativePetAction.penguinRest)
+        }
+        check("real working penguin steps",NativePetSpecies.penguin.workAction(kind:.offDutyCountdown,phase:.working)==NativePetAction.penguinStep)
+        let monday=try CivilDay(2026,12,28)
+        let readout=WorkReadout(start:monday.description,days:[.init(date:monday.description,
+            shifts:[.init(start:510,end:690),.init(start:810,end:1020)],dailyEstimate:nil)],salaryEnabled:false)
+        let boundaryDates=NativePetTimeline.upcoming(readout,after:monday.midnight.addingTimeInterval(9*3600))
+        check("penguin plans actual lunch and end boundary",Array(boundaryDates.prefix(3))==[11.5,13.5,17.0].map{monday.midnight.addingTimeInterval($0*3600)})
+        check("scheduled lunch and afterwork use rest, noon return steps",Array(boundaryDates.prefix(3)).map{
+            NativePetSpecies.penguin.workAction(kind:.offDutyCountdown,phase:readout.reading(at:$0)?.phase)}==[.penguinRest,.penguinStep,.penguinRest])
+        check("unknown work profile not fabricated",NativePetSpecies.penguin.workAction(kind:.offDutyCountdown,phase:nil)==nil && NativePetSpecies.penguin.workAction(kind:.offDutyCountdown,phase:.unknown)==nil)
+        check("read-only known card uses twelve point safe footer",NativePetChrome.footerInset(wide:false,hasControls:false,hasIssue:false)==12)
+        check("small sync button gets 26 point safe footer",NativePetChrome.footerInset(wide:false,hasControls:true,hasIssue:false)==26)
+        check("small sync with message reserves 38 points",NativePetChrome.footerInset(wide:false,hasControls:true,hasIssue:true)==38)
+        check("wide footer stays in data column",NativePetChrome.footerInset(wide:true,hasControls:true,hasIssue:true)==12)
+        for (cw,ch,rw,rh,footer) in [(169.0,169.0,169.0,130.0,12.0),(344.0,169.0,185.0,169.0,12.0),(169.0,169.0,169.0,126.0,26.0),(169.0,169.0,169.0,126.0,38.0),(153.0,153.0,153.0,117.0,12.0)] {
+            for action in NativePetAction.allCases {
+                let fit=NativePetStagePlacement.fit(action,canvasW:cw,canvasH:ch,regionW:rw,regionH:rh,bottomInset:footer)!
+                check("all source pixels safe "+action.rawValue+" "+String(cw)+" "+String(footer),
+                      fit.visible.left>=3 && fit.visible.right<=rw-3 && fit.visible.top>=2.99 && fit.visible.bottom<=rh-footer+0.001)
+                check("shared absolute bottom "+action.rawValue+" "+String(cw),abs(fit.baseline-(rh-footer))<0.001)
+                check("stage never stretched "+action.rawValue+" "+String(cw),fit.stage>20 && fit.stage<=240)
+            }
+        }
+        check("unknown composition geometry unchanged",PetSceneGeometry.fit(width:169,height:143)==PetSceneGeometry.fit(width:169,height:143,nativeMotion:false))
+        check("native geometry reserves larger actor area",PetSceneGeometry.fit(width:169,height:143,nativeMotion:true)!.illustration.height>PetSceneGeometry.fit(width:169,height:143)!.illustration.height)
+        check("legacy penguin explicit countdown compatible",NativePetSpecies.penguin.legacyMotion(title:"距离下班",metric:"01:25:00",subtitle:"工作中"))
+        check("legacy pig no fake accumulation during rest",!NativePetSpecies.pig.legacyMotion(title:"今日工资",metric:"¥ 100",subtitle:"休息日"))
+        check("weather respects explicit condition",NativePetSpecies.otter.weatherIsRain("小雨 · 体感5°") && !NativePetSpecies.otter.weatherIsRain("晴 · 无雨"))
+        let res=URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent("App/Resources")
+        for (name,species) in [("Piggy",NativePetSpecies.pig),("Penguin",.penguin),("Otter",.otter)] {
+            let pkg=try WidgetCodec.decodePackage(Data(contentsOf:res.appendingPathComponent(name+".wpack")))
+            check("verified original poster "+name,NativePetSpecies.legacyPoster(pkg.poster)==species)
+            let image=try Data(contentsOf:res.appendingPathComponent("AnimalAssets/Plush/"+species.rawValue.capitalized+".png"))
+            check("verified approved plush "+name,NativePetSpecies.curatedImage(image)==species)
+            let pixel=try Data(contentsOf:res.appendingPathComponent("AnimalAssets/Pixel/"+species.rawValue.capitalized+".png"))
+            check("don't override alternate style "+name,NativePetSpecies.curatedImage(pixel)==nil)
+        }
         check("A override beats shared",a1.0.title=="独立A" && a1.0.accent=="#446677")
         check("B component beats global",b1.0.title=="组件" && b1.0.accent=="#334455")
         check("global accent beats schema",try make(b,1,globals:global).0.accent=="#223344")
@@ -195,6 +259,40 @@ import Foundation
         check("edit then direct sync uses current title and next revision",try WidgetCodec.decodePlan(updated.data).title=="新标题" && updated.request.revision==2)
         reject("direct sync missing instance rejected"){_=try direct.stageAndRequest(instanceID:UUID())}
         check("direct staging state validates",{do{try direct.validate();return true}catch{return false}}())
+        // Reproduce the stale desktop case without real user data or OS
+        // routing: save a newly assembled component over a published R1.
+        // Until the explicit handoff, the extension must keep its valid R1.
+        var assembly=HostState.initial()
+        let assemblyID=assembly.instances[0].id
+        assembly.packages[0].template.kind = .metric
+        assembly.packages[0].template.title = .init(parameterID:nil,fallback:.string("Hello"))
+        assembly.packages[0].template.background = .init(parameterID:nil,fallback:.hexColor("#245BC5"))
+        assembly.packages[0].template.animated = .init(parameterID:nil,fallback:.flag(false))
+        let assemblyCache=PlanCache(root:root.appendingPathComponent("assembly-cache"))
+        let v1=try assembly.stageAndRequest(instanceID:assemblyID,now:date)
+        let r1=try assemblyCache.commit(v1.data,expectedSHA:v1.request.sha256,expectedInstance:assemblyID,expectedRevision:v1.request.revision,expectedPublication:v1.request.publicationID)
+        let animal=try Data(contentsOf:URL(fileURLWithPath:"App/Resources/AnimalAssets/Plush/Rabbit.png"))
+        let modules:[ModuleSpec] = [.init(kind:.image,image:animal,scale:.large)] + (0..<4).map{_ in ModuleSpec.example(kind:.text)} + [.init(kind:.offDutyCountdown)]
+        assembly.packages[0].template.kind = .composition
+        assembly.packages[0].template.background = .init(parameterID:nil,fallback:.hexColor("#F4E6D1"))
+        assembly.packages[0].template.composition = .init(layout:.vertical,spacing:6,modules:modules)
+        assembly.packages[0].version+=1
+        assembly.pending=nil
+        try assembly.validate()
+        check("saving assembly preserves old desktop receipt until explicitly synced",try assemblyCache.display(instanceID:assemblyID)?.receipt.sha256==r1.sha256 && assembly.instance(assemblyID)?.revision==1)
+        let v2=try assembly.stageAndRequest(instanceID:assemblyID,now:date.addingTimeInterval(1))
+        let newPlan=try WidgetCodec.decodePlan(v2.data)
+        check("next sync uses edited composition and revision 2",v2.request.revision==2 && newPlan.kind == .composition && newPlan.background=="#F4E6D1" && newPlan.composition?.modules.map(\.id)==modules.map(\.id))
+        check("rabbit pixels retained and unconfigured work schedule stays nil",newPlan.composition?.modules[0].image==animal && newPlan.composition?.workReadout==nil)
+        check("host request alone never constitutes extension receipt",try assemblyCache.display(instanceID:assemblyID)?.receipt.sha256==r1.sha256 && assembly.lastRequest?.revision==2 && v2.request.sha256 != r1.sha256)
+        let delivered=try assemblyCache.commit(v2.data,expectedSHA:v2.request.sha256,expectedInstance:assemblyID,expectedRevision:v2.request.revision,expectedPublication:v2.request.publicationID)
+        check("after verified handoff desktop cache renders new composition",try assemblyCache.display(instanceID:assemblyID)?.plan==newPlan && delivered.revision==2 && delivered.sha256==v2.request.sha256 && delivered.sha256 != r1.sha256)
+        // Diagnostic errors never persist associated payloads or parameter text.
+        let diagnostic=PublicationAttempt(attemptID:UUID(),instanceID:assemblyID,startedAt:date,updatedAt:date,phase:.failure(HostError.invalid("SYNTHETIC_PRIVATE_FIELD")))
+        let encodedDiagnostic=try WidgetCodec.encoder().encode(diagnostic)
+        check("host diagnostic contains only failure category, never error payload",diagnostic.phase == .invalidContent && !String(decoding:encodedDiagnostic,as:UTF8.self).contains("SYNTHETIC_PRIVATE_FIELD"))
+        check("host diagnostic roundtrip",try WidgetCodec.decoder().decode(PublicationAttempt.self,from:encodedDiagnostic)==diagnostic)
+        check("host distinguishes selection and capacity errors",PublicationAttempt.Phase.failure(HostError.invalid("所选实例不属于该组件，请重新选择")) == .invalidSelection && PublicationAttempt.Phase.failure(HostError.invalid("发布计划超过1MiB")) == .capacity)
         let hostFile=disk.root.appendingPathComponent("host-state.json")
         try Data("invalid".utf8).write(to:hostFile)
         reject("corrupted host state not silently reseeded"){_=try disk.load()}

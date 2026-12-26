@@ -87,12 +87,18 @@ struct PlanCache {
         guard p.instanceID==r.instanceID,p.publicationID==r.publicationID,p.revision==r.revision else{throw HostError.invalid("缓存版本身份不一致")}
         return p
     }
+    // An expanded work profile reveals working hours; derived daily pay can
+    // also be used to estimate a monthly salary. Treat BOTH as sensitive.
+    private func historical(_ r:PublishedReceipt)->RenderPlan? {
+        guard let p=try? verify(r),p.composition?.workReadout==nil else{return nil}
+        return p
+    }
     // All entries derive their grouping from a verified current or previous
     // plan; this works for old v0.1 indexes without new metadata fields.
     func catalog()throws->[CatalogRecord] {
         let idx=try index()
         return idx.items.compactMap{ id,record in
-            guard let plan=(try? verify(record.current)) ?? record.previous.flatMap({try? verify($0)}) else{return nil}
+            guard let plan=(try? verify(record.current)) ?? record.previous.flatMap(historical) else{return nil}
             return .init(packageID:plan.packageID,packageName:plan.packageName,
                          instanceID:id,instanceName:plan.instanceName)
         }
@@ -101,10 +107,10 @@ struct PlanCache {
         let idx=try index()
         guard let r=idx.items[instanceID] else{return nil}
         if let p=try? verify(r.current){
-            let hasPrev=r.previous.flatMap{try? verify($0)} != nil
+            let hasPrev=p.composition?.workReadout==nil && r.previous.flatMap(historical) != nil
             return .init(plan:p,receipt:r.current,isFallback:false,hasPrevious:hasPrev)
         }
-        if let prior=r.previous,let plan=try? verify(prior){
+        if let prior=r.previous,let plan=historical(prior){
             return .init(plan:plan,receipt:prior,isFallback:true,hasPrevious:false)
         }
         throw HostError.invalid("当前与上个快照均无法校验")
@@ -129,8 +135,9 @@ struct PlanCache {
         let receipt=PublishedReceipt(instanceID:plan.instanceID,revision:plan.revision,publicationID:plan.publicationID,
                                      byteCount:data.count,sha256:expectedSHA,receivedAt:Date())
         let prior=old.flatMap{r->PublishedReceipt? in
-            if (try? verify(r.current)) != nil {return r.current}
-            if let p=r.previous,(try? verify(p)) != nil {return p}
+            guard plan.composition?.workReadout==nil else{return nil}
+            if let p=try? verify(r.current) {return p.composition?.workReadout==nil ? r.current:nil}
+            if let p=r.previous,historical(p) != nil {return p}
             return nil
         }
         // Clean previous orphan files before potentially reusing a filename.
@@ -164,8 +171,10 @@ struct PlanCache {
     func rollback(instanceID:UUID)throws->PublishedReceipt{
         var idx=try index()
         guard var record=idx.items[instanceID],let previous=record.previous else{throw HostError.unavailable("无可回退版本")}
-        let recovered=try verify(previous)
-        let currentValid=(try? verify(record.current)) != nil
+        guard let recovered=historical(previous) else{throw HostError.unavailable("班次或工资快照不能回退")}
+        let current=try? verify(record.current)
+        guard current?.composition?.workReadout==nil else{throw HostError.unavailable("班次或工资快照不能回退")}
+        let currentValid=current != nil
         let former=record.current
         record.current=previous;record.previous=currentValid ? former:nil;record.displayName=recovered.instanceName
         idx.items[instanceID]=record

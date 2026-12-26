@@ -3,5 +3,7 @@ SUNWIDGET_HOST_BUNDLE_ID = com.example.sunwidget
 SUNWIDGET_WIDGET_KIND = com.example.sunwidget.render
 SUNWIDGET_PACKAGE_UTI = com.example.sunwidget.wpack
 SUNWIDGET_CONFIG_PROBE_KIND = com.example.sunwidget.debug.configFile
+// Only the isolated opt-in Debug signing command overrides this.
+SUNWIDGET_TEST_DISPLAY_NAME = SunWidget
 DEVELOPMENT_TEAM =
 #include? "Local.xcconfig"

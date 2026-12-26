@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "id": "f824d4c9-6600-5fe2-9a86-c37ed6d92c17",
+  "version": 1,
+  "name": "下班路标",
+  "summary": "使用本机班表的今日倒计时。未配置时不显示假时间。",
+  "parameters": [],
+  "template": {
+    "title": {
+      "fallback": {
+        "type": "text",
+        "text": "下班路标"
+      }
+    },
+    "metric": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "subtitle": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "footer": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "accent": {
+      "fallback": {
+        "type": "color",
+        "text": "#275645"
+      }
+    },
+    "background": {
+      "fallback": {
+        "type": "color",
+        "text": "#DDECE5"
+      }
+    },
+    "animated": {
+      "fallback": {
+        "type": "boolean",
+        "bool": false
+      }
+    },
+    "intensity": {
+      "fallback": {
+        "type": "option",
+        "text": "medium"
+      }
+    },
+    "kind": "composition",
+    "composition": {
+      "layout": "vertical",
+      "spacing": 6,
+      "modules": [
+        {
+          "id": "53ee435e-4749-59e1-b594-3b934e51e878",
+          "kind": "offDutyCountdown",
+          "scale": "large"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "id": "31BDC042-25DA-5B15-A059-5DA0DEF917EA",
+  "version": 1,
+  "name": "阅读时长",
+  "summary": "手填示例 · 分钟",
+  "parameters": [],
+  "template": {
+    "title": {
+      "fallback": {
+        "type": "text",
+        "text": "阅读时长"
+      }
+    },
+    "metric": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "subtitle": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "footer": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "accent": {
+      "fallback": {
+        "type": "color",
+        "text": "#445B35"
+      }
+    },
+    "background": {
+      "fallback": {
+        "type": "color",
+        "text": "#EBEADB"
+      }
+    },
+    "animated": {
+      "fallback": {
+        "type": "boolean",
+        "bool": false
+      }
+    },
+    "intensity": {
+      "fallback": {
+        "type": "option",
+        "text": "medium"
+      }
+    },
+    "kind": "composition",
+    "composition": {
+      "layout": "vertical",
+      "spacing": 6,
+      "modules": [
+        {
+          "id": "306EEB42-C8EE-5495-8AD7-B2FA3C3A91D5",
+          "kind": "title",
+          "scale": "medium",
+          "value": {
+            "fallback": {
+              "type": "text",
+              "text": "阅读时长"
+            }
+          }
+        },
+        {
+          "id": "406D2A5A-1414-5D57-8899-838873A46209",
+          "kind": "sparkline",
+          "scale": "medium",
+          "samples": [
+            15,
+            20,
+            16,
+            30,
+            22,
+            35,
+            28
+          ],
+          "caption": {
+            "fallback": {
+              "type": "text",
+              "text": "手填示例 · 分钟"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

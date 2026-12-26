@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "id": "F1F2A310-6021-5347-99C2-32624F4E11E3",
+  "version": 1,
+  "name": "一周一件事",
+  "summary": "本周一件事 · 请手填",
+  "parameters": [],
+  "template": {
+    "title": {
+      "fallback": {
+        "type": "text",
+        "text": "一周一件事"
+      }
+    },
+    "metric": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "subtitle": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "footer": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "accent": {
+      "fallback": {
+        "type": "color",
+        "text": "#30594B"
+      }
+    },
+    "background": {
+      "fallback": {
+        "type": "color",
+        "text": "#DDEBE4"
+      }
+    },
+    "animated": {
+      "fallback": {
+        "type": "boolean",
+        "bool": false
+      }
+    },
+    "intensity": {
+      "fallback": {
+        "type": "option",
+        "text": "medium"
+      }
+    },
+    "kind": "composition",
+    "composition": {
+      "layout": "vertical",
+      "spacing": 6,
+      "modules": [
+        {
+          "id": "323EFBC8-B6B6-565C-82FA-CE4E4FB164ED",
+          "kind": "weekStrip",
+          "scale": "medium"
+        },
+        {
+          "id": "36F1FFC4-FE49-5949-8DD5-5F68B70DA0E7",
+          "kind": "text",
+          "scale": "small",
+          "value": {
+            "fallback": {
+              "type": "text",
+              "text": "本周一件事 · 请手填"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

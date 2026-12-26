@@ -145,17 +145,46 @@ enum PackageImport {
             } else { throw PackageImportError.badJSON }
         }
         let slots = ["title","metric","subtitle","footer","accent","background","intensity","animated"]
-        try keys(template, Set(slots + ["kind"]), "template")
+        try keys(template, Set(slots + ["kind","composition"]), "template")
         for slot in slots {
             guard let bind = template[slot] as? [String:Any] else { throw PackageImportError.badJSON }
             try keys(bind, ["parameterID","fallback"], "template." + slot)
             try valueKeys(bind["fallback"], "template." + slot + ".fallback")
+        }
+        if let composition = template["composition"], !(composition is NSNull) {
+            guard let object=composition as? [String:Any], let modules=object["modules"] as? [[String:Any]], (1...12).contains(modules.count) else {throw PackageImportError.badJSON}
+            try keys(object, ["layout","spacing","appearance","modules"], "template.composition")
+            if let raw=object["appearance"], !(raw is NSNull) {
+                guard let appearance=raw as? [String:Any] else {throw PackageImportError.badJSON}
+                try keys(appearance, ["gradient","cornerRadius"], "template.composition.appearance")
+                if let gradient=appearance["gradient"], !(gradient is NSNull) {
+                    guard let colors=gradient as? [[String:Any]], (2...3).contains(colors.count) else {throw PackageImportError.badJSON}
+                    for (i,b) in colors.enumerated(){try bindingKeys(b,"template.composition.appearance.gradient[\(i)]")}
+                }
+            }
+            for (i,m) in modules.enumerated(){
+                let path="template.composition.modules[\(i)]"
+                let isSeries = ["sparkline","barChart"].contains(m["kind"] as? String ?? "")
+                var allowed: Set<String> = ["id","kind","value","caption","tint","image","scale"]
+                if isSeries { allowed.insert("samples") }
+                try keys(m,allowed,path)
+                if isSeries {
+                    guard let values=m["samples"] as? [Any], (1...31).contains(values.count) else {
+                        throw HostError.invalid("每张图需要 1 至 31 个手填数字")
+                    }
+                    // Codable checks number types (including booleans); Shared validates range.
+                }
+                for key in ["value","caption","tint"]{
+                    if let b=m[key], !(b is NSNull){try bindingKeys(b,path+"."+key)}
+                }
+            }
         }
         let package = try JSONDecoder().decode(ComponentPackage.self, from: data)
         guard package.schemaVersion == 1, package.version >= 1,
               !package.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               package.name.count <= 48, package.summary.count <= 160 else { throw PackageImportError.invalidPackage }
         if let poster = package.poster { try checkPoster(poster) }
+        for m in package.template.composition?.modules ?? []{if let image=m.image {try checkPoster(image)}}
         try SchemaValidator.package(package)
         return package
     }
@@ -164,6 +193,11 @@ enum PackageImport {
         if let unexpected = object.keys.sorted().first(where: { !allowed.contains($0) }) {
             throw PackageImportError.unknownField(path + "." + unexpected)
         }
+    }
+    private static func bindingKeys(_ value:Any,_ path:String)throws {
+        guard let binding=value as? [String:Any] else {throw PackageImportError.badJSON}
+        try keys(binding,["parameterID","fallback"],path)
+        try valueKeys(binding["fallback"],path+".fallback")
     }
     private static func valueKeys(_ object: Any?, _ path: String) throws {
         guard let def = object as? [String:Any] else { throw PackageImportError.badJSON }
@@ -196,20 +230,48 @@ enum PackageImport {
         guard data.count <= limit else { throw PackageImportError.tooLarge }
         return data
     }
-    static func blank(name: String) -> ComponentPackage {
-        func definition(_ id: String,_ label: String,_ v: ParameterValue,_ global: Bool = false) -> ParameterDefinition {
-            ParameterDefinition(id:id,key:String(id.split(separator:".").last ?? "value"),label:label,type:v.type,defaultValue:v,allowsGlobal:global,constraint:ParameterConstraint(maxLength:id == "scene.metric" ? 36 : nil))
+    /// A fresh portable template, never a migration or a saved-instance mutation.
+    /// Artwork is copied into the package; importing devices need no catalog lookup.
+    static func curatedPet(name:String,animal:WorkshopAnimal,finish:AnimalFinish,kind:ModuleKind,
+                           background:String,accent:String,in bundle:Bundle = .main)throws->ComponentPackage{
+        guard kind.isWork else{throw HostError.invalid("伙伴模板支持下班倒计时或今日工资估算。")}
+        return try petDefinition(name:name,animal:animal,finish:finish,kind:kind,background:background,
+                                 accent:accent,png:animal.imageData(finish,in:bundle))
+    }
+    private static func petDefinition(name:String,animal:WorkshopAnimal,finish:AnimalFinish,kind:ModuleKind,
+                                      background:String,accent:String,png:Data)throws->ComponentPackage{
+        let title=name.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard SchemaValidator.cleanName(title,max:48) else{throw HostError.invalid("名称需为 1–48 个字符。")}
+        guard SchemaValidator.hex(background),SchemaValidator.hex(accent) else{throw HostError.invalid("配色不是有效的十六进制色值。")}
+        func palette(_ key:String,_ label:String,_ color:String)->ParameterDefinition{
+            .init(id:"pet."+key,key:key,label:label,type:.color,defaultValue:.hexColor(color),allowsGlobal:false,constraint:.init())
         }
-        let definitions = [
-            definition("scene.title","顶部标题",.string("我的组件")),
-            definition("scene.metric","主要内容",.string("你好")),
-            definition("scene.subtitle","辅助信息",.string("本地声明式组件")),
-            definition("scene.footer","底部说明",.string("静态预览")),
-            definition("shared.accent","文字颜色",.hexColor("#EEF6FF"),true),
-            definition("shared.background","背景颜色",.hexColor("#30547D"),true)
-        ]
-        func binding(_ i: Int) -> BindingSpec { BindingSpec(parameterID: definitions[i].id, fallback: definitions[i].defaultValue) }
-        return ComponentPackage(schemaVersion:1,id:UUID(),version:1,name:name,summary:"用户新建 · 本地声明式包",parameters:definitions,template:RenderTemplate(kind:.metric,title:binding(0),metric:binding(1),subtitle:binding(2),footer:binding(3),accent:binding(4),background:binding(5),intensity:BindingSpec(parameterID:nil,fallback:.choice("medium")),animated:BindingSpec(parameterID:nil,fallback:.flag(false))),poster:nil)
+        let paper=palette("paper","场景底色",background),ink=palette("ink","场景强调色",accent)
+        var p=blank(name:title)
+        p.parameters=[paper,ink]
+        p.summary=animal.label+" · "+finish.label+" · "+kind.label+"；角色为本机静态插画。"
+        p.template.background = .init(parameterID:paper.id,fallback:paper.defaultValue)
+        p.template.accent = .init(parameterID:ink.id,fallback:ink.defaultValue)
+        p.template.title = .init(parameterID:nil,fallback:.string(animal.label+"伙伴"))
+        p.template.composition = .init(layout:.petScene,spacing:6,appearance:.init(cornerRadius:20),
+                                       modules:[.init(kind:kind,scale:.large),.init(kind:.image,image:png,scale:.large)])
+        try SchemaValidator.package(p)
+        return p
+    }
+    // Stable UI-only seed. It is a valid invisible layout spacer, replaced by
+    // the first inserted module rather than converting demo text into content.
+    static let emptyStarterID=UUID(uuidString:"00000000-0000-4000-8000-000000000051")!
+    static func blank(name: String) -> ComponentPackage {
+        let accent=ParameterDefinition(id:"shared.accent",key:"accent",label:"文字颜色",type:.color,defaultValue:.hexColor("#305642"),allowsGlobal:true,constraint:ParameterConstraint())
+        let background=ParameterDefinition(id:"shared.background",key:"background",label:"背景颜色",type:.color,defaultValue:.hexColor("#E5EEE2"),allowsGlobal:true,constraint:ParameterConstraint())
+        let empty=BindingSpec(parameterID:nil,fallback:.string(""))
+        let template=RenderTemplate(kind:.composition,title:empty,metric:empty,subtitle:empty,footer:empty,
+            accent:.init(parameterID:accent.id,fallback:accent.defaultValue),
+            background:.init(parameterID:background.id,fallback:background.defaultValue),
+            intensity:.init(parameterID:nil,fallback:.choice("medium")),
+            animated:.init(parameterID:nil,fallback:.flag(false)),
+            composition:CompositionSpec(modules:[ModuleSpec(id:emptyStarterID,kind:.space)]))
+        return .init(schemaVersion:1,id:UUID(),version:1,name:name,summary:"用户新建 · 空白组合",parameters:[accent,background],template:template,poster:nil)
     }
 }
 
@@ -224,5 +286,260 @@ struct WidgetPackageDocument: FileDocument {
     }
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: data)
+    }
+}
+
+/// Explicit, closed asset catalog. Paths never come from a downloaded package.
+enum AnimalFinish:String,CaseIterable,Identifiable{
+    case plush="Plush",pixel="Pixel",anime="Anime"
+    var id:Self{self}
+    var label:String{switch self{case .plush:return "毛绒";case .pixel:return "像素";case .anime:return "动漫"}}
+}
+enum WorkshopAnimal:String,CaseIterable,Identifiable{
+    case rat="Rat",ox="Ox",tiger="Tiger",rabbit="Rabbit",dragon="Dragon",snake="Snake",horse="Horse",goat="Goat",monkey="Monkey",rooster="Rooster",dog="Dog",pig="Pig",penguin="Penguin",otter="Otter"
+    var id:Self{self}
+    var label:String{
+        switch self{
+        case .rat:return "鼠";case .ox:return "牛";case .tiger:return "虎";case .rabbit:return "兔"
+        case .dragon:return "龙";case .snake:return "蛇";case .horse:return "马";case .goat:return "羊"
+        case .monkey:return "猴";case .rooster:return "鸡";case .dog:return "狗";case .pig:return "猪"
+        case .penguin:return "企鹅";case .otter:return "水獭"
+        }
+    }
+    var family:String{self == .otter || self == .penguin ? "极地与河岸" : "十二生肖"}
+    func url(_ finish:AnimalFinish,in bundle:Bundle = .main)->URL?{
+        bundle.url(forResource:rawValue,withExtension:"png",subdirectory:"AnimalAssets/"+finish.rawValue)
+    }
+    func imageData(_ finish:AnimalFinish,in bundle:Bundle = .main)throws->Data{
+        guard let url=url(finish,in:bundle),
+              let n=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize,(1...HostLimits.imageBytes).contains(n) else{
+            throw HostError.invalid("这个风格的本机素材不存在或超出图片预算")
+        }
+        let bytes=try Data(contentsOf:url,options:.mappedIfSafe)
+        guard bytes.starts(with:[137,80,78,71,13,10,26,10]) else{throw PackageImportError.badPoster}
+        try SchemaValidator.image(bytes)
+        return bytes
+    }
+}
+
+/// Both the editor and its persistence proofs use this operation. Never strip an
+/// existing composition, change its layout, or clear parameters to fit an image.
+enum WorkshopAssembly {
+    static func appending(_ module:ModuleSpec,to original:ComponentPackage)throws->ComponentPackage{
+        var p=original
+        if p.template.kind == .composition {
+            guard var c=p.template.composition else{throw HostError.invalid("组合缺少布局")}
+            guard c.layout != .petScene else{throw HostError.invalid("伙伴场景保留一个班表模块和一只动物；如需添加其他模块，请先在高级编辑切换纵向或双列布局。")}
+            guard c.modules.count<12 else{throw HostError.invalid("最多12个模块；先删除不需要的模块")}
+            if c.modules.count==1,c.modules.first?.id==PackageImport.emptyStarterID,c.modules.first?.kind == .space{
+                c.modules=[module]
+            }else{c.modules.append(module)}
+            p.template.composition=c
+        }else{
+            let fields:[(ModuleKind,BindingSpec)]=[(.title,p.template.title),(.text,p.template.metric),(.text,p.template.subtitle),(.text,p.template.footer)]
+            var modules=fields.compactMap{kind,binding -> ModuleSpec? in
+                guard binding.fallback.type == .text else{return nil}
+                return .init(kind:kind,value:binding)
+            }
+            if let poster=p.poster{modules.append(.init(kind:.image,image:poster,scale:.large))}
+            modules.append(module)
+            p.poster=nil;p.template.kind = .composition;p.template.animated = .init(parameterID:nil,fallback:.flag(false))
+            p.template.composition = CompositionSpec(modules:modules)
+        }
+        try SchemaValidator.package(p)
+        return p
+    }
+}
+
+/// Pure text adapter shared by the visual editor and offline import checks.
+/// Hard separators delimit cells; a doubled comma means a missing value, not a zero.
+enum WorkshopSeriesInput {
+    static func display(_ values:[Double])->String {
+        values.map { value in
+            guard value.isFinite, abs(value) <= 1e12 else { return String(value) }
+            return value.rounded() == value ? String(Int64(value)) : String(value)
+        }.joined(separator:", ")
+    }
+
+    static func parse(_ raw:String)throws->[Double] {
+        guard raw.utf8.count <= 2048 else { throw HostError.invalid("数列过长，最多 31 项") }
+        let source=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !source.isEmpty else { throw HostError.invalid("请至少输入一个数字") }
+        var values=[Double]()
+        for cell in source.components(separatedBy:CharacterSet(charactersIn:",，;；")) {
+            let words=cell.split(whereSeparator: { $0.isWhitespace })
+            guard !words.isEmpty else { throw HostError.invalid("两个分隔符之间缺少数字") }
+            for word in words {
+                let index=values.count+1
+                guard index<=31 else { throw HostError.invalid("最多支持 31 个数据点") }
+                guard let value=Double(String(word)), value.isFinite, abs(value)<=1e12 else {
+                    throw HostError.invalid("第 \(index) 个数字无效，绝对值不可超过 1 万亿")
+                }
+                values.append(value)
+            }
+        }
+        return values
+    }
+}
+
+/// Built-in, local, declarative compositions. Every label states its actual
+/// data source. No API calls, automation, reminders delivery, or tracking.
+enum WorkshopRecipe: String, CaseIterable, Identifiable {
+    case note, reminderText, counter, savings, habit, focus, event, card, photo, weather
+    case pocketMonth, weekMemo, monthTrail, readingLog, cashFlow, commuteLog, deliveryReview, weekDeadline
+    case workDeparture, workEarnings
+    var id:String{rawValue}
+    var group:String{
+        switch self{case .note,.reminderText,.focus,.habit:return "日常与专注"
+        case .counter,.savings,.event:return "目标与时间"
+        case .card,.photo,.weather:return "展示与生活"
+        case .pocketMonth,.weekMemo,.monthTrail,.weekDeadline:return "日历与节奏"
+        case .readingLog,.cashFlow,.commuteLog,.deliveryReview:return "手填数据图"
+        case .workDeparture,.workEarnings:return "班表与收入"}
+    }
+    var label:String{
+        switch self{case .note:return "便签";case .reminderText:return "提醒文案";case .counter:return "数字计数";case .savings:return "存钱目标";case .habit:return "手填习惯";case .focus:return "今日重点";case .event:return "活动倒计时";case .card:return "个人名片";case .photo:return "照片";case .weather:return "手填天气"
+        case .workDeparture:return "下班路标";case .workEarnings:return "今日收入手记"
+        case .pocketMonth:return "口袋月历";case .weekMemo:return "一周一件事";case .monthTrail:return "本月足迹";case .weekDeadline:return "近期里程碑"
+        case .readingLog:return "阅读时长";case .cashFlow:return "每周收支差额";case .commuteLog:return "通勤用时";case .deliveryReview:return "迭代交付偏差"}
+    }
+    var detail:String{
+        switch self{case .note:return "手填 · 一句话备忘"
+        case .reminderText:return "手填 · 不发送系统提醒"
+        case .counter:return "手填 · 不自动递增"
+        case .savings:return "手填比例 · 无银行数据"
+        case .habit:return "手填比例 · 不读健康数据"
+        case .focus:return "手填 · 今日两件事"
+        case .event:return "填写目标日期 · 系统计时"
+        case .card:return "手填 · 本地联系方式"
+        case .photo:return "内置示例图 · 点图像模块更换本机PNG/JPEG"
+        case .weather:return "手填 · 不调用天气服务"
+        case .workDeparture:return "按自己的班表计算；休息日不会假装还要上班"
+        case .workEarnings:return "用本机设置的月薪和本月实际工作日估算，不读取银行记录"
+        case .pocketMonth:return "本机日期 · 不读取系统日程"
+        case .weekMemo:return "系统周历 + 一句手填的本周重点"
+        case .monthTrail:return "显示当月经过的天数，不代表打卡"
+        case .weekDeadline:return "本周日期 + 可改的目标倒计时，不读取日程"
+        case .readingLog:return "手填每次阅读分钟数 · 不读取阅读 App"
+        case .cashFlow:return "手填各周收入减支出 · 正负示例，不连银行"
+        case .commuteLog:return "手填每次通勤用时 · 不读取位置"
+        case .deliveryReview:return "手填每轮实交减计划的件数，不连接项目系统"}
+    }
+    var icon:String{
+        switch self{case .note:return "text.alignleft";case .reminderText:return "bell.fill";case .counter:return "number";case .savings:return "chart.bar.fill";case .habit:return "checkmark.circle.fill";case .focus:return "star.fill";case .event:return "calendar";case .card:return "person.crop.rectangle";case .photo:return "photo";case .weather:return "cloud.sun.fill"
+        case .workDeparture:return "figure.walk";case .workEarnings:return "yensign.circle"
+        case .pocketMonth:return "calendar";case .weekMemo:return "calendar.day.timeline.left";case .monthTrail:return "circle.grid.3x3.fill";case .weekDeadline:return "flag.checkered"
+        case .readingLog:return "book.fill";case .cashFlow:return "chart.bar.fill";case .commuteLog:return "tram.fill";case .deliveryReview:return "chart.bar.xaxis"}
+    }
+    var colors:(String,String){
+        switch self{case .note:return("#FFF2DD","#6E482F");case .reminderText:return("#E0EBF3","#28566D");case .counter:return("#26374D","#CDEBFF");case .savings:return("#F6E3E8","#743851");case .habit:return("#E5EEE2","#325642");case .focus:return("#EDE7FA","#574477");case .event:return("#303449","#DCCAFB");case .card:return("#E1EBEB","#375960");case .photo:return("#F8EAE1","#784731");case .weather:return("#E3EDF6","#305E82")
+        case .workDeparture:return("#DDECE5","#275645");case .workEarnings:return("#F5E8DF","#6C4337")
+        case .pocketMonth:return("#F2ECDD","#744E30");case .weekMemo:return("#DDEBE4","#30594B")
+        case .monthTrail:return("#192B44","#B3D8FF");case .weekDeadline:return("#E9E3F5","#584274")
+        case .readingLog:return("#EBEADB","#445B35");case .cashFlow:return("#F4E6DD","#803F32")
+        case .commuteLog:return("#233242","#BBDFDC");case .deliveryReview:return("#E5E9F4","#434E77")}
+    }
+    func applying(to original:ComponentPackage, photo:Data?=nil, now:Date=Date())throws->ComponentPackage{
+        func binding(_ value:ParameterValue)->BindingSpec{.init(parameterID:nil,fallback:value)}
+        func text(_ kind:ModuleKind,_ value:String,_ scale:ModuleScale = .medium)->ModuleSpec{.init(kind:kind,value:binding(.string(value)),scale:scale)}
+        func bar(_ kind:ModuleKind,_ ratio:Double,_ caption:String)->ModuleSpec{.init(kind:kind,value:binding(.numeric(ratio)),caption:binding(.string(caption)))}
+        func chart(_ kind: ModuleKind, _ samples:[Double], _ caption:String)->ModuleSpec {
+            .init(kind:kind,caption:binding(.string(caption)),samples:samples)
+        }
+        let modules:[ModuleSpec]
+        var layout:CompositionLayout = .vertical
+        switch self{
+        case .note:modules=[text(.title,"今日便签"),text(.text,"慢一点，也没关系。"),.init(kind:.divider),text(.text,"记下一件小事",.small)]
+        case .reminderText:modules=[text(.symbol,"bell.fill",.large),text(.title,"别忘了"),text(.text,"喝一杯水 · 手填文案",.small)]
+        case .counter:modules=[text(.title,"我的计数"),text(.text,"12",.large),text(.text,"次 · 请手动更新",.small)]
+        case .savings:modules=[text(.title,"存钱目标"),bar(.linearProgress,0.60,"已完成 60% · 手填"),text(.text,"目标 ¥1,000",.small)]
+        case .habit:modules=[text(.title,"习惯打卡"),bar(.ringProgress,0.40,"2/5 · 手填")]
+        case .focus:modules=[text(.title,"今日重点"),text(.text,"01  完成项目计划"),.init(kind:.divider),text(.text,"02  回顾今日进度")]
+        case .event:
+            let target=now.addingTimeInterval(86400*7)
+            modules=[text(.title,"下一场活动"),.init(kind:.countdown,value:binding(.string(CompositionClock.utcString(target))),caption:binding(.string("距开始还有")),scale:.large)]
+        case .card:modules=[text(.symbol,"leaf.fill",.large),text(.title,"你好，我是"),text(.text,"填写昵称"),text(.text,"填写联系方式",.small)]
+        case .photo:
+            guard let photo else{throw HostError.invalid("请选择本地照片")}
+            try SchemaValidator.image(photo)
+            modules=[.init(kind:.image,image:photo,scale:.large),text(.text,"今日留影",.small)]
+        case .workDeparture:modules=[.init(kind:.offDutyCountdown,scale:.large)]
+        case .workEarnings:modules=[.init(kind:.earnedToday,scale:.large)]
+        case .pocketMonth:modules=[.init(kind:.monthGrid)]
+        case .weekMemo:modules=[.init(kind:.weekStrip),text(.text,"本周重点 · 待填写",.small)]
+        case .monthTrail:modules=[text(.title,"本月足迹",.small),.init(kind:.monthDots)]
+        case .weekDeadline:
+            let target=Calendar.current.date(byAdding:.day,value:3,to:now) ?? now
+            modules=[.init(kind:.weekStrip),.init(kind:.countdown,value:binding(.string(CompositionClock.utcString(target))),caption:binding(.string("示例目标 · 工作台可改")),scale:.small)]
+        case .readingLog:modules=[text(.title,"阅读时长"),chart(.sparkline,[15,20,16,30,22,35,28],"手填示例 · 分钟")]
+        case .cashFlow:modules=[text(.title,"每周收支差额"),chart(.barChart,[320,-70,105,0,-40,280],"手填示例 · 元")]
+        case .commuteLog:modules=[text(.title,"通勤用时"),chart(.sparkline,[34,38,32,47,36],"手填示例 · 分钟")]
+        case .deliveryReview:modules=[text(.title,"迭代交付偏差"),chart(.barChart,[-2,1,0,3,-1],"手填示例 · 实交减计划（件）")]
+        case .weather:
+            layout = .grid
+            modules=[text(.symbol,"cloud.sun.fill",.large),text(.text,"20°",.large),text(.text,"多云"),text(.text,"手填天气",.small)]
+        }
+        var p=original
+        p.poster=nil
+        p.template.kind = .composition
+        p.template.animated=binding(.flag(false))
+        p.template.background=binding(.hexColor(colors.0))
+        p.template.accent=binding(.hexColor(colors.1))
+        p.template.composition = CompositionSpec(layout:layout,spacing:6,appearance:nil,modules:modules)
+        try SchemaValidator.package(p)
+        return p
+    }
+}
+
+// Local editor drafts only; never accepted as ComponentPackage fields.
+struct WorkSessionDraft:Identifiable {
+    let id=UUID();var start:String;var end:String
+    static func clock(_ m:Int)->String {String(format:"%02d:%02d",m/60,m%60)}
+    init(_ s:LocalWorkSegment){start=Self.clock(s.start);end=Self.clock(s.end)}
+    init(){start="";end=""}
+    private static func minutes(_ raw:String)throws->Int{
+        let t=raw.trimmingCharacters(in:.whitespacesAndNewlines).replacingOccurrences(of:"：",with:":")
+        let parts=t.split(separator:":",omittingEmptySubsequences:false)
+        guard parts.count==2,(1...2).contains(parts[0].count),parts[1].count==2,
+              parts.allSatisfy({$0.utf8.allSatisfy{(48...57).contains($0)}}),
+              let h=Int(parts[0]),let m=Int(parts[1]),(0...24).contains(h),(0...59).contains(m),
+              h<24 || m==0 else {throw HostError.invalid("请使用 24 小时制填时间，例如 09:00。")}
+        return h*60+m
+    }
+    func segment()throws->LocalWorkSegment {try LocalWorkSegment(start:Self.minutes(start),end:Self.minutes(end))}
+}
+struct WorkSeasonDraft:Identifiable {
+    let id=UUID()
+    var month:Int,day:Int,sessions:[WorkSessionDraft]
+    init(_ season:LocalWorkSeason) {month=season.month;day=season.day;sessions=season.segments.map(WorkSessionDraft.init)}
+    init(month:Int=1) {self.month=month;day=1;sessions=[WorkSessionDraft()]}
+    func season()throws->LocalWorkSeason{.init(month:month,day:day,segments:try sessions.map{try $0.segment()})}
+}
+struct WorkExceptionDraft:Identifiable {
+    let id=UUID()
+    var date:Date
+    var working:Bool
+    static let zone=TimeZone(identifier:"Asia/Shanghai")!
+    static var calendar:Calendar {var c=Calendar(identifier:.gregorian);c.timeZone=zone;return c}
+    static var formatter:DateFormatter{let f=DateFormatter();f.locale=Locale(identifier:"en_US_POSIX");f.calendar=calendar;f.timeZone=zone;f.dateFormat="yyyy-MM-dd";return f}
+    static let range:ClosedRange<Date> = {let f=formatter;return f.date(from:"2026-01-01")!...f.date(from:"2027-12-31")!}()
+    init(_ exception:LocalWorkException){date=Self.formatter.date(from:exception.date) ?? Self.range.lowerBound;working=exception.working}
+    init(){date=min(max(Date(),Self.range.lowerBound),Self.range.upperBound);working=false}
+    var exception:LocalWorkException{.init(date:Self.formatter.string(from:date),working:working)}
+}
+
+/// Warn before saving any template edit (visual, recipe or JSON) that revokes private settings.
+enum WorkshopWorkPrivacy {
+    static func warning(before:ComponentPackage,after:ComponentPackage)->String?{
+        let old=before.template.composition?.modules.map(\.kind) ?? []
+        let new=after.template.composition?.modules.map(\.kind) ?? []
+        let work:[ModuleKind]=[.offDutyCountdown,.earnedToday]
+        let losesWork=old.contains(where:work.contains) && !new.contains(where:work.contains)
+        let losesPay=old.contains(.earnedToday) && !new.contains(.earnedToday)
+        if losesWork {
+            return "移除最后一个工作模块后，将清除此组件所有实例的独立班表"+(losesPay ? "及月薪":"")+"。其他组件、通用班表和普通参数不动。再次添加模块不会恢复已清除的值；已同步桌面需重新同步。"
+        }
+        if losesPay {return "移除最后一个工资模块后，将清除此组件所有实例的本机月薪；班表和其他设置保留。再次添加模块不会自动恢复月薪，桌面旧画面需重新同步。"}
+        return nil
     }
 }

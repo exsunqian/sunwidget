@@ -6,6 +6,140 @@ import CoreText
 
 enum RenderMode:Equatable {case appPreview,widget}
 
+private struct DesktopMaterialKey:EnvironmentKey {static let defaultValue=DesktopMaterial.ordinary}
+private struct DesktopCustomSurfaceKey:EnvironmentKey {static let defaultValue=false}
+private struct DesktopPetMotionKey:EnvironmentKey {static let defaultValue=DesktopPetMotion.automatic}
+private struct DesktopNativeCanvasKey:EnvironmentKey {static let defaultValue=false}
+private struct DesktopArtworkFooterKey:EnvironmentKey {static let defaultValue:CGFloat=0}
+extension EnvironmentValues {
+    var desktopMaterial:DesktopMaterial {get {self[DesktopMaterialKey.self]} set {self[DesktopMaterialKey.self]=newValue}}
+    var desktopCustomSurface:Bool {get {self[DesktopCustomSurfaceKey.self]} set {self[DesktopCustomSurfaceKey.self]=newValue}}
+    var desktopPetMotion:DesktopPetMotion {get {self[DesktopPetMotionKey.self]} set {self[DesktopPetMotionKey.self]=newValue}}
+    var desktopNativeCanvas:Bool {get {self[DesktopNativeCanvasKey.self]} set {self[DesktopNativeCanvasKey.self]=newValue}}
+    var desktopArtworkFooterInset:CGFloat {get {self[DesktopArtworkFooterKey.self]} set {self[DesktopArtworkFooterKey.self]=newValue}}
+}
+
+// Bundled, vetted synthetic bitmap-font faces. WidgetKit updates native
+// date Text while the extension is suspended; this renderer does not request
+// ten timeline entries per second, run a background loop, or translate crops.
+private enum NativeMotionFonts {
+    static let ready:Set<String> = Set((NativePetAction.allCases.map(\.font)+["PetRainFast-Regular"]).filter { name in
+        guard let url=Bundle.main.url(forResource:name,withExtension:"ttf") else{return false}
+        _=CTFontManagerRegisterFontsForURL(url as CFURL,.process,nil)
+        let face=CTFontCreateWithName(name as CFString,18,nil)
+        return CTFontCopyPostScriptName(face) as String == name
+            && (!name.hasPrefix("PetPose") || CTFontGetSymbolicTraits(face).contains(.traitColorGlyphs))
+    })
+    static func still(_ action:NativePetAction)->UIImage? {
+        guard let url=Bundle.main.url(forResource:action.still,withExtension:"png") else{return nil}
+        return UIImage(contentsOfFile:url.path)
+    }
+    static let rain:UIImage?={
+        guard let u=Bundle.main.url(forResource:"PetRainTones",withExtension:"png") else{return nil}
+        return UIImage(contentsOfFile:u.path)
+    }()
+}
+private struct NativePoseGlyph:View {
+    let fontName:String,start:Date,size:CGFloat,pigment:Color,accented:Bool
+    private var glyph:some View {
+        Text(.currentDate,format:.stopwatch(startingAt:start,maxPrecision:.milliseconds(100)))
+            .font(.custom(fontName,fixedSize:size))
+            .foregroundStyle(pigment)
+            .lineLimit(1).frame(width:size*17,height:size,alignment:.trailing)
+            .multilineTextAlignment(.trailing).offset(x:-size*8)
+            .frame(width:size,height:size).clipped()
+            .environment(\.locale,Locale(identifier:"en_US_POSIX"))
+    }
+    @ViewBuilder var body:some View {
+        if accented {glyph.widgetAccentable(false)} else{glyph}
+    }
+}
+private struct NativePetMotionView:View {
+    let action:NativePetAction,size:CGFloat,anchor:Date
+    var fallback:UIImage?=nil
+    var play:Bool=true
+    @Environment(\.desktopMaterial) private var material
+    @Environment(\.desktopPetMotion) private var motionAllowed
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    private var active:Bool {
+        play && motionAllowed != .still && !reduceMotion && !ProcessInfo.processInfo.isLowPowerModeEnabled
+            && renderingMode == .fullColor && NativeMotionFonts.ready.contains(action.font)
+            && (!action.drawsRain || (NativeMotionFonts.ready.contains("PetRainFast-Regular") && NativeMotionFonts.rain != nil))
+    }
+    var body:some View {
+        let side=max(1,min(size,240))
+        ZStack {
+            if active {
+                if action.drawsRain,let rain=NativeMotionFonts.rain {
+                    Image(uiImage:rain).renderingMode(.original).resizable()
+                        .widgetAccentedRenderingMode(.fullColor).scaledToFit().frame(width:side,height:side)
+                        .mask{NativePoseGlyph(fontName:"PetRainFast-Regular",start:anchor,size:side,pigment:.white,accented:false)}
+                }
+                // Exactly the verified Build12/13 routes. The refractive
+                // wrapper's white alpha mask keeps the original bitmap RGB
+                // but changes the system's dynamic compositing path.
+                if material == .refractive {
+                    NativePoseGlyph(fontName:action.font,start:anchor,size:side,pigment:.purple,accented:false)
+                        .mask{Color.white}
+                }else{
+                    NativePoseGlyph(fontName:action.font,start:anchor,size:side,pigment:.primary,accented:true)
+                }
+            }else if let image=NativeMotionFonts.still(action) ?? fallback {
+                Image(uiImage:image).renderingMode(.original).resizable().widgetAccentedRenderingMode(.fullColor)
+                    .scaledToFit().frame(width:side,height:side)
+            }else{
+                Image(systemName:"photo").foregroundStyle(.secondary).frame(width:side,height:side)
+            }
+        }.frame(width:size,height:size)
+            .accessibilityElement(children:.ignore)
+            .accessibilityLabel(action.species.label)
+    }
+}
+// A single transparent glyph is positioned using its actual alpha bounds.
+// The outer frame may cut only the allocation's transparent margin, not the
+// measured animal or falling coin. All three materials share this placement.
+private struct NativePetStageView:View {
+    let action:NativePetAction,canvas:CGSize,region:CGSize,bottomInset:CGFloat,anchor:Date
+    var fallback:UIImage?=nil
+    var play:Bool=true
+    var body:some View{
+        ZStack(alignment:.topLeading){
+            if let p=NativePetStagePlacement.fit(action,canvasW:canvas.width,canvasH:canvas.height,
+                                                regionW:region.width,regionH:region.height,bottomInset:bottomInset) {
+                NativePetMotionView(action:action,size:p.stage,anchor:anchor,fallback:fallback,play:play)
+                    .position(x:p.centerX,y:p.centerY)
+            }else if let im=NativeMotionFonts.still(action) ?? fallback {
+                Image(uiImage:im).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFit()
+                    .frame(width:region.width,height:region.height)
+            }
+        }.frame(width:region.width,height:region.height,alignment:.topLeading).clipped()
+    }
+}
+
+private func nativePetAnchor(_ date:Date)->Date {
+    Calendar(identifier:.gregorian).startOfDay(for:date).addingTimeInterval(-60)
+}
+
+// Style 2 flattens ordinary SwiftUI date text on the tested device, but
+// system-scheduled date text remains live when used as an alpha mask.
+// Use a static width probe (not a second dynamic Text) and preserve the
+// accessible native date separately for VoiceOver.
+private struct DesktopCountdown:View {
+    let range:ClosedRange<Date>,font:Font,ink:Color
+    @Environment(\.desktopMaterial) private var material
+    var body:some View {
+        let native=Text(timerInterval:range,pauseTime:range.upperBound,countsDown:true,showsHours:true)
+            .font(font).monospacedDigit().lineLimit(1).minimumScaleFactor(0.52)
+        if material == .refractive {
+            Text(verbatim:"88:88:88").font(font).monospacedDigit().lineLimit(1).hidden()
+                .overlay {ink.mask {native.foregroundStyle(.white)}}
+                .accessibilityRepresentation {native}
+        }else {native.foregroundStyle(ink)}
+    }
+}
+
+
 enum ThemeColor {
     static func rgb(_ value:String)->(Double,Double,Double,Double){
         let text=String(value.dropFirst());let number=UInt64(text,radix:16) ?? 0xE7F1EF
@@ -145,21 +279,506 @@ private struct WidgetRainSequence:View {
     }
 }
 
+
+// The composition renderer only sees resolved, typed module data. Widget
+// clocks use the Timeline entry time; the countdown uses system timer text.
+// Sized before being placed in the archived widget view. No Canvas, timer,
+// network, environmental permission, or source-image layers are required.
+private struct CalendarTile:View {
+    let kind:ModuleKind, date:Date, foreground:Color, accent:Color
+    let width:CGFloat, height:CGFloat
+    private func smallText(_ text:String,_ size:CGFloat,_ weight:Font.Weight = .medium)->some View{
+        Text(verbatim:text).font(.system(size:size,weight:weight,design:.rounded))
+            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.77)
+    }
+    private func dayRow(_ days:[Int?],highlight:Int?,point:CGFloat)->some View{
+        HStack(spacing:1){
+            ForEach(days.indices,id:\.self){i in
+                let selected=highlight==i
+                smallText(days[i].map{String($0)} ?? " ",point,selected ? .bold:.regular)
+                    .foregroundStyle(selected ? accent:foreground)
+                    .frame(maxWidth:.infinity)
+                    .background{if selected{RoundedRectangle(cornerRadius:4).fill(accent.opacity(0.20))}}
+                    .overlay{if selected{RoundedRectangle(cornerRadius:4).strokeBorder(accent,lineWidth:0.8)}}
+            }
+        }
+    }
+    private func headings(_ m:CivilMonth,_ point:CGFloat)->some View{
+        HStack(spacing:1){ForEach(m.weekdays.indices,id:\.self){i in
+            smallText(m.weekdays[i],point).foregroundStyle(foreground.opacity(0.72)).frame(maxWidth:.infinity)
+        }}
+    }
+    private func grid(_ m:CivilMonth)->some View{
+        let point=max(8,min(13,(height-19)/CGFloat(m.rowCount+1)*0.66,width/14))
+        return VStack(spacing:1){
+            smallText(m.title,max(9,min(13,point+1)),.semibold).foregroundStyle(foreground)
+                .frame(maxWidth:.infinity,alignment:.leading)
+            headings(m,point)
+            ForEach(0..<m.rowCount,id:\.self){row in
+                let days:[Int?]=(0..<7).map{col in
+                    let d=row*7+col-m.leading+1
+                    return (1...m.days).contains(d) ? d:nil
+                }
+                dayRow(days,highlight:days.firstIndex(of:m.today),point:point)
+            }
+        }
+    }
+    private func monthDots(_ m:CivilMonth)->some View{
+        let columns=width<120 ? 11:16,rows=(m.days+columns-1)/columns
+        let r=max(2,min(8,(width-2)/CGFloat(columns)*0.67,(height-14)/CGFloat(rows)*0.68))
+        return VStack(alignment:.leading,spacing:2){
+            smallText("\(m.month)月 \(m.today)/\(m.days) 日",max(9,min(13,height/4)),.semibold)
+                .foregroundStyle(foreground)
+            ForEach(0..<rows,id:\.self){row in
+                HStack(spacing:0){ForEach(0..<columns,id:\.self){col in
+                    let d=row*columns+col+1
+                    ZStack{
+                        if d<m.today{Circle().fill(accent)}
+                        else if d==m.today{Circle().strokeBorder(accent,lineWidth:max(1,r/4))}
+                        else if d<=m.days{Circle().fill(foreground.opacity(0.22))}
+                    }.frame(width:r,height:r).frame(maxWidth:.infinity)
+                }}
+            }
+        }
+    }
+    @ViewBuilder var body:some View{
+        if let m=CivilMonth.make(date){
+            Group{
+                if (kind == .monthGrid && (width<112 || height<93)) ||
+                   (kind == .weekStrip && width<90) || (kind == .monthDots && width<76){
+                    // Legible native fallback rather than seven illegible columns.
+                    VStack(spacing:1){
+                        smallText(kind == .monthDots ? "本月日期":kind == .monthGrid ? "本月":"本周",9)
+                        smallText("\(m.month)月\(m.today)日",12,.semibold)
+                    }.foregroundStyle(foreground)
+                }else if kind == .monthGrid{grid(m)}
+                else if kind == .monthDots{monthDots(m)}
+                else{
+                    VStack(spacing:3){
+                        headings(m,min(12,width/12))
+                        dayRow(m.week.map{Optional($0)},highlight:m.currentColumn,point:min(15,width/10))
+                    }
+                }
+            }.accessibilityElement(children:.ignore)
+             .accessibilityLabel(Text(verbatim:kind.label))
+             .accessibilityValue(Text(verbatim:"今天是\(m.year)年\(m.month)月\(m.today)日，星期\(m.weekdays[m.currentColumn])，本月共\(m.days)天"))
+        }else{Text("日期不可用")}
+    }
+}
+private struct SampleTile:View {
+    let module:ResolvedModule, foreground:Color, accent:Color
+    let width:CGFloat, height:CGFloat
+    private func number(_ n:Double)->String{String(format:"%.6g",n)}
+    @ViewBuilder private func marks(_ plot:ChartSeries.Plot)->some View{
+        GeometryReader{g in
+            let pad:CGFloat=3,w=max(0,g.size.width-2*pad),h=max(0,g.size.height-2*pad)
+            let count=plot.levels.count
+            let x:(Int)->CGFloat = {i in pad+(count==1 ? w/2:w*CGFloat(i)/CGFloat(max(1,count-1)))}
+            let y:(Double)->CGFloat = {n in pad+h*(1-CGFloat(n))}
+            if let zero=plot.zero{
+                let baseline=y(zero),slot=w/CGFloat(max(count,1))
+                ZStack(alignment:.topLeading){
+                    Path{p in p.move(to:CGPoint(x:pad,y:baseline));p.addLine(to:CGPoint(x:pad+w,y:baseline))}
+                        .stroke(foreground.opacity(0.45),lineWidth:1)
+                    Path{p in
+                        for (i,n) in plot.levels.enumerated() where n != zero{
+                            let edge=y(n),barHeight=abs(edge-baseline)
+                            p.addRect(CGRect(x:pad+slot*(CGFloat(i)+0.16),y:min(edge,baseline),width:slot*0.68,height:barHeight))
+                        }
+                    }.fill(accent)
+                }
+            }else{
+                ZStack{
+                    Path{p in
+                        for (i,n) in plot.levels.enumerated(){
+                            let pt=CGPoint(x:x(i),y:y(n))
+                            if i==0{p.move(to:pt)}else{p.addLine(to:pt)}
+                        }
+                    }.stroke(accent,style:StrokeStyle(lineWidth:2,lineCap:.round,lineJoin:.round))
+                    if let last=plot.levels.last{
+                        Path{p in p.addEllipse(in:CGRect(x:x(count-1)-2.4,y:y(last)-2.4,width:4.8,height:4.8))}.fill(accent)
+                    }
+                }
+            }
+        }
+    }
+    @ViewBuilder var body:some View{
+        if let data=module.samples,let last=data.last,let low=data.min(),let high=data.max(),
+           let plot=ChartSeries.plot(data,bars:module.kind == .barChart){
+            VStack(alignment:.leading,spacing:2){
+                if width>=66{
+                    HStack(spacing:3){
+                        if let caption=module.caption,!caption.isEmpty{
+                            Text(verbatim:caption).font(.system(size:10,weight:.medium,design:.rounded))
+                                .foregroundStyle(foreground).lineLimit(1)
+                        }
+                        Spacer(minLength:0)
+                        Text(verbatim:"末值 "+number(last)).font(.system(size:10,weight:.semibold,design:.rounded))
+                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75).foregroundStyle(accent).layoutPriority(1)
+                    }
+                }
+                if width<66{
+                    Text(verbatim:"末值 "+number(last)).font(.system(size:11,weight:.semibold,design:.rounded))
+                        .lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(accent)
+                }else{marks(plot)}
+            }.accessibilityElement(children:.ignore)
+             .accessibilityLabel(Text(verbatim:module.caption ?? module.kind.label))
+             .accessibilityValue(Text(verbatim:"手动数列，\(data.count)个值。最小\(number(low))，最大\(number(high))，末值\(number(last))"))
+        }else{Text("没有有效数列")}
+    }
+}
+
+
+private struct WorkdayTile:View {
+    let kind:ModuleKind, date:Date, readout:WorkReadout?, foreground:Color,accent:Color
+    let width:CGFloat,height:CGFloat,scale:CGFloat
+    var petStyle=false
+    private var showNote:Bool {width>=80 && height >= (petStyle ? 77:51)}
+    private var showHeading:Bool {petStyle || height>=39}
+    private func clock(_ date:Date)->String{
+        let t=CivilDay.calendar.dateComponents([.hour,.minute],from:date)
+        return String(format:"%02d:%02d",t.hour ?? 0,t.minute ?? 0)
+    }
+    private func cash(_ n:Decimal)->String {
+        let f=NumberFormatter();f.locale=Locale(identifier:"zh_CN")
+        f.numberStyle = .decimal;f.minimumFractionDigits=2;f.maximumFractionDigits=2
+        return "¥"+(f.string(from:NSDecimalNumber(decimal:n)) ?? NSDecimalNumber(decimal:n).stringValue)
+    }
+    private var typ:Font{
+        let pts=petStyle ? max(13,min(40,height*(showNote ? 0.39:0.48),width*0.24)) : max(10,min(21*scale,height*0.46,width*0.21))
+        return .system(size:pts,weight:petStyle ? .medium:.semibold,design:.rounded)
+    }
+    @ViewBuilder private func heading(_ title:String)->some View{
+        if petStyle {
+            HStack(spacing:4){
+                Image(systemName:kind == .earnedToday ? "circle.dotted.circle":"sun.horizon")
+                    .font(.system(size:10,weight:.semibold)).accessibilityHidden(true)
+                Text(verbatim:title).font(.system(size:width>=200 ? 13:10.5,weight:.semibold,design:.rounded))
+            }.foregroundStyle(foreground)
+        }else{
+            Text(verbatim:title).font(.system(size:max(8,min(11*scale,width*0.16)),weight:.medium,design:.rounded)).foregroundStyle(foreground)
+        }
+    }
+    private func lines(_ heading:String,_ value:String,_ note:String)->some View{
+        VStack(alignment:.leading,spacing:2){
+            if showHeading{self.heading(heading)}
+            Text(verbatim:value).font(typ).monospacedDigit().foregroundStyle(accent)
+            if showNote{Text(verbatim:note).font(.system(size:9,weight:.regular,design:.rounded)).foregroundStyle(foreground)}
+        }.lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth:.infinity,alignment:.leading)
+         .accessibilityElement(children:.ignore).accessibilityLabel(Text(verbatim:heading))
+         .accessibilityValue(Text(verbatim:value+"，"+note))
+    }
+    @ViewBuilder var body:some View{
+        if let readout,let r=readout.reading(at:date){
+            if kind == .earnedToday {
+                if !readout.salaryEnabled{lines("今日工资估算","未设置月薪","在本实例填写月薪后启用")}
+                else if let n=r.amount {
+                    let state:String = r.phase == .onBreak ? "休息中 · 暂停累计":r.phase == .afterWork ? "已下班":r.phase == .dayOff ? "休息日":r.phase == .beforeWork ? "未上班":"工作中"
+                    lines("今日工资 · 估算",cash(n),state+" · 截至"+clock(date)).privacySensitive()
+                }else{lines("今日工资估算","本月无有效工作日","无法按月薪估算")}
+            }else if (r.phase == .working || r.phase == .onBreak),let stop=r.stops,stop>date{
+                VStack(alignment:.leading,spacing:2){
+                    if petStyle {
+                        heading(r.phase == .onBreak ? "休息中 · 距下班":"距离下班")
+                    }else{Text(r.phase == .onBreak ? "休息中 · 距下班":"距离下班").font(.system(size:10,weight:.medium,design:.rounded)).foregroundStyle(foreground)}
+                    DesktopCountdown(range:date...stop,font:typ,ink:accent)
+                        .accessibilityLabel("距离下班")
+                    if (petStyle ? showNote:height>=54 && width>=80){Text(verbatim:"下班 "+clock(stop)+" · 北京时间").font(.system(size:9,design:.rounded)).foregroundStyle(foreground)}
+                }.lineLimit(1).minimumScaleFactor(0.60).frame(maxWidth:.infinity,alignment:.leading)
+            }else if r.phase == .dayOff{lines("今日班次","休息日","今天不累计工时")}
+            else if r.phase == .beforeWork,let next=r.nextBoundary{lines("今日班次",clock(next)+" 上班","北京时间 · 尚未开始")}
+            else if r.phase == .afterWork{lines("今日班次","已下班",r.stops.map{clock($0)+" 结束"} ?? "今日班次结束")}
+            else{lines("今日班次","时间不可用","")}
+        }else if readout != nil{lines(kind.label,WorkReadout.unavailable(at:date),"不对未知日期推算")}
+        else{lines(kind.label,"未设置班表","请在 App 实例设置工时")}
+    }
+}
+
+private struct NativeModuleView:View {
+    let module:ResolvedModule
+    let date:Date
+    let foreground:Color
+    let accent:Color
+    let width:CGFloat
+    let height:CGFloat
+    var workReadout:WorkReadout?=nil
+    private var scale:CGFloat{module.scale == .small ? 0.83:module.scale == .large ? 1.15:1}
+    private var textColor:Color{accent}
+    private var textSize:CGFloat{max(9,min(16*scale,height*0.82,width*0.32))}
+    private var titleSize:CGFloat{max(11,min(23*scale,height*0.86,width*0.45))}
+    private var fraction:Double{module.value?.number ?? 0}
+    private var percent:String{String(format:"%.0f%%",fraction*100)}
+    private var timerFont:Font{.system(size:max(10,min(18*scale,width*0.19,height*0.55)),weight:.semibold,design:.rounded)}
+    private func label(_ value:String)->some View{
+        Text(value).font(.system(size:max(8,min(11*scale,width*0.21)),weight:.medium,design:.rounded))
+            .foregroundStyle(foreground.opacity(0.86)).lineLimit(1).minimumScaleFactor(0.72)
+    }
+    private func progressBar()->some View{
+        VStack(alignment:.leading,spacing:3){
+            if let caption=module.caption,!caption.isEmpty {label(caption)}
+            HStack(spacing:4){
+                GeometryReader{g in
+                    ZStack(alignment:.leading){
+                        Capsule().fill(accent.opacity(0.16))
+                        Capsule().fill(accent).frame(width:g.size.width*CGFloat(fraction))
+                    }
+                }.frame(height:max(3,min(7,height*0.18)))
+                Text(percent).font(.system(size:max(9,min(12*scale,width*0.19)),weight:.medium,design:.rounded))
+                    .foregroundStyle(foreground).lineLimit(1).minimumScaleFactor(0.65).monospacedDigit()
+            }
+        }.accessibilityElement(children:.ignore)
+         .accessibilityLabel(module.caption ?? "进度").accessibilityValue(percent)
+    }
+    private func progressRing()->some View{
+        let hasCaption = !(module.caption ?? "").isEmpty
+        let diameter=max(18,min(width-4,height-(hasCaption ? 13:0),72*scale))
+        let stroke=max(2,diameter*0.095)
+        return VStack(spacing:2){
+            ZStack{
+                Circle().stroke(accent.opacity(0.16),lineWidth:stroke)
+                Circle().trim(from:0,to:CGFloat(fraction))
+                    .stroke(accent,style:StrokeStyle(lineWidth:stroke,lineCap:.round))
+                    .rotationEffect(.degrees(-90))
+                Text(percent).font(.system(size:max(8,diameter*0.20),weight:.semibold,design:.rounded))
+                    .foregroundStyle(foreground).lineLimit(1).minimumScaleFactor(0.7).monospacedDigit()
+            }.padding(stroke/2).frame(width:diameter,height:diameter)
+            if let caption=module.caption,!caption.isEmpty{label(caption)}
+        }.accessibilityElement(children:.ignore)
+         .accessibilityLabel(module.caption ?? "进度").accessibilityValue(percent)
+    }
+    @ViewBuilder private func timer()->some View{
+        if let raw=module.value?.text,let target=CompositionClock.target(raw){
+            VStack(spacing:2){
+                if let caption=module.caption,!caption.isEmpty{label(caption)}
+                if target>date{
+                    // Public system timer with explicit end and pause; never
+                    // switch to counting upwards once the target is reached.
+                    DesktopCountdown(range:date...target,font:timerFont,ink:textColor)
+                        .lineLimit(1).minimumScaleFactor(0.52)
+                        .accessibilityHint("目标倒计时")
+                }else{
+                    Text("已到期").font(timerFont).foregroundStyle(textColor).lineLimit(1).minimumScaleFactor(0.72)
+                }
+            }
+        }else{label("目标不可用")}
+    }
+    @ViewBuilder var body:some View{
+        switch module.kind{
+        case .title:
+            Text(module.value?.text ?? "").font(.system(size:titleSize,weight:.semibold,design:.rounded))
+                .foregroundStyle(textColor).lineLimit(1).minimumScaleFactor(0.64)
+                .frame(maxWidth:.infinity,alignment:.leading)
+        case .text:
+            Text(module.value?.text ?? "").font(.system(size:textSize,weight:.regular,design:.rounded))
+                .foregroundStyle(textColor).lineLimit(height>30 ? 2:1).minimumScaleFactor(0.68)
+                .frame(maxWidth:.infinity,alignment:.leading)
+        case .symbol:
+            if let name=module.value?.text,ModuleSpec.allowedSymbols.contains(name){
+                Image(systemName:name).font(.system(size:max(11,min(30*scale,height*0.78,width*0.65)),weight:.medium))
+                    .foregroundStyle(textColor).accessibilityLabel("图标 "+name)
+            }
+        case .image:
+            if let image=module.image.flatMap({PosterCache.thumbnail($0)}){
+                Image(uiImage:image).resizable().widgetAccentedRenderingMode(.desaturated).scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius:min(9,height/5))).accessibilityLabel("本地图像")
+            }else{label("图像不可用")}
+        case .divider:
+            Rectangle().fill(accent.opacity(0.32)).frame(height:1).accessibilityHidden(true)
+        case .space:
+            Color.clear.accessibilityHidden(true)
+        case .linearProgress:progressBar()
+        case .ringProgress:progressRing()
+        case .date,.weekday,.clock:
+            VStack(spacing:1){
+                if module.kind == .clock{label("刷新时刻")}
+                Text(CompositionClock.display(module.kind,at:date))
+                    .font(.system(size:titleSize,weight:.medium,design:.rounded))
+                    .foregroundStyle(textColor).lineLimit(1).minimumScaleFactor(0.64)
+                    .monospacedDigit()
+            }
+        case .monthGrid,.weekStrip,.monthDots:CalendarTile(kind:module.kind,date:date,foreground:foreground,accent:accent,width:width,height:height)
+        case .offDutyCountdown,.earnedToday:WorkdayTile(kind:module.kind,date:date,readout:workReadout,foreground:foreground,accent:accent,width:width,height:height,scale:scale)
+        case .sparkline,.barChart:SampleTile(module:module,foreground:foreground,accent:accent,width:width,height:height)
+        case .countdown:timer()
+        }
+    }
+}
+
+// One native composition for the portable [work metric, illustration] contract.
+// A little paper landscape lives entirely in the illustration area. It is
+// knowingly static: only genuine work data and the system timer change.
+private struct PetSceneIllustration:View {
+    let module:ResolvedModule, kind:ModuleKind, ink:Color, night:Bool, animalLabel:String
+    let width:CGFloat,height:CGFloat
+    var motionAction:NativePetAction?=nil
+    var motionCanvas:CGSize = .zero
+    var motionAnchor:Date=Date(timeIntervalSince1970:0)
+    private func ridge(_ y:CGFloat,_ swell:CGFloat)->Path {
+        Path { p in
+            p.move(to:CGPoint(x:0,y:height*y))
+            p.addQuadCurve(to:CGPoint(x:width*0.57,y:height*(y-0.02)),control:CGPoint(x:width*0.24,y:height*(y-swell)))
+            p.addQuadCurve(to:CGPoint(x:width,y:height*(y-0.04)),control:CGPoint(x:width*0.80,y:height*(y+swell*0.30)))
+            p.addLine(to:CGPoint(x:width,y:height));p.addLine(to:CGPoint(x:0,y:height));p.closeSubpath()
+        }
+    }
+    var body:some View{
+        let square=max(1,min(width*0.89,height*0.99))
+        let x=width*0.49,y=height-square*0.48-height*0.045
+        ZStack(alignment:.topLeading){
+            if motionAction == nil {
+              if kind == .offDutyCountdown {
+                ridge(0.64,0.34).fill(ink.opacity(0.070))
+                ridge(0.80,0.22).fill(ink.opacity(0.12))
+                Image(systemName:night ? "moon.stars.fill":"sun.max")
+                    .font(.system(size:max(11,min(25,height*0.17)),weight:.light))
+                    .foregroundStyle(ink.opacity(0.52)).position(x:width*0.81,y:height*0.23)
+            }else{
+                // A handful of embossed, oblique coin edges. These never
+                // represent an amount or a transaction.
+                let diameter=min(height*0.28,width*0.23)
+                ForEach(0..<3,id:\.self){i in
+                    Ellipse().strokeBorder(ink.opacity(i==0 ? 0.17:0.095),lineWidth:1)
+                        .frame(width:diameter,height:diameter*0.42)
+                        .rotationEffect(.degrees(-17))
+                        .position(x:width*0.82,y:height*0.66+CGFloat(i)*2)
+                }
+                ridge(0.79,0.095).fill(ink.opacity(0.10))
+            }
+            Ellipse().fill(ink.opacity(0.13))
+                .frame(width:square*0.59,height:max(3,square*0.058))
+                .position(x:x,y:y+square*0.394)
+            }
+            if let bytes=module.image,let ui=PosterCache.thumbnail(bytes) {
+                if let motionAction{
+                    NativePetStageView(action:motionAction,canvas:motionCanvas,region:CGSize(width:width,height:height),
+                                       bottomInset:3,anchor:motionAnchor,fallback:ui)
+                        .position(x:width/2,y:height/2)
+                }else{
+                    Image(uiImage:ui).resizable().widgetAccentedRenderingMode(.desaturated).scaledToFit()
+                        .frame(width:square,height:square).position(x:x,y:y)
+                }
+            }else {
+                Image(systemName:"photo").foregroundStyle(ink).position(x:x,y:y)
+            }
+        }
+        .frame(width:width,height:height,alignment:.topLeading).clipped()
+        .accessibilityElement(children:.ignore).accessibilityLabel(Text(verbatim:animalLabel))
+    }
+}
+
+private struct CompositionNativeView:View {
+    let plan:RenderPlan
+    let composition:ResolvedComposition
+    let renderedAt:Date
+    let mode:RenderMode
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    @Environment(\.desktopMaterial) private var material
+    @Environment(\.desktopCustomSurface) private var customSurface
+    @Environment(\.desktopPetMotion) private var petMotion
+    @Environment(\.desktopNativeCanvas) private var nativeCanvas
+    @Environment(\.desktopArtworkFooterInset) private var footerInset
+    private var fullColor:Bool{mode == .appPreview || renderingMode == .fullColor}
+    private var foreground:Color{
+        fullColor && material == .ordinary ? ThemeColor.foreground(plan.background):.primary
+    }
+    private func ink(_ m:ResolvedModule)->Color{
+        if !fullColor || material != .ordinary{return .primary}
+        if let color=m.tint{return ThemeColor.accent(color,on:plan.background)}
+        return m.kind == .title || m.kind == .text || m.kind == .date || m.kind == .weekday || m.kind == .clock
+            ? foreground:ThemeColor.accent(plan.accent,on:plan.background)
+    }
+    @ViewBuilder private var surface:some View{
+        if fullColor && material == .ordinary{
+            ZStack{
+                ThemeColor.color(plan.background)
+                if !customSurface,let gradient=composition.gradient{
+                    // A real local SwiftUI gradient; not a claim of sampling
+                    // wallpaper or reproducing the system's material shader.
+                    LinearGradient(colors:gradient.map{ThemeColor.color($0)},startPoint:.topLeading,endPoint:.bottomTrailing)
+                    // Maintain legibility of arbitrary user color choices.
+                    ThemeColor.color(plan.background).opacity(0.42)
+                }
+            }
+        }else{Color.clear}
+    }
+    var body:some View{
+        GeometryReader{g in
+            let inset:CGFloat=mode == .appPreview ? 10:4
+            let w=max(1,g.size.width-2*inset)
+            let h=max(1,g.size.height-2*inset)
+            if composition.layout == .petScene,composition.modules.count==2,
+               let scene=PetSceneGeometry.fit(width:Double(g.size.width),
+                    height:Double(max(1,g.size.height-(nativeCanvas ? footerInset:0))),
+                    nativeMotion:nativeCanvas){
+                let data=scene.data,art=scene.illustration,work=composition.modules[0],picture=composition.modules[1]
+                let hour=CivilDay.calendar.component(.hour,from:renderedAt)
+                let reading=composition.workReadout?.reading(at:renderedAt)
+                let known=NativePetSpecies.curatedImage(picture.image)
+                let action=known?.workAction(kind:work.kind,phase:reading?.phase)
+                let motionAction=mode == .widget && petMotion != .still ? action:nil
+                ZStack(alignment:.topLeading){
+                    PetSceneIllustration(module:picture,kind:work.kind,ink:ink(work),night:hour<6 || hour>=19,
+                                         animalLabel:plan.title.isEmpty ? "伙伴插画":plan.title,width:art.width,height:art.height,
+                                         motionAction:motionAction,motionCanvas:g.size,motionAnchor:nativePetAnchor(renderedAt))
+                        .offset(x:art.x,y:art.y)
+                    WorkdayTile(kind:work.kind,date:renderedAt,readout:composition.workReadout,foreground:foreground,
+                                accent:ink(work),width:data.width,height:data.height,scale:1,petStyle:true)
+                        .frame(width:data.width,height:data.height,alignment:scene.wide ? .leading:.topLeading)
+                        .shadow(color:material == .ordinary ? .clear:.white.opacity(0.70),radius:1)
+                        .shadow(color:material == .ordinary ? .clear:.black.opacity(0.42),radius:1)
+                        .clipped().offset(x:data.x,y:data.y)
+                }.frame(width:g.size.width,height:g.size.height,alignment:.topLeading)
+            }else if let metrics=CompositionGeometry.fit(composition,width:Double(w),height:Double(h)){
+                VStack(spacing:CGFloat(composition.spacing)){
+                    ForEach(metrics.rows.indices,id:\.self){row in
+                        let height=CGFloat(metrics.rowHeights[row])
+                        HStack(spacing:CGFloat(composition.spacing)){
+                            ForEach(metrics.rows[row].map{composition.modules[$0]}){m in
+                                NativeModuleView(module:m,date:renderedAt,foreground:foreground,
+                                                 accent:ink(m),width:CGFloat(metrics.cellWidth),height:height,workReadout:composition.workReadout)
+                                    .frame(width:CGFloat(metrics.cellWidth),height:height)
+                                    .clipped()
+                            }
+                        }.frame(width:w,alignment:.leading)
+                    }
+                }.frame(width:w,height:h,alignment:.topLeading)
+                 .padding(inset)
+            }else{
+                // Do not silently discard trailing modules in a small widget.
+                VStack(spacing:4){
+                    Image(systemName:"rectangle.expand.vertical").font(.system(size:16,weight:.medium))
+                    Text("这个尺寸放不下全部模块").font(.system(size:12,weight:.medium,design:.rounded))
+                    Text("请选择较大尺寸或减少模块").font(.system(size:10,design:.rounded))
+                }.foregroundStyle(foreground)
+                 .multilineTextAlignment(.center).frame(maxWidth:.infinity,maxHeight:.infinity).padding(8)
+            }
+        }
+        .background{surface}
+        .clipShape(RoundedRectangle(cornerRadius:nativeCanvas && mode == .widget ? 0:CGFloat(composition.cornerRadius)))
+    }
+}
+
 struct NativeRenderView:View {
     let plan:RenderPlan
     let mode:RenderMode
+    var renderedAt:Date?=nil
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.widgetRenderingMode) private var renderingMode
+    @Environment(\.desktopMaterial) private var material
+    @Environment(\.desktopCustomSurface) private var customSurface
+    @Environment(\.desktopPetMotion) private var petMotion
+    @Environment(\.desktopNativeCanvas) private var nativeCanvas
+    @Environment(\.desktopArtworkFooterInset) private var footerInset
     private let anchor=Date(timeIntervalSinceReferenceDate:floor(Date().timeIntervalSinceReferenceDate)-60)
     private var animate:Bool{
         plan.animationAvailable && !reducedMotion && (mode == .appPreview || !ProcessInfo.processInfo.isLowPowerModeEnabled)
     }
     private var foreground:Color {
-        if mode == .widget && renderingMode != .fullColor {return .primary}
+        if mode == .widget && (material != .ordinary || renderingMode != .fullColor) {return .primary}
         return ThemeColor.foreground(plan.background)
     }
     private var accent:Color {
-        if mode == .widget && renderingMode != .fullColor{return .primary}
+        if mode == .widget && (material != .ordinary || renderingMode != .fullColor){return .primary}
         return ThemeColor.accent(plan.accent,on:plan.background)
     }
     private func textStack(_ compact:Bool,_ metricSize:CGFloat)->some View{
@@ -222,17 +841,124 @@ struct NativeRenderView:View {
             }
         }.frame(maxWidth:.infinity,alignment:.leading).accessibilityElement(children:.combine)
     }
+    private var legacyPet:NativePetSpecies? {NativePetSpecies.legacyPoster(plan.poster)}
+    private var contextualLegacyAction:NativePetAction?{
+        legacyPet?.legacyAction(title:plan.title,metric:plan.metric,subtitle:plan.subtitle)
+    }
+    private var activeLegacyAction:NativePetAction? {
+        guard mode == .widget,petMotion != .still,let pet=legacyPet else{return nil}
+        return petMotion == .preview ? (contextualLegacyAction ?? pet.defaultAction):contextualLegacyAction
+    }
+    private var activeLegacyPet:NativePetSpecies?{activeLegacyAction?.species}
+    private var hasAlternativeSurface:Bool {mode == .widget && (material != .ordinary || customSurface || activeLegacyAction != nil)}
+    private var separatedAnimal:UIImage? {
+        guard hasAlternativeSurface else{return nil}
+        if let pet=legacyPet,let still=NativeMotionFonts.still(contextualLegacyAction ?? pet.defaultAction){return still}
+        guard let name=BuiltinCatalog.foregroundAsset(plan.packageID),
+              let url=Bundle.main.url(forResource:name,withExtension:"png")
+        else{return nil}
+        return UIImage(contentsOfFile:url.path)
+    }
+    @ViewBuilder private func separatedArt(_ image:UIImage,side:CGFloat)->some View {
+        let staticImage=separatedAnimal ?? image
+        if let action=activeLegacyAction {
+            NativePetMotionView(action:action,size:side,anchor:nativePetAnchor(renderedAt ?? Date()),fallback:staticImage)
+        }else{
+            Image(uiImage:staticImage).renderingMode(.original).resizable().widgetAccentedRenderingMode(.fullColor)
+                .scaledToFit().frame(width:side,height:side)
+        }
+    }
+    // Recognized original cards use the widget's actual physical canvas.
+    // Unknown poster formats keep the prior content margins and layout.
+    private func knownPosterScene(_ image:UIImage,species:NativePetSpecies,width:CGFloat,height:CGFloat)->some View{
+        let wide=width>=height*1.38
+        let panoramic=image.size.width>image.size.height*1.4
+        let inset:CGFloat=wide ? 13:10
+        let textTop:CGFloat=wide ? 13:5
+        let footer=max(8,footerInset)
+        let header=min(51,max(43,height*0.25)+(petMotion == .preview ? 6:0))
+        let textWidth=wide ? width*0.45-inset:width-2*inset
+        let action=activeLegacyAction ?? contextualLegacyAction ?? species.defaultAction
+        let play=activeLegacyAction != nil
+        let bg=material == .ordinary ? ThemeColor.color(plan.background):.clear
+        let fg=foreground,ac=accent
+        let text=posterText(fg,ac,metricSize:wide ? 29:22,small:!wide,detail:wide)
+            .shadow(color:material == .ordinary ? .clear:.white.opacity(0.55),radius:1)
+            .shadow(color:material == .ordinary ? .clear:.black.opacity(0.35),radius:1)
+        let canvas=CGSize(width:width,height:height)
+        let split=wide ? width*0.46:0
+        let artRegion=wide ? CGSize(width:width-split,height:height):CGSize(width:width,height:max(1,height-header))
+        return ZStack(alignment:.topLeading){
+            bg
+            if hasAlternativeSurface {
+                NativePetStageView(action:action,canvas:canvas,region:artRegion,
+                                   bottomInset:footer,anchor:nativePetAnchor(renderedAt ?? Date()),
+                                   fallback:separatedAnimal ?? image,play:play)
+                    .offset(x:split,y:wide ? 0:header)
+            }else{
+                // Full original poster behind editable text. Square-scene
+                // medium cards retain their full square artwork with a
+                // color-matched extension instead of cropping off the head.
+                if wide && !panoramic{
+                    Image(uiImage:image).resizable().scaledToFill()
+                        .frame(width:height,height:height).clipped()
+                        .position(x:width-height/2,y:height/2)
+                    LinearGradient(stops:[.init(color:bg,location:0),.init(color:bg,location:0.38),
+                                          .init(color:bg.opacity(0.25),location:0.50),.init(color:.clear,location:0.68)],
+                                   startPoint:.leading,endPoint:.trailing)
+                }else{
+                    Image(uiImage:image).resizable().scaledToFill()
+                        .frame(width:width,height:height,alignment:panoramic && !wide ? .trailing:.bottomTrailing).clipped()
+                    LinearGradient(stops:[.init(color:bg.opacity(0.58),location:0),
+                                           .init(color:bg.opacity(0.13),location:0.32),.init(color:.clear,location:0.55)],
+                                   startPoint:wide ? .leading:.top,endPoint:wide ? .trailing:.bottom)
+                }
+            }
+            VStack(alignment:.leading,spacing:1){
+                text
+                if petMotion == .preview,play {
+                    Text("动作预览 · 非实时状态").font(.system(size:8)).foregroundStyle(fg.opacity(0.74))
+                }
+            }.frame(width:max(1,textWidth),height:wide ? max(1,height-footer-2*inset):max(1,header-textTop),
+                    alignment:.topLeading).offset(x:inset,y:textTop)
+        }.frame(width:width,height:height,alignment:.topLeading).clipped()
+    }
     private func posterScene(_ image:UIImage,width:CGFloat,height:CGFloat)->some View{
         let wide=width>height*1.35
         let panoramic=image.size.width>image.size.height*1.4
         let small=min(width,height)<170
         let inset:CGFloat=small ? 8:14
-        let bg=ThemeColor.color(plan.background)
+        let bg=material == .ordinary ? ThemeColor.color(plan.background):.clear
         let fg=foreground
         let ac=accent
         return ZStack(alignment:.topLeading){
             bg
-            if wide == panoramic {
+            if hasAlternativeSurface {
+                let compact=width<210
+                let side=min(height*(compact ? 0.58:0.92),width*(compact ? 0.65:0.44))
+                // Never tint/redraw a character or key out live frame pixels.
+                let art=separatedArt(image,side:side)
+                let text=posterText(fg,ac,metricSize:small ? 23:29,small:small,detail:!compact)
+                    .shadow(color:material == .ordinary ? .clear:.white.opacity(0.80),radius:1)
+                    .shadow(color:material == .ordinary ? .clear:.black.opacity(0.45),radius:1)
+                if compact {
+                    VStack(alignment:.leading,spacing:1){
+                        text
+                        if petMotion == .preview,activeLegacyPet != nil {
+                            Text("动作预览").font(.system(size:8)).foregroundStyle(fg.opacity(0.70))
+                        }
+                        Spacer(minLength:0);art.frame(maxWidth:.infinity)
+                    }
+                        .padding(3).frame(width:width,height:height)
+                }else{
+                    HStack(spacing:5){
+                        VStack(alignment:.leading,spacing:2){
+                            text
+                            if petMotion == .preview,activeLegacyPet != nil{Text("动作预览 · 非实时状态").font(.system(size:8)).foregroundStyle(fg.opacity(0.70))}
+                        };art
+                    }.padding(4).frame(width:width,height:height)
+                }
+            }else if wide == panoramic {
                 Image(uiImage:image).resizable().scaledToFill()
                     .frame(width:width,height:height,alignment:.bottomTrailing).clipped()
                 // A small color-matched contrast veil only in the text
@@ -267,10 +993,22 @@ struct NativeRenderView:View {
     }
     var body:some View{
         GeometryReader{g in
-            if let bytes=plan.poster,let image=PosterCache.thumbnail(bytes),
-               mode == .appPreview || renderingMode == .fullColor {
-                posterScene(image,width:max(1,g.size.width),height:max(1,g.size.height))
-                    .clipShape(RoundedRectangle(cornerRadius:mode == .appPreview ? 20:8))
+            if plan.kind == .composition,let composition=plan.composition{
+                if mode == .appPreview{
+                    TimelineView(.periodic(from:Date(),by:30)){context in
+                        CompositionNativeView(plan:plan,composition:composition,renderedAt:context.date,mode:mode)
+                    }
+                }else{
+                    CompositionNativeView(plan:plan,composition:composition,renderedAt:renderedAt ?? Date(),mode:mode)
+                }
+            }else if let bytes=plan.poster,let image=PosterCache.thumbnail(bytes),
+               mode == .appPreview || renderingMode == .fullColor || hasAlternativeSurface {
+                if mode == .widget,nativeCanvas,let legacyPet {
+                    knownPosterScene(image,species:legacyPet,width:max(1,g.size.width),height:max(1,g.size.height))
+                }else{
+                    posterScene(image,width:max(1,g.size.width),height:max(1,g.size.height))
+                        .clipShape(RoundedRectangle(cornerRadius:mode == .appPreview ? 20:8))
+                }
             }else{
                 let wide=g.size.width>210 && g.size.width>=g.size.height*1.35
                 let padding:CGFloat=mode == .appPreview ? 13:2

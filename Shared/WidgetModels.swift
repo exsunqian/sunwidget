@@ -88,7 +88,7 @@ struct BindingSpec:Codable,Equatable {
     var fallback:ParameterValue
 }
 enum SceneKind:String,Codable,CaseIterable,Identifiable {
-    case rainWindow,metric
+    case rainWindow,metric,composition
     var id:String{rawValue}
 }
 struct RenderTemplate:Codable,Equatable {
@@ -101,6 +101,7 @@ struct RenderTemplate:Codable,Equatable {
     var background:BindingSpec
     var intensity:BindingSpec
     var animated:BindingSpec
+    var composition:CompositionSpec?=nil
 }
 struct ComponentPackage:Codable,Equatable,Identifiable {
     var schemaVersion:Int
@@ -193,9 +194,586 @@ struct RenderPlan:Codable,Equatable,Identifiable {
     let animationRequested:Bool
     let frames:[RenderFrame]
     let poster:Data?
+    var composition:ResolvedComposition?=nil
     var id:UUID{publicationID}
     var animationAvailable:Bool {
         animationRequested && kind == .rainWindow && poster == nil && frames.count==16
+    }
+}
+
+
+// Desktop presentation policy, deliberately outside persisted WPACK/RenderPlan.
+enum DesktopMaterial:Int,CaseIterable {
+    case ordinary=0, clear=1, refractive=2
+    func kind(base:String)->String {
+        switch self {case .ordinary:return base;case .clear:return base+".clear";case .refractive:return base+".refractive"}
+    }
+    var title:String { switch self {case .ordinary:return "普通";case .clear:return "透明玻璃";case .refractive:return "折射玻璃"} }
+    static func rgb(_ raw:String?)->String? {
+        guard let raw else{return nil}
+        let t=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        let body=t.hasPrefix("#") ? String(t.dropFirst()):t
+        guard body.utf8.count==6,body.utf8.allSatisfy({(48...57).contains($0)||(65...70).contains($0)||(97...102).contains($0)}) else{return nil}
+        return "#"+body.uppercased()
+    }
+}
+
+// Recognize only approved original illustration bytes; package titles and
+// user-supplied text are never an asset identifier. Animation is a
+// presentation choice, outside the persisted RenderPlan/WPACK schema.
+enum NativePetSpecies:String,CaseIterable {
+    case pig,penguin,otter
+    var label:String {switch self {case .pig:return "小猪";case .penguin:return "企鹅";case .otter:return "水獭"}}
+    var font:String {"PetPose"+rawValue.capitalized+"-Regular"}
+    static func legacyPoster(_ bytes:Data?)->Self? {
+        guard let bytes else{return nil}
+        switch WidgetCodec.sha256(bytes) {
+        case "1ed887c2572a9f9bd701dec4a077b80352915fdbdfcd42cd3683b7eae00a77d5":return .pig
+        case "053d01466218dc1e8e59a0f03f4de53c3358c248f9c93e114b62fe7ee839046a":return .penguin
+        case "daa6005f77a2aa109c445f7d70d28b39838a1e4293cfcb7a25ea613ae13f6497":return .otter
+        default:return nil
+        }
+    }
+    static func curatedImage(_ bytes:Data?)->Self?{
+        guard let bytes else{return nil}
+        switch WidgetCodec.sha256(bytes) {
+        case "c7a8f9e2b8b33adc38e9b0877956fabb34f83c5cb0e360345b2d0b1b8858bfbc":return .pig
+        case "01e331fcf3fb7ad429cc7d654ffe82aa84321720fd09b597eea4a50415558b41":return .penguin
+        case "7774cbcb67723efa74077f312d3b7bbb0ad34042c08e2b3c9c7a6d23c294a76a":return .otter
+        default:return nil
+        }
+    }
+    func weatherIsRain(_ text:String)->Bool {
+        // Legacy weather is a user-editable illustration, NOT a live weather
+        // feed. Never put a rain scene behind an explicit non-rain condition.
+        self != .otter || (text.contains("雨") && !["无雨","未下雨","不下雨","非雨"].contains(where:text.contains))
+    }
+    func legacyAction(title:String,metric:String,subtitle:String)->NativePetAction?{
+        let status=title+" "+metric+" "+subtitle
+        switch self {
+        case .pig:
+            return !["已下班","下班啦","睡觉","休息日","休息中"].contains(where:status.contains)
+                && ["工作","上班","累计","工资","预估","估算"].contains(where:status.contains) ? .pig:nil
+        case .penguin:
+            if ["睡觉","睡眠","已睡"].contains(where:status.contains){return nil}
+            if ["已下班","下班啦","放松","游戏","休息","周末","午休"].contains(where:status.contains){return .penguinRest}
+            return ["距下班","距离下班","工作中","上班中","快下班"].contains(where:status.contains) ? .penguinStep:nil
+        case .otter:return weatherIsRain(subtitle) ? .otter:nil
+        }
+    }
+    func legacyMotion(title:String,metric:String,subtitle:String)->Bool{
+        legacyAction(title:title,metric:metric,subtitle:subtitle) != nil
+    }
+    func workAction(kind:ModuleKind,phase:WorkPhase?)->NativePetAction?{
+        switch (self,kind,phase){
+        case (.pig,.earnedToday,.working):return .pig
+        case (.penguin,.offDutyCountdown,.working):return .penguinStep
+        case (.penguin,.offDutyCountdown,.onBreak),(.penguin,.offDutyCountdown,.beforeWork),
+             (.penguin,.offDutyCountdown,.afterWork),(.penguin,.offDutyCountdown,.dayOff):return .penguinRest
+        default:return nil
+        }
+    }
+    func workMotion(kind:ModuleKind,working:Bool,resting:Bool)->Bool{
+        workAction(kind:kind,phase:working ? .working : resting ? .onBreak : nil) != nil
+    }
+    var defaultAction:NativePetAction{
+        switch self{case .pig:return .pig;case .penguin:return .penguinRest;case .otter:return .otter}
+    }
+
+}
+// Geometry uses measured 160×160 source alpha union, not the opaque
+// allocation rectangle. The highest coin and lowest hoof are included.
+struct NativePoseBounds:Equatable {
+    let left:Double,top:Double,right:Double,bottom:Double
+    var width:Double{right-left}
+    var height:Double{bottom-top}
+    var centerX:Double{(left+right)/2}
+}
+enum NativePetAction:String,CaseIterable {
+    case pig,penguinStep,penguinRest,otter
+    var species:NativePetSpecies {
+        switch self{case .pig:return .pig;case .penguinStep,.penguinRest:return .penguin;case .otter:return .otter}
+    }
+    var font:String{self == .penguinRest ? "PetPosePenguinRest-Regular":species.font}
+    var still:String{self == .penguinRest ? "PetStillPenguinRest":"PetStill"+species.rawValue.capitalized}
+    var drawsRain:Bool{self == .otter}
+    var fullBounds:NativePoseBounds {
+        switch self{
+        case .pig:return .init(left:30,top:19,right:130,bottom:158)
+        case .penguinStep:return .init(left:34,top:12,right:132,bottom:148)
+        case .penguinRest:return .init(left:3,top:36,right:158,bottom:158)
+        case .otter:return .init(left:17,top:11,right:143,bottom:156)
+        }
+    }
+    var bodyBounds:NativePoseBounds {
+        switch self{
+        case .pig:return .init(left:33,top:41,right:127,bottom:155)
+        case .penguinStep:return .init(left:37,top:15,right:129,bottom:146)
+        case .penguinRest:return .init(left:44,top:37,right:130,bottom:133)
+        case .otter:return .init(left:20,top:13,right:141,bottom:154)
+        }
+    }
+}
+// Pre-plan a small number of valid cached shift boundaries for the
+// recognized penguin countdown only. No extra reads of the user's calendar
+// and no changes to financial update cadence.
+enum NativePetTimeline {
+    static func upcoming(_ readout:WorkReadout,after date:Date)->[Date] {
+        var cursor=date,result:[Date]=[]
+        let horizon=date.addingTimeInterval(36*3600)
+        for _ in 0..<8 {
+            guard let boundary=readout.reading(at:cursor)?.nextBoundary,
+                  boundary>cursor,boundary<=horizon else{break}
+            result.append(boundary);cursor=boundary
+        }
+        return result
+    }
+}
+enum NativePetChrome {
+    static func footerInset(wide:Bool,hasControls:Bool,hasIssue:Bool)->Double {
+        // The medium controls are confined to the left data column.
+        if wide{return 12}
+        if hasIssue{return hasControls ? 38:25}
+        return hasControls ? 26:12
+    }
+}
+struct NativePetStagePlacement:Equatable {
+    let stage:Double,centerX:Double,centerY:Double,baseline:Double,visible:NativePoseBounds
+    // Regions exclude text: same full alpha geometry per size regardless of
+    // material or phase. Only transparent outer allocation can be clipped.
+    static func fit(_ action:NativePetAction,canvasW:Double,canvasH:Double,regionW:Double,regionH:Double,bottomInset:Double)->Self?{
+        guard [canvasW,canvasH,regionW,regionH,bottomInset].allSatisfy(\.isFinite),
+              min(canvasW,canvasH,regionW,regionH)>25,bottomInset>=0,bottomInset<regionH-10 else{return nil}
+        let bounds=action.fullBounds,body=action.bodyBounds
+        let baseline=regionH-bottomInset
+        let target=min(178,min(canvasW,canvasH)*0.60)
+        let scale=min(1.5,target/max(body.width,body.height),(regionW-8)/bounds.width,
+                      (baseline-3)/(bounds.bottom-bounds.top))
+        guard scale>0 else{return nil}
+        let cx=regionW/2-(bounds.centerX-80)*scale
+        let cy=baseline-(bounds.bottom-80)*scale
+        let mapped=NativePoseBounds(left:cx+(bounds.left-80)*scale,top:cy+(bounds.top-80)*scale,
+                                    right:cx+(bounds.right-80)*scale,bottom:cy+(bounds.bottom-80)*scale)
+        return .init(stage:160*scale,centerX:cx,centerY:cy,baseline:baseline,visible:mapped)
+    }
+}
+
+enum DesktopPetMotion:String,CaseIterable,Sendable {
+    /// Known legacy scenes follow their existing text; actual curated work
+    /// scenes honor work schedule. Incompatible scenes remain stationary.
+    case automatic,preview,still
+}
+
+extension RenderPlan {
+    func withDesktopBackground(_ color:String?)->RenderPlan {
+        guard let hex=DesktopMaterial.rgb(color) else{return self}
+        return RenderPlan(schemaVersion:schemaVersion,instanceID:instanceID,packageID:packageID,
+            packageVersion:packageVersion,publicationID:publicationID,revision:revision,createdAt:createdAt,
+            instanceName:instanceName,packageName:packageName,title:title,metric:metric,subtitle:subtitle,
+            footer:footer,accent:accent,background:hex,kind:kind,intensity:intensity,animationRequested:animationRequested,
+            frames:frames,poster:poster,composition:composition)
+    }
+}
+
+// A flat, ordered, bounded layout IR. Each module has a stable UUID and no
+// executable code, file path, URL, remote asset, or recursive child tree.
+enum CompositionLayout:String,Codable,CaseIterable,Identifiable {
+    case vertical,horizontal,grid,petScene
+    var id:String{rawValue}
+    var label:String{
+        switch self{case .vertical:return "纵向";case .horizontal:return "横向（自动换行）";case .grid:return "双列";case .petScene:return "伙伴场景"}
+    }
+}
+enum ModuleScale:String,Codable,CaseIterable,Identifiable {
+    case small,medium,large
+    var id:String{rawValue}
+    var label:String{switch self{case .small:return "小";case .medium:return "中";case .large:return "大"}}
+}
+enum ModuleKind:String,Codable,CaseIterable,Identifiable {
+    case title,text,symbol,image,divider,space,linearProgress,ringProgress,date,weekday,clock,countdown
+    case monthGrid,weekStrip,monthDots,sparkline,barChart,offDutyCountdown,earnedToday
+    var id:String{rawValue}
+    var label:String{
+        switch self{
+        case .title:return "标题";case .text:return "文本";case .symbol:return "系统图标";case .image:return "本地图像"
+        case .divider:return "分隔";case .space:return "间距";case .linearProgress:return "线形进度";case .ringProgress:return "环形进度"
+        case .monthGrid:return "公历月历";case .weekStrip:return "本周日期";case .monthDots:return "月度日期点阵"
+        case .sparkline:return "手动趋势线";case .barChart:return "正负柱图"
+        case .offDutyCountdown:return "下班倒计时";case .earnedToday:return "今日工资估算"
+        case .date:return "日期";case .weekday:return "星期";case .clock:return "刷新时刻";case .countdown:return "倒计时"
+        }
+    }
+    var valueType:ParameterType?{
+        switch self{
+        case .title,.text,.symbol,.countdown:return .text
+        case .linearProgress,.ringProgress:return .number
+        default:return nil
+        }
+    }
+    var isWork:Bool{self == .offDutyCountdown || self == .earnedToday}
+    var isChart:Bool{self == .sparkline || self == .barChart}
+    var isCalendar:Bool{self == .monthGrid || self == .weekStrip || self == .monthDots}
+    var supportsCaption:Bool{self == .linearProgress || self == .ringProgress || self == .countdown || isChart}
+    var supportsTint:Bool{self != .space && self != .image}
+}
+struct CompositionAppearance:Codable,Equatable {
+    var gradient:[BindingSpec]?=nil
+    var cornerRadius:Double=20
+}
+struct ModuleSpec:Codable,Equatable,Identifiable {
+    var id:UUID=UUID()
+    var kind:ModuleKind
+    var value:BindingSpec?=nil
+    var caption:BindingSpec?=nil
+    var tint:BindingSpec?=nil
+    var image:Data?=nil
+    var scale:ModuleScale = .medium
+    var samples:[Double]?=nil
+    static let allowedSymbols:[String]=[
+        "sun.max.fill","moon.stars.fill","cloud.rain.fill","cloud.sun.fill","heart.fill","star.fill",
+        "leaf.fill","clock","calendar","timer","bolt.fill","checkmark.circle.fill","book.fill",
+        "cup.and.saucer.fill","gamecontroller.fill","pawprint.fill","mountain.2.fill","house.fill",
+        "figure.walk","drop.fill","wind","snowflake","chart.bar.fill","bell.fill","battery.100percent","circle.fill"
+    ]
+    static var sampleImage:Data?{Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAaklEQVR42mM49+whTRHDqAVD3oJvFxqQEZUtQDMdqx0M1DUd045RC4ayBTRPRfTIB6Nl0agFyBaE93dTgvBZQKHRBC2jvgVoNtHQAgjCboF5ejp5CJ8FZBuK3zIGWhiNjBhoavqoBYPCAgBjLTm6/XhW7AAAAABJRU5ErkJggg==")}
+    static func example(kind:ModuleKind)->ModuleSpec{
+        func b(_ v:ParameterValue)->BindingSpec{.init(parameterID:nil,fallback:v)}
+        switch kind{
+        case .title:return .init(kind:kind,value:b(.string("我的标题")))
+        case .text:return .init(kind:kind,value:b(.string("今天也慢一点")))
+        case .symbol:return .init(kind:kind,value:b(.string("sun.max.fill")))
+        case .image:return .init(kind:kind,image:sampleImage)
+        case .linearProgress,.ringProgress:return .init(kind:kind,value:b(.numeric(0.65)),caption:b(.string("手动进度")))
+        case .sparkline:return .init(kind:kind,caption:b(.string("示例 · 手动趋势")),samples:[4,7,6,10,8,12,11])
+        case .barChart:return .init(kind:kind,caption:b(.string("示例 · 手动比较")),samples:[-3,4,-1,6,2])
+        case .countdown:
+            let target=CompositionClock.utcString(Date().addingTimeInterval(86_400))
+            return .init(kind:kind,value:b(.string(target)),caption:b(.string("目标倒计时")))
+        default:return .init(kind:kind)
+        }
+    }
+}
+struct CompositionSpec:Codable,Equatable {
+    var layout:CompositionLayout = .vertical
+    var spacing:Double = 6
+    var appearance:CompositionAppearance?=nil
+    var modules:[ModuleSpec]
+}
+struct ResolvedModule:Codable,Equatable,Identifiable {
+    let id:UUID
+    let kind:ModuleKind
+    var value:ParameterValue?=nil
+    var caption:String?=nil
+    var tint:String?=nil
+    var image:Data?=nil
+    let scale:ModuleScale
+    var samples:[Double]?=nil
+}
+struct ResolvedComposition:Codable,Equatable {
+    let layout:CompositionLayout
+    let spacing:Double
+    let gradient:[String]?
+    let cornerRadius:Double
+    let modules:[ResolvedModule]
+    var workReadout:WorkReadout?=nil
+}
+// Public, offline display math shared by previews and WidgetKit.
+// A civil day is not necessarily 86,400 seconds. Honor the user's preferred
+// first weekday and zone, while rendering the explicitly Gregorian grid.
+struct CivilMonth {
+    let year:Int, month:Int, today:Int, days:Int, leading:Int
+    let week:[Int], weekdays:[String]
+    var rowCount:Int{(leading+days+6)/7}
+    var currentColumn:Int{(leading+today-1)%7}
+    var title:String{"\(year)年\(month)月"}
+    static func make(_ instant:Date,calendar source:Calendar = .autoupdatingCurrent)->Self?{
+        var cal=Calendar(identifier:.gregorian)
+        cal.timeZone=source.timeZone;cal.firstWeekday=source.firstWeekday
+        let parts=cal.dateComponents([.year,.month,.day,.weekday],from:instant)
+        guard let y=parts.year,let m=parts.month,let d=parts.day,let w=parts.weekday,
+              let interval=cal.dateInterval(of:.month,for:instant),
+              let range=cal.range(of:.day,in:.month,for:instant) else{return nil}
+        let first=cal.firstWeekday
+        let leading=(cal.component(.weekday,from:interval.start)-first+7)%7
+        let offset=(w-first+7)%7
+        let week=(0..<7).compactMap{i in cal.date(byAdding:.day,value:i-offset,to:instant).map{cal.component(.day,from:$0)}}
+        guard week.count==7 else{return nil}
+        let names=["日","一","二","三","四","五","六"]
+        return .init(year:y,month:m,today:d,days:range.count,leading:leading,week:week,
+                     weekdays:(0..<7).map{names[(first-1+$0)%7]})
+    }
+}
+enum ChartSeries {
+    static let countLimit=31
+    static let magnitudeLimit=1_000_000_000_000.0
+    static func valid(_ values:[Double])->Bool{
+        (1...countLimit).contains(values.count) && values.allSatisfy{$0.isFinite && abs($0)<=magnitudeLimit}
+    }
+    struct Plot:Equatable {
+        // Unit interval, 0 at bottom and 1 at top. A single sample sits in the middle.
+        let levels:[Double]
+        let zero:Double?
+    }
+    static func plot(_ values:[Double],bars:Bool)->Plot?{
+        guard valid(values),let low=values.min(),let high=values.max() else{return nil}
+        let lo=bars ? min(low,0):low,hi=bars ? max(high,0):high
+        if lo==hi {return Plot(levels:values.map{_ in 0.5},zero:bars ? 0.5:nil)}
+        let span=hi-lo
+        func level(_ value:Double)->Double{min(1,max(0,(value-lo)/span))}
+        return .init(levels:values.map(level),zero:bars ? level(0):nil)
+    }
+}
+
+
+enum CompositionClock {
+    // Canonical explicit UTC seconds; never interpret a user-local string as UTC.
+    // Restrict to years 1900…2100, no arbitrary time zone, leap-second or fraction.
+    static func target(_ text:String)->Date?{
+        let bytes=Array(text.utf8)
+        guard bytes.count==20,bytes[4]==45,bytes[7]==45,bytes[10]==84,
+              bytes[13]==58,bytes[16]==58,bytes[19]==90 else{return nil}
+        for i in [0,1,2,3,5,6,8,9,11,12,14,15,17,18] where !(48...57).contains(bytes[i]) {return nil}
+        let f=ISO8601DateFormatter();f.formatOptions=[.withInternetDateTime];f.timeZone=TimeZone(secondsFromGMT:0)!
+        guard let y=Int(text.prefix(4)),(1900...2100).contains(y),let d=f.date(from:text),f.string(from:d)==text else{return nil}
+        return d
+    }
+    static func utcString(_ date:Date)->String{
+        let f=ISO8601DateFormatter();f.formatOptions=[.withInternetDateTime];f.timeZone=TimeZone(secondsFromGMT:0)!
+        return f.string(from:date)
+    }
+    static func display(_ kind:ModuleKind,at date:Date,calendar:Calendar = .autoupdatingCurrent,locale:Locale = .autoupdatingCurrent)->String{
+        let f=DateFormatter();f.calendar=calendar;f.timeZone=calendar.timeZone;f.locale=locale
+        switch kind{
+        case .date:f.setLocalizedDateFormatFromTemplate("MMMd")
+        case .weekday:f.dateFormat="EEEE"
+        case .clock:f.setLocalizedDateFormatFromTemplate("jmm")
+        default:return ""
+        }
+        return f.string(from:date)
+    }
+    static func remaining(_ target:Date,at date:Date)->TimeInterval{max(0,target.timeIntervalSince(date))}
+    // Requested deadlines only; WidgetKit decides actual refresh time.
+    // No per-second timeline pumping. Dynamic timer text is separate.
+    static func nextRefresh(_ c:ResolvedComposition,after now:Date,calendar:Calendar = .autoupdatingCurrent)->Date?{
+        var deadlines:[Date]=[]
+        let kinds=Set(c.modules.map(\.kind))
+        if kinds.contains(.date) || kinds.contains(.weekday) || kinds.contains(where:{$0.isCalendar}),
+           let midnight=calendar.dateInterval(of:.day,for:now)?.end,midnight>now{
+            deadlines.append(midnight)
+        }
+        if kinds.contains(.clock){
+            deadlines.append(now.addingTimeInterval(900))
+        }
+        for m in c.modules where m.kind == .countdown{
+            if let text=m.value?.text,let end=target(text),end>now{
+                // The system timer itself handles the zero point; avoid
+                // scheduling near-immediate refreshes for every countdown.
+                deadlines.append(max(end,now.addingTimeInterval(300)))
+            }
+        }
+        if let w=c.workReadout,let boundary=w.nextRefresh(after:now,needsPay:kinds.contains(.earnedToday)){deadlines.append(boundary)}
+        return deadlines.min()
+    }
+}
+enum CompositionValidator {
+    private static func value(_ v:ParameterValue,for kind:ModuleKind)throws{
+        guard let expected=kind.valueType,v.type==expected else{throw HostError.invalid("模块值类型："+kind.label)}
+        try SchemaValidator.value(v)
+        switch kind{
+        case .title,.text:
+            guard let text=v.text,SchemaValidator.cleanText(text,max:kind == .title ? 80:120) else{throw HostError.invalid("模块文本长度")}
+        case .symbol:
+            guard let symbol=v.text,ModuleSpec.allowedSymbols.contains(symbol) else{throw HostError.invalid("系统图标不在白名单")}
+        case .linearProgress,.ringProgress:
+            guard let n=v.number,n.isFinite,(0...1).contains(n) else{throw HostError.invalid("进度值必须在0到1之间")}
+        case .countdown:
+            guard let t=v.text,CompositionClock.target(t) != nil else{throw HostError.invalid("倒计时目标必须为有效UTC YYYY-MM-DDTHH:mm:ssZ")}
+        default:throw HostError.invalid("模块不接受值")
+        }
+    }
+    private static func samples(_ items:[Double]?,kind:ModuleKind)throws{
+        if kind.isChart{
+            guard let items,ChartSeries.valid(items) else{throw HostError.invalid("图表需要1–31个有限数值，每个绝对值最多1万亿")}
+        }else if items != nil{throw HostError.invalid("非图表模块不可含数列")}
+    }
+    private static func caption(_ s:String)throws{
+        guard SchemaValidator.cleanText(s,max:48,bytes:256) else{throw HostError.invalid("模块说明超限")}
+    }
+    private static func tint(_ s:String)throws{
+        guard SchemaValidator.hex(s) else{throw HostError.invalid("模块颜色")}
+    }
+    private static func binding(_ b:BindingSpec,definitions:[String:ParameterDefinition],type:ParameterType,
+                                title:Bool=false,check:(ParameterValue)throws->Void)throws{
+        guard b.fallback.type==type else{throw HostError.invalid("模块绑定类型")}
+        try SchemaValidator.value(b.fallback);try check(b.fallback)
+        if let id=b.parameterID{
+            guard SchemaValidator.key(id) else{throw HostError.invalid("模块绑定ID")}
+            if let d=definitions[id]{
+                guard d.type==type,!title || !d.allowsGlobal else{throw HostError.invalid("模块绑定类型或标题作用域")}
+                try check(d.defaultValue)
+            }else if !id.hasPrefix("instance.custom.") {throw HostError.invalid("未声明模块绑定："+id)}
+        }
+    }
+    private static func layout(_ spacing:Double,_ radius:Double,_ count:Int,_ ids:[UUID])throws{
+        guard spacing.isFinite,(2...16).contains(spacing),radius.isFinite,(0...32).contains(radius),
+              (1...12).contains(count),Set(ids).count==count else{throw HostError.invalid("组合模块数量、重复ID、间距或圆角")}
+    }
+    private static func checkPair(_ layout:CompositionLayout,_ kinds:[ModuleKind])throws{
+        guard layout != .petScene || (kinds.count==2 && kinds[0].isWork && kinds[1] == .image) else{
+            throw HostError.invalid("伙伴场景需要按顺序放置一个班表数据模块和一张本地角色图。需要自由排版时请先切换布局。")
+        }
+    }
+    static func spec(_ c:CompositionSpec,definitions:[String:ParameterDefinition])throws{
+        try layout(c.spacing,c.appearance?.cornerRadius ?? 20,c.modules.count,c.modules.map(\.id))
+        try checkPair(c.layout,c.modules.map(\.kind))
+        if let colors=c.appearance?.gradient{
+            guard (2...3).contains(colors.count) else{throw HostError.invalid("渐变只接受2–3个颜色")}
+            for b in colors{try binding(b,definitions:definitions,type:.color){try tint($0.text ?? "")}}
+        }
+        for m in c.modules{
+            try samples(m.samples,kind:m.kind)
+            if let type=m.kind.valueType{
+                guard let b=m.value else{throw HostError.invalid("模块缺少值："+m.kind.label)}
+                try binding(b,definitions:definitions,type:type,title:m.kind == .title){try value($0,for:m.kind)}
+            }else if m.value != nil{throw HostError.invalid("模块不接受值："+m.kind.label)}
+            if let b=m.caption{
+                guard m.kind.supportsCaption else{throw HostError.invalid("模块不接受说明")}
+                try binding(b,definitions:definitions,type:.text){try caption($0.text ?? "")}
+            }
+            if let b=m.tint{
+                guard m.kind.supportsTint else{throw HostError.invalid("模块不接受色值")}
+                try binding(b,definitions:definitions,type:.color){try tint($0.text ?? "")}
+            }
+            if m.kind == .image{
+                guard let image=m.image else{throw HostError.invalid("图像模块缺少本地图像")}
+                try SchemaValidator.image(image)
+            }else if m.image != nil{throw HostError.invalid("非图像模块不可含图像")}
+        }
+    }
+    static func resolved(_ c:ResolvedComposition)throws{
+        if let w=c.workReadout{
+            guard c.modules.contains(where:{$0.kind.isWork}) else{throw HostError.invalid("无班次模块的快照不可含班表")}
+            try w.validate(needsPay:c.modules.contains(where:{$0.kind == .earnedToday}))
+        }
+        try layout(c.spacing,c.cornerRadius,c.modules.count,c.modules.map(\.id))
+        try checkPair(c.layout,c.modules.map(\.kind))
+        if let colors=c.gradient{
+            guard (2...3).contains(colors.count) else{throw HostError.invalid("渐变数量")}
+            for color in colors{try tint(color)}
+        }
+        for m in c.modules{
+            try samples(m.samples,kind:m.kind)
+            if m.kind.valueType != nil{
+                guard let v=m.value else{throw HostError.invalid("模块缺少已解析值")}
+                try value(v,for:m.kind)
+            }else if m.value != nil{throw HostError.invalid("模块不接受已解析值")}
+            if let v=m.caption{
+                guard m.kind.supportsCaption else{throw HostError.invalid("模块不接受说明")}
+                try caption(v)
+            }
+            if let v=m.tint{
+                guard m.kind.supportsTint else{throw HostError.invalid("模块不接受色值")}
+                try tint(v)
+            }
+            if m.kind == .image{
+                guard let image=m.image else{throw HostError.invalid("图像模块缺少已解析图像")}
+                try SchemaValidator.image(image)
+            }else if m.image != nil{throw HostError.invalid("非图像模块不可含图像")}
+        }
+    }
+    static func compile(_ c:CompositionSpec,values:[String:ParameterValue])throws->ResolvedComposition{
+        func resolve(_ b:BindingSpec)throws->ParameterValue{
+            guard let id=b.parameterID,let actual=values[id] else{return b.fallback}
+            guard actual.type==b.fallback.type else{throw HostError.invalid("实例的模块绑定类型不匹配："+id)}
+            return actual
+        }
+        let modules=try c.modules.map{m in
+            ResolvedModule(id:m.id,kind:m.kind,value:try m.value.map(resolve),
+                           caption:try m.caption.map{try resolve($0).display},
+                           tint:try m.tint.map{try resolve($0).display},
+                           image:m.image,scale:m.scale,samples:m.samples)
+        }
+        let colors:[String]?
+        if let bindings=c.appearance?.gradient {colors=try bindings.map{try resolve($0).display}}
+        else{colors=nil}
+        let out=ResolvedComposition(layout:c.layout,spacing:c.spacing,gradient:colors,cornerRadius:c.appearance?.cornerRadius ?? 20,modules:modules)
+        try resolved(out);return out
+    }
+}
+// Coordinates are in the same local card space in app previews and on the Home Screen.
+struct PetSceneGeometry:Equatable {
+    struct Slot:Equatable{let x:Double,y:Double,width:Double,height:Double}
+    let wide:Bool,data:Slot,illustration:Slot
+    static func fit(width w:Double,height h:Double,nativeMotion:Bool=false)->Self?{
+        guard w.isFinite,h.isFinite,(82...10_000).contains(w),(75...10_000).contains(h) else{return nil}
+        let wide=w>=h*1.38
+        let inset=min(21,max(6,min(w,h)*0.077))
+        if wide {
+            let split=min(w*0.57,max(w*0.50,w-h*1.02))
+            return .init(wide:true,data:.init(x:inset,y:inset,width:split-1.35*inset,height:h-2*inset),
+                         illustration:.init(x:split,y:0,width:w-split,height:h))
+        }
+        let split=nativeMotion ? min(h*0.40,max(44,min(h*0.30,76))):min(h*0.47,max(47,min(h*0.40,106)))
+        return .init(wide:false,data:.init(x:inset,y:inset*0.76,width:w-2*inset,height:split-inset*0.76),
+                     illustration:.init(x:0,y:split,width:w,height:h-split))
+    }
+}
+// Size-specific layout with explicit overflow rather than hiding modules.
+struct CompositionGeometry:Equatable {
+    let rows:[[Int]]
+    let cellWidth:Double
+    let rowHeights:[Double]
+    static func fit(_ c:ResolvedComposition,width:Double,height:Double)->CompositionGeometry?{
+        guard width.isFinite,height.isFinite,(1...10_000).contains(width),(1...10_000).contains(height),
+              c.spacing.isFinite,(2...16).contains(c.spacing),(1...12).contains(c.modules.count) else{return nil}
+        let spacing=c.spacing
+        let columns:Int
+        switch c.layout{
+        case .petScene:
+            // Geometry here conveys fit to workbench callers; the renderer uses the
+            // same data/art slots directly (they need not be the same width).
+            guard c.modules.count==2,c.modules[0].kind.isWork,c.modules[1].kind == .image,
+                  let scene=PetSceneGeometry.fit(width:width,height:height) else{return nil}
+            return .init(rows:scene.wide ? [[0,1]]:[[0],[1]],cellWidth:scene.wide ? width/2:width,
+                         rowHeights:scene.wide ? [height]:[scene.data.height,scene.illustration.height])
+        case .vertical:columns=1
+        case .grid:columns=2
+        case .horizontal:columns=max(1,min(c.modules.count,Int((width+spacing)/(68+spacing))))
+        }
+        let availableWidth=(width-spacing*Double(columns-1))/Double(columns)
+        guard availableWidth>=42 else{return nil}
+        let rows=stride(from:0,to:c.modules.count,by:columns).map{Array($0..<min($0+columns,c.modules.count))}
+        func minimum(_ m:ResolvedModule)->Double{
+            let base:Double
+            switch m.kind{
+            case .monthGrid:base=availableWidth<112 ? 31:106
+            case .weekStrip:base=availableWidth<90 ? 28:41
+            case .monthDots:base=34
+            case .sparkline,.barChart:base=m.caption == nil ? 36:51
+            case .space:base=5
+            case .divider:base=4
+            case .image:base=36
+            case .ringProgress:base=m.caption == nil ? 44:60
+            case .linearProgress:base=m.caption == nil ? 20:34
+            case .offDutyCountdown,.earnedToday:base=44
+            case .clock:base=30
+            case .countdown:base=m.caption == nil ? 24:36
+            case .title:base=22
+            case .symbol:base=20
+            default:base=18
+            }
+            return base*(m.scale == .small ? 0.85:m.scale == .large ? 1.13:1)
+        }
+        let minimums=rows.map{r in r.map{minimum(c.modules[$0])}.max() ?? 0}
+        let availableHeight=height-spacing*Double(max(0,rows.count-1))
+        let total=minimums.reduce(0,+)
+        guard availableHeight>=total else{return nil}
+        let expands=rows.map{row in
+            row.contains{c.modules[$0].kind == .image || c.modules[$0].kind == .ringProgress} ? 2.0:1.0
+        }
+        let sum=expands.reduce(0,+)
+        let heights=minimums.enumerated().map{$0.element+(availableHeight-total)*expands[$0.offset]/sum}
+        return .init(rows:rows,cellWidth:availableWidth,rowHeights:heights)
     }
 }
 
@@ -309,6 +887,10 @@ enum SchemaValidator {
               [ParameterType.option,.text].contains(t.intensity.fallback.type),
               ["light","medium","heavy"].contains(t.intensity.fallback.text ?? "")
         else{throw HostError.invalid("主题、雨量或动画字段类型")}
+        if t.kind == .composition{
+            guard let c=t.composition,p.poster==nil else{throw HostError.invalid("组合须有模块且不能使用场景海报")}
+            try CompositionValidator.spec(c,definitions:map)
+        }else if t.composition != nil {throw HostError.invalid("仅组合场景接受模块")}
         if let bytes=try? WidgetCodec.encoder().encode(p),bytes.count<=HostLimits.packageBytes {return}
         throw HostError.invalid("声明式包超过1MiB")
     }
@@ -320,9 +902,15 @@ enum SchemaValidator {
               hex(p.accent),hex(p.background),["light","medium","heavy"].contains(p.intensity)
         else{throw HostError.invalid("渲染计划字段或版本")}
         try image(p.poster)
-        if p.kind == .metric {
-            guard p.frames.isEmpty else{throw HostError.invalid("图文卡不接受雨帧")}
+        if p.kind == .composition{
+            guard let c=p.composition,p.poster==nil,p.frames.isEmpty,!p.animationRequested else{
+                throw HostError.invalid("组合RenderPlan禁止海报、雨帧或循环动画")
+            }
+            try CompositionValidator.resolved(c)
+        }else if p.kind == .metric {
+            guard p.frames.isEmpty,p.composition==nil else{throw HostError.invalid("图文卡不接受雨帧或组合")}
         } else {
+            guard p.composition==nil else{throw HostError.invalid("雨窗不接受组合")}
             let required=p.animationRequested && p.poster==nil ? 16:1
             guard p.frames.count==required else{throw HostError.invalid("要求完整雨帧")}
             for (i,frame) in p.frames.enumerated(){
@@ -425,6 +1013,48 @@ enum WidgetCodec {
         return d
     }
     private static func valueShape(_ object:Any?)throws { _=try keys(object,["type","text","number","bool"]) }
+    private static func bindingShape(_ object:Any?)throws{
+        let b=try keys(object,["parameterID","fallback"]);try valueShape(b["fallback"])
+    }
+    private static func nonNull(_ object:Any?)->Any?{
+        guard let object,!(object is NSNull) else{return nil};return object
+    }
+    private static func compositionShape(_ object:Any?,resolved:Bool)throws {
+        guard let object=nonNull(object) else{return}
+        let c=try keys(object,resolved ? ["layout","spacing","gradient","cornerRadius","modules","workReadout"]:["layout","spacing","appearance","modules"])
+        guard let ms=c["modules"] as? [Any],(1...12).contains(ms.count) else{throw HostError.invalid("组合模块数组或数量")}
+        if resolved,let incoming=nonNull(c["workReadout"]){
+            let w=try keys(incoming,["start","days","salaryEnabled"])
+            guard let days=w["days"] as? [Any], days.count<=WorkReadout.limit else{throw HostError.invalid("班次缓存超过14日")}
+            for anyDay in days{
+                let day=try keys(anyDay,["date","shifts","dailyEstimate"])
+                guard let shifts=day["shifts"] as? [Any],shifts.count<=8 else{throw HostError.invalid("班次片段上限")}
+                for shift in shifts{_=try keys(shift,["start","end"])}
+            }
+        }
+        if !resolved,let appearance=nonNull(c["appearance"]){
+            let a=try keys(appearance,["gradient","cornerRadius"])
+            if let g=nonNull(a["gradient"]){
+                guard let colors=g as? [Any],(2...3).contains(colors.count) else{throw HostError.invalid("组合渐变数组")}
+                for b in colors{try bindingShape(b)}
+            }
+        }
+        for item in ms{
+            let m=try keys(item,["id","kind","value","caption","tint","image","scale","samples"])
+            if m.keys.contains("samples"){
+                guard let name=m["kind"] as? String,ModuleKind(rawValue:name)?.isChart==true,
+                      let list=m["samples"] as? [Any],(1...ChartSeries.countLimit).contains(list.count)
+                else{throw HostError.invalid("非法图表数列")}
+            }
+            if resolved{
+                if let v=nonNull(m["value"]){try valueShape(v)}
+            }else{
+                for field in ["value","caption","tint"]{
+                    if let b=nonNull(m[field]){try bindingShape(b)}
+                }
+            }
+        }
+    }
     static func decodePackage(_ data:Data)throws->ComponentPackage {
         guard !data.isEmpty,data.count<=HostLimits.packageBytes else{throw HostError.invalid("声明式包1MiB上限")}
         try inspectJSON(data)
@@ -435,10 +1065,11 @@ enum WidgetCodec {
             try valueShape(d["defaultValue"])
             _=try keys(d["constraint"],["required","maxLength","minimum","maximum","step","options"])
         }
-        let t=try keys(p["template"],["kind","title","metric","subtitle","footer","accent","background","intensity","animated"])
+        let t=try keys(p["template"],["kind","title","metric","subtitle","footer","accent","background","intensity","animated","composition"])
         for name in ["title","metric","subtitle","footer","accent","background","intensity","animated"] {
-            let b=try keys(t[name],["parameterID","fallback"]);try valueShape(b["fallback"])
+            try bindingShape(t[name])
         }
+        try compositionShape(t["composition"],resolved:false)
         let result=try decoder().decode(ComponentPackage.self,from:data);try SchemaValidator.package(result)
         return result
     }
@@ -454,13 +1085,14 @@ enum WidgetCodec {
     static func decodePlan(_ data:Data)throws->RenderPlan {
         guard !data.isEmpty,data.count<=HostLimits.publicationBytes else{throw HostError.invalid("RenderPlan传输范围")}
         try inspectJSON(data)
-        let p=try keys(JSONSerialization.jsonObject(with:data),["schemaVersion","instanceID","packageID","packageVersion","publicationID","revision","createdAt","instanceName","packageName","title","metric","subtitle","footer","accent","background","kind","intensity","animationRequested","frames","poster"])
+        let p=try keys(JSONSerialization.jsonObject(with:data),["schemaVersion","instanceID","packageID","packageVersion","publicationID","revision","createdAt","instanceName","packageName","title","metric","subtitle","footer","accent","background","kind","intensity","animationRequested","frames","poster","composition"])
         guard let frames=p["frames"] as? [Any] else{throw HostError.invalid("帧数组")}
         for f in frames{
             let d=try keys(f,["index","drops"])
             guard let s=d["drops"] as? [Any] else{throw HostError.invalid("雨滴列表")}
             for item in s { _=try keys(item,["x","y","length","opacity"]) }
         }
+        try compositionShape(p["composition"],resolved:true)
         let plan=try decoder().decode(RenderPlan.self,from:data);try SchemaValidator.plan(plan);return plan
     }
 }
@@ -481,7 +1113,8 @@ enum WidgetCompiler {
         }
     }
     static func compile(package p:ComponentPackage,instance i:InstanceRecord,globals:[String:ParameterValue],
-                        component:[String:ParameterValue],revision:Int,publicationID:UUID,createdAt:Date)throws->RenderPlan {
+                        component:[String:ParameterValue],revision:Int,publicationID:UUID,createdAt:Date,
+                        workProfile:LocalWorkProfile?=nil,monthlyPay:String?=nil,workDate:Date?=nil)throws->RenderPlan {
         try SchemaValidator.package(p)
         guard i.packageID==p.id else{throw HostError.invalid("实例组件关系")}
         let fields=resolve(package:p,instance:i,globals:globals,component:component)
@@ -493,7 +1126,7 @@ enum WidgetCompiler {
         }
         let t=p.template
         guard let mode=binding(t.intensity).text,["light","medium","heavy"].contains(mode) else{throw HostError.invalid("雨量仅支持light/medium/heavy")}
-        let animation=binding(t.animated).bool==true
+        let animation=t.kind != .composition && binding(t.animated).bool==true
         let count=t.kind == .rainWindow ? ((animation && p.poster==nil) ? 16:1):0
         let plan=RenderPlan(schemaVersion:1,instanceID:i.id,packageID:p.id,packageVersion:p.version,publicationID:publicationID,
                             revision:revision,createdAt:createdAt,instanceName:i.name,packageName:p.name,
@@ -501,7 +1134,15 @@ enum WidgetCompiler {
                             subtitle:binding(t.subtitle).display,footer:binding(t.footer).display,
                             accent:binding(t.accent).text ?? "#84D3E4",background:binding(t.background).text ?? "#182C37",
                             kind:t.kind,intensity:mode,animationRequested:animation,
-                            frames:(0..<count).map{frame(index:$0,intensity:mode)},poster:p.poster)
+                            frames:(0..<count).map{frame(index:$0,intensity:mode)},poster:p.poster,
+                            composition:try t.composition.map{definition in
+                                var out=try CompositionValidator.compile(definition,values:resolved)
+                                if out.modules.contains(where:{$0.kind.isWork}){
+                                    out.workReadout=try WorkReadout.make(profile:workProfile,monthlyPay:monthlyPay,
+                                        needsPay:out.modules.contains(where:{$0.kind == .earnedToday}),at:workDate ?? createdAt)
+                                }
+                                return out
+                            })
         try SchemaValidator.plan(plan);return plan
     }
     // Every frame contains its complete set of visible rain strokes. Each
@@ -578,6 +1219,11 @@ enum BuiltinCatalog {
         ("Penguin",UUID(uuidString:"B7200000-0000-4000-8000-000000000003")!,UUID(uuidString:"B7200000-0000-4000-8000-000000000103")!),
         ("Otter",UUID(uuidString:"B7200000-0000-4000-8000-000000000004")!,UUID(uuidString:"B7200000-0000-4000-8000-000000000104")!)
     ]
+    static func foregroundAsset(_ id:UUID)->String?{
+        switch identities.first(where:{$0.1==id})?.0 {
+        case "Piggy":return "Pig";case "Penguin":return "Penguin";case "Otter":return "Otter";default:return nil
+        }
+    }
     static func isReservedPackage(_ id:UUID)->Bool {identities.contains{$0.1==id}}
     static func isReservedInstance(_ id:UUID)->Bool {identities.contains{$0.2==id}}
     static func examples(resourceDirectory:URL?=nil,bundle:Bundle = .main)throws->[BuiltinExample] {

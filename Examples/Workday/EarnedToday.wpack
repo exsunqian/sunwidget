@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "id": "2d8e1b34-3908-5b50-b17b-5be30a0bf637",
+  "version": 1,
+  "name": "今日收入手记",
+  "summary": "按本机实例设置估算今日已赚，不包含班表或工资数据。",
+  "parameters": [],
+  "template": {
+    "title": {
+      "fallback": {
+        "type": "text",
+        "text": "今日收入手记"
+      }
+    },
+    "metric": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "subtitle": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "footer": {
+      "fallback": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    "accent": {
+      "fallback": {
+        "type": "color",
+        "text": "#6C4337"
+      }
+    },
+    "background": {
+      "fallback": {
+        "type": "color",
+        "text": "#F5E8DF"
+      }
+    },
+    "animated": {
+      "fallback": {
+        "type": "boolean",
+        "bool": false
+      }
+    },
+    "intensity": {
+      "fallback": {
+        "type": "option",
+        "text": "medium"
+      }
+    },
+    "kind": "composition",
+    "composition": {
+      "layout": "vertical",
+      "spacing": 6,
+      "modules": [
+        {
+          "id": "5f880771-acf9-5111-a410-1c46f87168fa",
+          "kind": "earnedToday",
+          "scale": "large"
+        }
+      ]
+    }
+  }
+}

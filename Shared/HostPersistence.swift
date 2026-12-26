@@ -53,12 +53,80 @@ struct StagedPublication:Codable,Equatable {
     let request:PublicationRequest
     let data:Data
 }
+
+// Host-side attempt status, not a delivery receipt. A missing attempt means
+// the host did not observe an invocation; it cannot diagnose why WidgetKit
+// did not route it. Only one small record, never raw error text or plan data.
+struct PublicationAttempt:Codable,Equatable {
+    enum Phase:String,Codable {
+        case preparing, relayRequested, invalidSelection, invalidContent, capacity, conflict, unavailable, storage
+
+        static func failure(_ error:Error)->Self {
+            guard let host=error as? HostError else{return .storage}
+            switch host {
+            case .invalid(let reason):
+                if ["组件ID","所选实例不属于该组件，请重新选择"].contains(reason){return .invalidSelection}
+                if ["发布计划超过1MiB","文件超限","实例版本上限"].contains(reason){return .capacity}
+                return .invalidContent
+            case .conflict:return .conflict
+            case .unavailable:return .unavailable
+            case .io:return .storage
+            }
+        }
+    }
+    let attemptID:UUID
+    let instanceID:UUID
+    let startedAt:Date
+    let updatedAt:Date
+    let phase:Phase
+    var revision:Int?=nil
+
+    var statusText:String {
+        switch phase{
+        case .preparing:return "宿主正在准备快照"
+        case .relayRequested:return revision.map{"宿主已请求 R\($0) 接力，待桌面收据"} ?? "宿主已请求接力，待桌面收据"
+        case .invalidSelection:return "所选组件与实例不匹配，请重新选择"
+        case .invalidContent:return "内容或参数未通过发布校验，请检查组件与实例设置"
+        case .capacity:return "快照或存储超限，请减少素材后同步"
+        case .conflict:return "快照或版本冲突，请重新打开实例再同步"
+        case .unavailable:return "实例不存在或宿主不可用，请重新选择"
+        case .storage:return "宿主准备或存储失败，请重试"
+        }
+    }
+}
+enum HostPublicationDiagnostics {
+    private static let key="sunwidget.host.lastPublicationAttempt"
+    private static let lock=NSLock()
+    static func latest(instanceID:UUID?=nil)->PublicationAttempt?{
+        guard ProcessIdentity.isHost else{return nil}
+        lock.lock();defer{lock.unlock()}
+        guard let data=UserDefaults.standard.data(forKey:key),data.count<=2048,
+              let value=try? WidgetCodec.decoder().decode(PublicationAttempt.self,from:data),
+              instanceID==nil || value.instanceID==instanceID else{return nil}
+        return value
+    }
+    static func record(_ attempt:PublicationAttempt){
+        guard ProcessIdentity.isHost else{return}
+        lock.lock();defer{lock.unlock()}
+        // Independent instance buttons can overlap. An older attempt must not
+        // overwrite the newest attempt when its relay finishes later.
+        if let data=UserDefaults.standard.data(forKey:key),data.count<=2048,
+           let current=try? WidgetCodec.decoder().decode(PublicationAttempt.self,from:data),
+           current.attemptID != attempt.attemptID,current.startedAt>=attempt.startedAt{return}
+        if let data=try? WidgetCodec.encoder().encode(attempt),data.count<=2048{
+            UserDefaults.standard.set(data,forKey:key)
+        }
+    }
+}
 struct HostState:Codable,Equatable {
     var schemaVersion:Int=1
     var packages:[ComponentPackage]=[]
     var instances:[InstanceRecord]=[]
     var globalValues:[String:ParameterValue]=[:]
     var componentValues:[UUID:[String:ParameterValue]]=[:]
+    var sharedWorkProfile:LocalWorkProfile?=nil
+    var instanceWorkProfiles:[UUID:LocalWorkProfile]?=nil
+    var privateMonthlyPay:[UUID:String]?=nil
     var selected:UUID?
     var pending:StagedPublication?
     var lastRequest:PublicationReceipt?
@@ -76,6 +144,13 @@ struct HostState:Codable,Equatable {
               !packages.contains(where:{BuiltinCatalog.isReservedPackage($0.id)}),
               !instances.contains(where:{BuiltinCatalog.isReservedInstance($0.id)})
         else{throw HostError.invalid("本地状态版本、数量或重复ID")}
+        if let profile=sharedWorkProfile{_=try profile.engine()}
+        for (id,profile) in instanceWorkProfiles ?? [:]{
+            guard let i=instance(id),package(i.packageID)?.template.composition?.modules.contains(where:{$0.kind.isWork})==true else{throw HostError.invalid("无工作模块的实例班表")};_=try profile.engine()
+        }
+        for (id,amount) in privateMonthlyPay ?? [:]{
+            guard let i=instance(id),package(i.packageID)?.template.composition?.modules.contains(where:{$0.kind == .earnedToday})==true else{throw HostError.invalid("无工资模块的实例金额")};_=try MonthlyPay(cny:amount)
+        }
         var declarations:[String:ParameterDefinition]=[:]
         for p in packages{
             try SchemaValidator.package(p)
@@ -148,14 +223,18 @@ struct HostState:Codable,Equatable {
             throw HostError.unavailable("该实例不存在，请返回主应用确认")
         }
         let staged:StagedPublication
-        if let current=pending,current.request.instanceID==instanceID {
+        // For a work widget, an explicit sync on a later Shanghai day must
+        // produce a fresh bounded horizon. Ordinary same-day retries stay idempotent.
+        let work=p.template.composition?.modules.contains(where:{$0.kind.isWork})==true
+        if let current=pending,current.request.instanceID==instanceID,
+           !work || CivilDay.calendar.isDate(current.request.stagedAt,inSameDayAs:now){
             staged=current
         }else{
             let i=instances[j]
             guard i.revision<999_999 else{throw HostError.invalid("实例版本上限")}
             let revision=i.revision+1, publication=UUID()
             let plan=try WidgetCompiler.compile(package:p,instance:i,globals:globalValues,component:componentValues[p.id] ?? [:],
-                                                revision:revision,publicationID:publication,createdAt:now)
+                                                revision:revision,publicationID:publication,createdAt:now,workProfile:instanceWorkProfiles?[i.id] ?? sharedWorkProfile,monthlyPay:privateMonthlyPay?[i.id])
             let bytes=try WidgetCodec.encodePlan(plan)
             let r=PublicationRequest(instanceID:i.id,revision:revision,publicationID:publication,byteCount:bytes.count,sha256:WidgetCodec.sha256(bytes),stagedAt:now)
             staged=StagedPublication(request:r,data:bytes)
@@ -165,6 +244,19 @@ struct HostState:Codable,Equatable {
         let r=staged.request
         lastRequest=PublicationReceipt(instanceID:r.instanceID,revision:r.revision,publicationID:r.publicationID,byteCount:r.byteCount,sha256:r.sha256,requestedAt:now)
         return staged
+    }
+    // Called only after saving a visual/raw layout edit. If a package no
+    // longer declares the corresponding sensitive module, do not keep an
+    // invisible per-instance salary or let adding it back re-enable sharing.
+    mutating func pruneWorkSettings(for packageID:UUID){
+        let mods=package(packageID)?.template.composition?.modules ?? []
+        let keepPay=mods.contains{$0.kind == .earnedToday},keepLocal=mods.contains{$0.kind.isWork}
+        for i in instances where i.packageID==packageID {
+            if !keepPay{privateMonthlyPay?.removeValue(forKey:i.id)}
+            if !keepLocal{instanceWorkProfiles?.removeValue(forKey:i.id)}
+        }
+        if privateMonthlyPay?.isEmpty==true {privateMonthlyPay=nil}
+        if instanceWorkProfiles?.isEmpty==true {instanceWorkProfiles=nil}
     }
     mutating func pruneGlobals(){
         let allowed=Set(packages.flatMap(\.parameters).filter(\.allowsGlobal).map(\.id))
@@ -178,7 +270,9 @@ struct HostDiskStore {
     func load()throws->HostState {
         try AtomicFiles.directory(root)
         if !FileManager.default.fileExists(atPath:file.path){
-            let initial=HostState.initial();try save(initial);return initial
+            // New installations start without user-created projects. Existing
+            // files (including all previously imported examples) are untouched.
+            let initial=HostState();try save(initial);return initial
         }
         let data=try AtomicFiles.read(file,maxBytes:HostLimits.maxHostStateBytes)
         try WidgetCodec.inspectJSON(data,maxNodes:150_000)

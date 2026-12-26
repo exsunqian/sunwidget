@@ -1,5 +1,9 @@
 # SunWidget 最新架构设计
 
+### 独立真机玻璃／连续动效／实时计时验证通过（2026-12-26）
+
+Style 2 真机在 fullColor 下独立呈现壁纸折射，三种材质连续遮罩动画均通过。Style 2 普通 Text 计时冻结，但 Color.primary + Text 遮罩的两种计时正常，Style 0/1 直接计时正常。本次结论以独立 Debug 实验为限，不代表生产或 App Store 审核通过。建议分离三种 widget kind，玻璃数据据实使用遮罩与连续动画；待后续独立集成和真机回归。详见[最终实机验收](../Prototypes/DescriptorGlassDeviceMaskedTimer/DEVICE-EXPERIMENT.md#最终实机验收2026-12-26-0909北京时间)。
+
 ### 原生玻璃连续动画真机通过
 
 Style 0/1/2 均通过雨景、透明圆点连续动画对照；Style 2 原生壁纸折射确认，但直接 Text 数字计时冻结。`Prototypes/DescriptorGlassDeviceMaskedTimer` 对照普通计时文本和数字遮罩，待验证。见[统计及边界](../Prototypes/DescriptorGlassDeviceMaskedTimer/DEVICE-EXPERIMENT.md)。

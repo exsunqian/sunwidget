@@ -51,6 +51,20 @@ import Foundation
         b.overrides["rain.animated"] = .flag(false)
         let a1=try make(a,1,globals:global,comp:component)
         let b1=try make(b,1,globals:global,comp:component)
+        check("legacy ordinary widget kind unchanged",DesktopMaterial.ordinary.kind(base:"base")=="base")
+        check("three distinct material kinds",Set(DesktopMaterial.allCases.map{$0.kind(base:"base")}).count==3)
+        check("normalize RGB",DesktopMaterial.rgb(" ab12EF ")=="#AB12EF")
+        check("handle valid opaque black",DesktopMaterial.rgb("#000000")=="#000000")
+        for value in ["12345","22CC11FF","#xyzxyz","#ABA","＃123456","1234567",""] {
+            check("reject invalid color "+value,DesktopMaterial.rgb(value)==nil)
+        }
+        check("absent or invalid colors preserve byte-identical plan",try WidgetCodec.encodePlan(a1.0.withDesktopBackground("bad"))==a1.1)
+        let custom=a1.0.withDesktopBackground("Fa207e")
+        check("custom color stored only in presentation copy",custom.background=="#FA207E" && a1.0.background != custom.background && custom.withDesktopBackground(a1.0.background)==a1.0)
+        for (n,expected) in [(2,"Pig"),(3,"Penguin"),(4,"Otter")] {
+            check("reserved animal foreground "+expected,BuiltinCatalog.foregroundAsset(UUID(uuidString:"B7200000-0000-4000-8000-00000000000"+String(n))!)==expected)
+        }
+        check("unknown imported artwork is not substituted",BuiltinCatalog.foregroundAsset(UUID())==nil)
         check("A override beats shared",a1.0.title=="独立A" && a1.0.accent=="#446677")
         check("B component beats global",b1.0.title=="组件" && b1.0.accent=="#334455")
         check("global accent beats schema",try make(b,1,globals:global).0.accent=="#223344")

@@ -79,6 +79,13 @@ struct HostInstanceQuery:EntityQuery {
     }
     func defaultResult() async->HostInstanceEntity?{nil}
 }
+enum DesktopColorPreset:String,AppEnum {
+    case theme,cream,peach,mist,forest,midnight
+    static var typeDisplayRepresentation:TypeDisplayRepresentation = "普通背景色"
+    static var caseDisplayRepresentations:[Self:DisplayRepresentation] = [
+        .theme:"沿用组件",.cream:"奶油白",.peach:"蜜桃粉",.mist:"雾蓝",.forest:"森林绿",.midnight:"午夜蓝"]
+    var hex:String?{switch self{case .theme:return nil;case .cream:return "#FFF2DD";case .peach:return "#F5DFE6";case .mist:return "#DBEAF8";case .forest:return "#2A5042";case .midnight:return "#223344"}}
+}
 struct HostWidgetConfiguration:WidgetConfigurationIntent {
     static let title:LocalizedStringResource="组件实例"
     static let description=IntentDescription("先选组件，再选实例。内置示例与已同步实例直接显示。")
@@ -86,8 +93,13 @@ struct HostWidgetConfiguration:WidgetConfigurationIntent {
     @Parameter(title:"组件") var component:HostComponentEntity?
     @Parameter(title:"实例") var instance:HostInstanceEntity?
     @Parameter(title:"备用实例ID（选不到时）") var fallbackID:String?
+    @Parameter(title:"普通背景 · 预设色") var ordinaryPreset:DesktopColorPreset?
+    @Parameter(title:"普通背景 · 自定义色（如 #30465A）") var ordinaryHex:String?
+    var resolvedDesktopColor:String?{DesktopMaterial.rgb(ordinaryHex) ?? ordinaryPreset?.hex}
     static var parameterSummary:some ParameterSummary {
         Summary("显示 \(\.$component) 的 \(\.$instance)") {
+            \.$ordinaryPreset
+            \.$ordinaryHex
             \.$fallbackID
         }
     }
@@ -125,12 +137,12 @@ struct ReceiveRenderPlanIntent:AppIntent {
                 let data=try AtomicFiles.read(url,maxBytes:HostLimits.publicationBytes,exact:byteCount)
                 try WidgetRepository.commit(data,sha:sha256,instance:id,revision:revision,publication:publication)
             }
-            WidgetCenter.shared.reloadTimelines(ofKind:ProcessIdentity.widgetKind)
+            for material in DesktopMaterial.allCases {WidgetCenter.shared.reloadTimelines(ofKind:material.kind(base:ProcessIdentity.widgetKind))}
             return .result()
         }catch{
             let safe=(error as? HostError)?.errorDescription ?? "文件接力或写入失败"
             WidgetRepository.noteError(id,safe)
-            WidgetCenter.shared.reloadTimelines(ofKind:ProcessIdentity.widgetKind)
+            for material in DesktopMaterial.allCases {WidgetCenter.shared.reloadTimelines(ofKind:material.kind(base:ProcessIdentity.widgetKind))}
             throw HostError.io("接收失败，保留已验证版本")
         }
     }
@@ -206,7 +218,7 @@ struct RollbackPublishedIntent:AppIntent {
     func perform() async throws->some IntentResult{
         guard ProcessIdentity.isWidget,let id=UUID(uuidString:instanceID) else{throw HostError.unavailable("扩展身份或实例")}
         try WidgetRepository.rollback(id)
-        WidgetCenter.shared.reloadTimelines(ofKind:ProcessIdentity.widgetKind)
+        for material in DesktopMaterial.allCases {WidgetCenter.shared.reloadTimelines(ofKind:material.kind(base:ProcessIdentity.widgetKind))}
         return .result()
     }
 }

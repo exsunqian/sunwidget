@@ -12,11 +12,17 @@ struct HostEntry:TimelineEntry{
     init(date:Date=Date(),id:UUID?=nil,componentID:UUID?=nil,state:PublishedDisplay?=nil,builtin:RenderPlan?=nil,message:String?=nil,canSync:Bool=false) {
         self.date=date;self.id=id;self.componentID=componentID;self.state=state;self.builtin=builtin;self.message=message;self.canSync=canSync
     }
+    var ordinaryColor:String? = nil
     var plan:RenderPlan? {state?.plan ?? builtin}
 }
 struct HostTimelineProvider:AppIntentTimelineProvider {
     func placeholder(in context:Context)->HostEntry{.init()}
     private func entry(_ config:HostWidgetConfiguration)->HostEntry{
+        var result=selectedEntry(config)
+        result.ordinaryColor=config.resolvedDesktopColor
+        return result
+    }
+    private func selectedEntry(_ config:HostWidgetConfiguration)->HostEntry{
         let componentID=config.component.flatMap{UUID(uuidString:$0.id)}
         if config.component != nil && componentID==nil {return .init(message:"组件身份无效，请重选")}
         let raw=config.instance?.id ?? config.fallbackID?.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -63,16 +69,22 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
 }
 struct HostEntryView:View {
     let entry:HostEntry
+    let requested:DesktopMaterial
+    private var material:DesktopMaterial {DesktopGlassGate.effective(requested)}
+    private var color:String? {material == .ordinary ? entry.ordinaryColor:nil}
+    private var displayPlan:RenderPlan? {entry.plan?.withDesktopBackground(color)}
     @Environment(\.widgetFamily) private var family
     @Environment(\.widgetRenderingMode) private var renderingMode
     private var secondary:Color{
-        guard let plan=entry.plan,renderingMode == .fullColor else{return .secondary}
+        guard material == .ordinary,let plan=displayPlan,renderingMode == .fullColor else{return .secondary}
         return ThemeColor.foreground(plan.background).opacity(0.80)
     }
     var body:some View{
         VStack(alignment:.leading,spacing:2){
-            if let plan=entry.plan {
+            if let plan=displayPlan {
                 NativeRenderView(plan:plan,mode:.widget,renderedAt:entry.date)
+                    .environment(\.desktopMaterial,material)
+                    .environment(\.desktopCustomSurface,color != nil)
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
                 if let msg=entry.message {
                     Text(msg).font(.system(size:8)).foregroundStyle(.red).lineLimit(1).minimumScaleFactor(0.6)
@@ -116,17 +128,38 @@ struct HostEntryView:View {
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
         .containerBackground(for:.widget){
-            if let plan=entry.plan {ThemeColor.color(plan.background)}
+            if material != .ordinary {Color.clear}
+            else if let plan=displayPlan {ThemeColor.color(plan.background)}
             else {Color(uiColor:.secondarySystemBackground)}
         }
     }
 }
+enum DesktopGlassGate {
+    static func effective(_ requested:DesktopMaterial)->DesktopMaterial {
+        #if DEBUG && SUNWIDGET_GLASS_CANDIDATE && !targetEnvironment(simulator)
+        let os=ProcessInfo.processInfo.operatingSystemVersion
+        guard requested != .ordinary, os.majorVersion==27,os.minorVersion==3,os.patchVersion==0,
+              Bundle.main.bundleIdentifier=="com.example.sunwidget.materialcandidate.20261226.widget",
+              ProcessIdentity.widgetKind=="com.example.sunwidget.materialcandidate.20261226.render",
+              let build=Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String,
+              UserDefaults.standard.bool(forKey:"MaterialABIReady."+build),
+              UserDefaults.standard.integer(forKey:"MaterialVerified."+build+"."+String(requested.rawValue))==requested.rawValue
+        else{return .ordinary}
+        return requested
+        #else
+        return .ordinary
+        #endif
+    }
+}
+
 struct HostRenderWidget:Widget{
+    var requested:DesktopMaterial = .ordinary
     var body:some WidgetConfiguration{
         // Retain exact old kind and identifier for safe in-place migration.
-        AppIntentConfiguration(kind:ProcessIdentity.widgetKind,intent:HostWidgetConfiguration.self,provider:HostTimelineProvider()){entry in HostEntryView(entry:entry)}
-            .configurationDisplayName("SunWidget")
-            .description("先选组件，再选实例；已同步的实例与内置示例即刻显示。")
+        AppIntentConfiguration(kind:requested.kind(base:ProcessIdentity.widgetKind),intent:HostWidgetConfiguration.self,provider:HostTimelineProvider()){entry in HostEntryView(entry:entry,requested:requested)}
+            .configurationDisplayName(Text(verbatim:"SunWidget · "+requested.title))
+            .description(Text(verbatim:requested == .ordinary ? "先选组件和实例。可用预设色或输入 #RRGGBB，单独改变这个桌面位置。":"先选组件和实例。保持系统图标外观不变；不支持时使用普通背景。"))
+            .containerBackgroundRemovable(true)
             .supportedFamilies([.systemSmall,.systemMedium,.systemLarge])
     }
 }
@@ -134,7 +167,12 @@ struct HostRenderWidget:Widget{
     var body:some Widget{
         HostRenderWidget()
         #if DEBUG
+        #if SUNWIDGET_GLASS_CANDIDATE
+        HostRenderWidget(requested:.clear)
+        HostRenderWidget(requested:.refractive)
+        #else
         ConfigFileProbeWidget()
+        #endif
         #endif
     }
 }

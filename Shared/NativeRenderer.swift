@@ -6,6 +6,32 @@ import CoreText
 
 enum RenderMode:Equatable {case appPreview,widget}
 
+private struct DesktopMaterialKey:EnvironmentKey {static let defaultValue=DesktopMaterial.ordinary}
+private struct DesktopCustomSurfaceKey:EnvironmentKey {static let defaultValue=false}
+extension EnvironmentValues {
+    var desktopMaterial:DesktopMaterial {get {self[DesktopMaterialKey.self]} set {self[DesktopMaterialKey.self]=newValue}}
+    var desktopCustomSurface:Bool {get {self[DesktopCustomSurfaceKey.self]} set {self[DesktopCustomSurfaceKey.self]=newValue}}
+}
+
+// Style 2 flattens ordinary SwiftUI date text on the tested device, but
+// system-scheduled date text remains live when used as an alpha mask.
+// Use a static width probe (not a second dynamic Text) and preserve the
+// accessible native date separately for VoiceOver.
+private struct DesktopCountdown:View {
+    let range:ClosedRange<Date>,font:Font,ink:Color
+    @Environment(\.desktopMaterial) private var material
+    var body:some View {
+        let native=Text(timerInterval:range,pauseTime:range.upperBound,countsDown:true,showsHours:true)
+            .font(font).monospacedDigit().lineLimit(1).minimumScaleFactor(0.52)
+        if material == .refractive {
+            Text(verbatim:"88:88:88").font(font).monospacedDigit().lineLimit(1).hidden()
+                .overlay {ink.mask {native.foregroundStyle(.white)}}
+                .accessibilityRepresentation {native}
+        }else {native.foregroundStyle(ink)}
+    }
+}
+
+
 enum ThemeColor {
     static func rgb(_ value:String)->(Double,Double,Double,Double){
         let text=String(value.dropFirst());let number=UInt64(text,radix:16) ?? 0xE7F1EF
@@ -347,7 +373,7 @@ private struct WorkdayTile:View {
                     if petStyle {
                         heading(r.phase == .onBreak ? "休息中 · 距下班":"距离下班")
                     }else{Text(r.phase == .onBreak ? "休息中 · 距下班":"距离下班").font(.system(size:10,weight:.medium,design:.rounded)).foregroundStyle(foreground)}
-                    Text(timerInterval:date...stop,pauseTime:stop,countsDown:true,showsHours:true).font(typ).monospacedDigit().foregroundStyle(accent)
+                    DesktopCountdown(range:date...stop,font:typ,ink:accent)
                         .accessibilityLabel("距离下班")
                     if (petStyle ? showNote:height>=54 && width>=80){Text(verbatim:"下班 "+clock(stop)+" · 北京时间").font(.system(size:9,design:.rounded)).foregroundStyle(foreground)}
                 }.lineLimit(1).minimumScaleFactor(0.60).frame(maxWidth:.infinity,alignment:.leading)
@@ -419,8 +445,7 @@ private struct NativeModuleView:View {
                 if target>date{
                     // Public system timer with explicit end and pause; never
                     // switch to counting upwards once the target is reached.
-                    Text(timerInterval:date...target,pauseTime:target,countsDown:true,showsHours:true)
-                        .font(timerFont).foregroundStyle(textColor).monospacedDigit()
+                    DesktopCountdown(range:date...target,font:timerFont,ink:textColor)
                         .lineLimit(1).minimumScaleFactor(0.52)
                         .accessibilityHint("目标倒计时")
                 }else{
@@ -528,21 +553,23 @@ private struct CompositionNativeView:View {
     let renderedAt:Date
     let mode:RenderMode
     @Environment(\.widgetRenderingMode) private var renderingMode
+    @Environment(\.desktopMaterial) private var material
+    @Environment(\.desktopCustomSurface) private var customSurface
     private var fullColor:Bool{mode == .appPreview || renderingMode == .fullColor}
     private var foreground:Color{
-        fullColor ? ThemeColor.foreground(plan.background):.primary
+        fullColor && material == .ordinary ? ThemeColor.foreground(plan.background):.primary
     }
     private func ink(_ m:ResolvedModule)->Color{
-        if !fullColor{return .primary}
+        if !fullColor || material != .ordinary{return .primary}
         if let color=m.tint{return ThemeColor.accent(color,on:plan.background)}
         return m.kind == .title || m.kind == .text || m.kind == .date || m.kind == .weekday || m.kind == .clock
             ? foreground:ThemeColor.accent(plan.accent,on:plan.background)
     }
     @ViewBuilder private var surface:some View{
-        if fullColor{
+        if fullColor && material == .ordinary{
             ZStack{
                 ThemeColor.color(plan.background)
-                if let gradient=composition.gradient{
+                if !customSurface,let gradient=composition.gradient{
                     // A real local SwiftUI gradient; not a claim of sampling
                     // wallpaper or reproducing the system's material shader.
                     LinearGradient(colors:gradient.map{ThemeColor.color($0)},startPoint:.topLeading,endPoint:.bottomTrailing)
@@ -568,6 +595,8 @@ private struct CompositionNativeView:View {
                     WorkdayTile(kind:work.kind,date:renderedAt,readout:composition.workReadout,foreground:foreground,
                                 accent:ink(work),width:data.width,height:data.height,scale:1,petStyle:true)
                         .frame(width:data.width,height:data.height,alignment:scene.wide ? .leading:.topLeading)
+                        .shadow(color:material == .ordinary ? .clear:.white.opacity(0.70),radius:1)
+                        .shadow(color:material == .ordinary ? .clear:.black.opacity(0.42),radius:1)
                         .clipped().offset(x:data.x,y:data.y)
                 }.frame(width:g.size.width,height:g.size.height,alignment:.topLeading)
             }else if let metrics=CompositionGeometry.fit(composition,width:Double(w),height:Double(h)){
@@ -606,16 +635,18 @@ struct NativeRenderView:View {
     var renderedAt:Date?=nil
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.widgetRenderingMode) private var renderingMode
+    @Environment(\.desktopMaterial) private var material
+    @Environment(\.desktopCustomSurface) private var customSurface
     private let anchor=Date(timeIntervalSinceReferenceDate:floor(Date().timeIntervalSinceReferenceDate)-60)
     private var animate:Bool{
         plan.animationAvailable && !reducedMotion && (mode == .appPreview || !ProcessInfo.processInfo.isLowPowerModeEnabled)
     }
     private var foreground:Color {
-        if mode == .widget && renderingMode != .fullColor {return .primary}
+        if mode == .widget && (material != .ordinary || renderingMode != .fullColor) {return .primary}
         return ThemeColor.foreground(plan.background)
     }
     private var accent:Color {
-        if mode == .widget && renderingMode != .fullColor{return .primary}
+        if mode == .widget && (material != .ordinary || renderingMode != .fullColor){return .primary}
         return ThemeColor.accent(plan.accent,on:plan.background)
     }
     private func textStack(_ compact:Bool,_ metricSize:CGFloat)->some View{
@@ -678,17 +709,41 @@ struct NativeRenderView:View {
             }
         }.frame(maxWidth:.infinity,alignment:.leading).accessibilityElement(children:.combine)
     }
+    private var hasAlternativeSurface:Bool {mode == .widget && (material != .ordinary || customSurface)}
+    private var separatedAnimal:UIImage? {
+        // Replace only the three known read-only bundled scene posters with
+        // their exact approved transparent species asset. Imported/custom
+        // posters remain intact; opaque artwork cannot reveal wallpaper.
+        guard hasAlternativeSurface,let name=BuiltinCatalog.foregroundAsset(plan.packageID),
+              let url=Bundle.main.url(forResource:name,withExtension:"png")
+        else{return nil}
+        return UIImage(contentsOfFile:url.path)
+    }
     private func posterScene(_ image:UIImage,width:CGFloat,height:CGFloat)->some View{
         let wide=width>height*1.35
         let panoramic=image.size.width>image.size.height*1.4
         let small=min(width,height)<170
         let inset:CGFloat=small ? 8:14
-        let bg=ThemeColor.color(plan.background)
+        let bg=material == .ordinary ? ThemeColor.color(plan.background):.clear
         let fg=foreground
         let ac=accent
         return ZStack(alignment:.topLeading){
             bg
-            if wide == panoramic {
+            if hasAlternativeSurface {
+                let compact=width<210
+                let side=min(height*(compact ? 0.58:0.92),width*(compact ? 0.65:0.44))
+                // Never tint/redraw a character or key out live frame pixels.
+                let art=Image(uiImage:separatedAnimal ?? image).resizable().scaledToFit().frame(width:side,height:side)
+                let text=posterText(fg,ac,metricSize:small ? 23:29,small:small,detail:!compact)
+                    .shadow(color:material == .ordinary ? .clear:.white.opacity(0.80),radius:1)
+                    .shadow(color:material == .ordinary ? .clear:.black.opacity(0.45),radius:1)
+                if compact {
+                    VStack(alignment:.leading,spacing:1){text; Spacer(minLength:0); art.frame(maxWidth:.infinity)}
+                        .padding(3).frame(width:width,height:height)
+                }else{
+                    HStack(spacing:5){text;art}.padding(4).frame(width:width,height:height)
+                }
+            }else if wide == panoramic {
                 Image(uiImage:image).resizable().scaledToFill()
                     .frame(width:width,height:height,alignment:.bottomTrailing).clipped()
                 // A small color-matched contrast veil only in the text

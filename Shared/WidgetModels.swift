@@ -202,6 +202,33 @@ struct RenderPlan:Codable,Equatable,Identifiable {
 }
 
 
+// Desktop presentation policy, deliberately outside persisted WPACK/RenderPlan.
+enum DesktopMaterial:Int,CaseIterable {
+    case ordinary=0, clear=1, refractive=2
+    func kind(base:String)->String {
+        switch self {case .ordinary:return base;case .clear:return base+".clear";case .refractive:return base+".refractive"}
+    }
+    var title:String { switch self {case .ordinary:return "普通";case .clear:return "透明玻璃";case .refractive:return "折射玻璃"} }
+    static func rgb(_ raw:String?)->String? {
+        guard let raw else{return nil}
+        let t=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        let body=t.hasPrefix("#") ? String(t.dropFirst()):t
+        guard body.utf8.count==6,body.utf8.allSatisfy({(48...57).contains($0)||(65...70).contains($0)||(97...102).contains($0)}) else{return nil}
+        return "#"+body.uppercased()
+    }
+}
+
+extension RenderPlan {
+    func withDesktopBackground(_ color:String?)->RenderPlan {
+        guard let hex=DesktopMaterial.rgb(color) else{return self}
+        return RenderPlan(schemaVersion:schemaVersion,instanceID:instanceID,packageID:packageID,
+            packageVersion:packageVersion,publicationID:publicationID,revision:revision,createdAt:createdAt,
+            instanceName:instanceName,packageName:packageName,title:title,metric:metric,subtitle:subtitle,
+            footer:footer,accent:accent,background:hex,kind:kind,intensity:intensity,animationRequested:animationRequested,
+            frames:frames,poster:poster,composition:composition)
+    }
+}
+
 // A flat, ordered, bounded layout IR. Each module has a stable UUID and no
 // executable code, file path, URL, remote asset, or recursive child tree.
 enum CompositionLayout:String,Codable,CaseIterable,Identifiable {
@@ -1046,6 +1073,11 @@ enum BuiltinCatalog {
         ("Penguin",UUID(uuidString:"B7200000-0000-4000-8000-000000000003")!,UUID(uuidString:"B7200000-0000-4000-8000-000000000103")!),
         ("Otter",UUID(uuidString:"B7200000-0000-4000-8000-000000000004")!,UUID(uuidString:"B7200000-0000-4000-8000-000000000104")!)
     ]
+    static func foregroundAsset(_ id:UUID)->String?{
+        switch identities.first(where:{$0.1==id})?.0 {
+        case "Piggy":return "Pig";case "Penguin":return "Penguin";case "Otter":return "Otter";default:return nil
+        }
+    }
     static func isReservedPackage(_ id:UUID)->Bool {identities.contains{$0.1==id}}
     static func isReservedInstance(_ id:UUID)->Bool {identities.contains{$0.2==id}}
     static func examples(resourceDirectory:URL?=nil,bundle:Bundle = .main)throws->[BuiltinExample] {

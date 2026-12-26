@@ -657,7 +657,13 @@ private struct CuratedPetWizard:View{
     }
     private var palettePicker:some View{
         VStack(alignment:.leading,spacing:13){
-            Text("颜色").font(.headline)
+            Text("普通背景配色").font(.headline)
+            Text("桌面长按 → 编辑小组件，可以为这个位置选预设色或输入 #RRGGBB。主题与其他位置不受影响。")
+                .font(.caption).foregroundStyle(.secondary)
+            #if DEBUG && SUNWIDGET_GLASS_CANDIDATE
+            Text("透明玻璃、折射玻璃是独立的桌面组件；从系统组件库添加对应材质，再选择组件和实例。不必改变桌面图标。")
+                .font(.caption).foregroundStyle(.secondary)
+            #endif
             if original != nil{
                 Text("修改组件默认配色。已有组件或实例颜色覆盖保留原值；在参数页可恢复默认。")
                     .font(.caption).foregroundStyle(.secondary)

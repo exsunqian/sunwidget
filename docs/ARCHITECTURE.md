@@ -1,5 +1,9 @@
 # SunWidget 最新架构设计
 
+### Build34 · 主 App 的桌面图标
+
+主 App 的 Debug 和 Release 以 `App/Assets.xcassets/AppIcon.appiconset` 为唯一的主图标来源；未在 Widget 扩展中单独嵌入。由 Xcode 的 asset catalog 编译器生成显示图标及主包的 `CFBundleIcons`，不在源 Info.plist 手工列举文件，也不预裁圆角。切换桌面材质不改变 App 图标，既有组件的数据格式与标识不变。
+
 ### Build33 · 组件库实际固定槽几何与挂载代次
 
 真实iPhone发现新建后实际卡面居中但名称与编辑锁定，搜索仅一项仍不恢复。原 ScrollGeometry 聚合 offset/inset/stride→index 依赖滚动事件重复计算，重排/新增/过滤几何值可能不变，无法证明新UUID实际中心。组件库改用当前有序包UUID给真实 ScrollView 重建身份；系统原生 scrollPosition 只写子视图本地scrollID，父centeredID只由当前挂载代次或明确有效目标更新，避免销毁中的旧滚动回写。外层未变形固定槽测其实际 global midX 与同一舞台 global midX 的差，每份证据携带order+index+UUID+epoch；过期身份/数据拒绝，最近真实项决定页码，距离≤3pt才是物理中心。证据状态只在最近/对齐身份变化时写入；首次出现、返回与有序列表变化开启新代次及锁定，显式无动画请求当前可见合法目标，必要时仅闲态限时重试；最终只能根据真实物理证据与idle发布焦点，不以单项或猜测UUID强制解锁。退出/重排时旧子不再写焦点。原真实卡尺寸、连续3D visualEffect、滚动吸附及副卡触点不变；拖删全事件继续要求物理UUID且失配取消、确认前后原仓储墓碑保护不变。

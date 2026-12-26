@@ -243,6 +243,63 @@ private enum LibrarySort:String,CaseIterable,Identifiable{
     }}
 }
 
+private let componentDeletionMessage = "删除会先发送安全墓碑，再移除本机定义和私人配置。若本地共享无法发送则保留原组件。iOS 可能暂存已归档画面；请移除桌面旧组件，扩展完成清理后记录实际回执。"
+private let featuredResetMessage = "恢复此内置组件的默认声明、外观与自定义参数。保留当前名称、原桌面身份、本机月薪、班表、已选城市及全局值；不影响其他组件。"
+
+private enum LibraryDragEvent {
+    case began(CGPoint), moved(CGPoint), ended(CGPoint), cancelled
+}
+
+/// Dedicated transparent UIKit touch surface for self-made cards. The
+/// native tap and long press share the same hit area; a swipe before the hold
+/// threshold lets the ancestor UIScrollView pan win normally.
+private struct LibraryHoldDrag:UIViewRepresentable{
+    let onTap:()->Void
+    let onEvent:(LibraryDragEvent)->Void
+    func makeCoordinator()->Coordinator{Coordinator(self)}
+    func makeUIView(context:Context)->UIView{
+        let surface=UIView()
+        surface.backgroundColor = .clear
+        surface.isAccessibilityElement=false
+        surface.accessibilityElementsHidden=true
+        let hold=UILongPressGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.hold(_:)))
+        hold.minimumPressDuration=0.38;hold.allowableMovement=10
+        hold.numberOfTouchesRequired=1
+        hold.cancelsTouchesInView=true
+        let tap=UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.tap(_:)))
+        tap.require(toFail:hold)
+        surface.addGestureRecognizer(hold);surface.addGestureRecognizer(tap)
+        return surface
+    }
+    func updateUIView(_ uiView:UIView,context:Context){context.coordinator.owner=self}
+    final class Coordinator:NSObject{
+        var owner:LibraryHoldDrag
+        init(_ owner:LibraryHoldDrag){self.owner=owner}
+        @objc func tap(_ gesture:UITapGestureRecognizer){if gesture.state == .ended{owner.onTap()}}
+        @objc func hold(_ gesture:UILongPressGestureRecognizer){
+            let point=gesture.location(in:nil)
+            switch gesture.state{
+            case .began:owner.onEvent(.began(point))
+            case .changed:owner.onEvent(.moved(point))
+            case .ended:owner.onEvent(.ended(point))
+            case .cancelled,.failed:owner.onEvent(.cancelled)
+            default:break
+            }
+        }
+    }
+}
+private struct LibraryDeleteDrag {
+    let id:UUID
+    let name:String
+    // Snapshot the actual ordered set, not an index or just membership.
+    let order:[UUID]
+    let filter:LibraryFilter
+    let sort:LibrarySort
+    let search:String
+    var point:CGPoint
+    var overTarget:Bool
+}
+
 @MainActor
 private struct LibraryPage:View{
     @ObservedObject var store:HostStore
@@ -265,6 +322,13 @@ private struct LibraryPage:View{
     @State private var newEditor:ComponentPackage?
     @State private var createdInstanceID:UUID?
     @State private var notice:String?
+    @State private var noticeCreatedID:UUID?
+    @State private var dragging:LibraryDeleteDrag?
+    @State private var pendingDeletion:ComponentPackage?
+    @State private var deletionPresented=false
+    @State private var pendingReset:ComponentPackage?
+    @State private var resetPresented=false
+    @Environment(\.scenePhase) private var scenePhase
     private let top="library-list-top"
 
     init(store:HostStore){
@@ -311,13 +375,22 @@ private struct LibraryPage:View{
     }
     // Side-card navigation is driven by the child scroll proxy, not by
     // changing a selected flag and hoping that SwiftUI scrolls to it.
+    // A single visible management action at a time; do not present a
+    // second dialog or start another navigation from an old action closure.
+    private var libraryDialogIdle:Bool{
+        !deletionPresented && !resetPresented && pendingDeletion==nil && pendingReset==nil &&
+        !showAdd && pendingCreation==nil && newEditor==nil && openedPackageID==nil &&
+        !previewDetail && scenePhase == .active
+    }
     private func prepareFlowNavigation(){
+        guard dragging==nil,libraryDialogIdle else{return}
         searching=false
         deckMoving=true
     }
     private func open(_ p:ComponentPackage){
+        guard dragging==nil,libraryDialogIdle,visibleIDs.contains(p.id),
+              store.package(for:p.id) != nil,grid || (!deckMoving && centeredID==p.id) else{return}
         searching=false
-        guard grid || !deckMoving else{return}
         openedPackageID=p.id
     }
     private var focusedStyle:LibraryEdition?{
@@ -329,16 +402,143 @@ private struct LibraryPage:View{
         let own=total-featured
         return own>0 ? "\(featured) 款内置 · \(own) 款自建" : (featured>0 ? "\(featured) 款内置组件" : "")
     }
+    // All drag calculations and the displayed target use one global space.
+    // Keeping the target in an overlay avoids resizing or snapping the deck.
+    private func deleteTarget(_ viewport:CGRect)->CGRect{
+        CGRect(x:viewport.minX+18,y:max(viewport.minY,viewport.maxY-84),
+               width:max(0,viewport.width-36),height:68)
+    }
+    private func dismissDrag(){
+        withAnimation(reducedMotion ? nil:.easeOut(duration:0.16)){dragging=nil}
+    }
+    private func actionTarget(_ p:ComponentPackage,featured:Bool)->ComponentPackage?{
+        // Carousel callers also verify the actual physical center in the
+        // child; grid callers carry the explicit named row's UUID.
+        guard dragging==nil,libraryDialogIdle,visibleIDs.contains(p.id),
+              grid || (!deckMoving && centeredID==p.id),
+              store.isFeatured(packageID:p.id)==featured,
+              let live=store.package(for:p.id) else{return nil}
+        return live
+    }
+    private func askDelete(_ p:ComponentPackage){
+        guard let live=actionTarget(p,featured:false) else{return}
+        pendingDeletion=live
+        deletionPresented=true
+    }
+    private func confirmDeletion(_ p:ComponentPackage){
+        // The dialog explicitly names a live identity. If a different
+        // name/state appears before confirmation, don't commit old intent.
+        guard !store.isFeatured(packageID:p.id),let live=store.package(for:p.id),
+              live.id==p.id,live.name==p.name else{
+            store.error="组件已变化或不可删除，请返回组件库重新确认。";return
+        }
+        do{
+            try store.deletePackage(live.id)
+            noticeCreatedID=nil
+            notice="已删除「"+live.name+"」。"
+            normalizeFocus()
+        }catch{store.error=error.localizedDescription}
+    }
+    private func askReset(_ p:ComponentPackage){
+        guard let live=actionTarget(p,featured:true) else{return}
+        pendingReset=live;resetPresented=true
+    }
+    private func confirmReset(_ p:ComponentPackage){
+        guard store.isFeatured(packageID:p.id),let live=store.package(for:p.id),
+              live.id==p.id,live.name==p.name else{
+            store.error="组件已变化或不可重置，请返回组件库重新确认。";return
+        }
+        do{try store.resetFeatured(packageID:live.id)}catch{store.error=error.localizedDescription}
+    }
+    private func validDrag(_ drag:LibraryDeleteDrag)->Bool{
+        // Re-check on every event so a data refresh or a second touch
+        // cannot race a delayed SwiftUI onChange cancellation callback.
+        libraryDialogIdle && !grid && !deckMoving && centeredID==drag.id &&
+        visibleIDs==drag.order && filter==drag.filter && sort==drag.sort && search==drag.search &&
+        !store.isFeatured(packageID:drag.id) && store.package(for:drag.id)?.name==drag.name
+    }
+    private func handleDrag(_ p:ComponentPackage,event:LibraryDragEvent,viewport:CGRect){
+        let target=deleteTarget(viewport)
+        switch event{
+        case .began(let point):
+            guard dragging==nil,libraryDialogIdle,!grid,!deckMoving,centeredID==p.id,
+                  visibleIDs.contains(p.id),!store.isFeatured(packageID:p.id),
+                  let live=store.package(for:p.id) else{return}
+            searching=false
+            UIImpactFeedbackGenerator(style:.medium).impactOccurred()
+            withAnimation(reducedMotion ? nil:.easeOut(duration:0.18)){
+                dragging=LibraryDeleteDrag(id:live.id,name:live.name,order:visibleIDs,
+                    filter:filter,sort:sort,search:search,point:point,overTarget:false)
+            }
+        case .moved(let point):
+            guard var current=dragging,current.id==p.id else{return}
+            guard validDrag(current) else{dismissDrag();return}
+            let over=target.contains(point)
+            if over != current.overTarget{UISelectionFeedbackGenerator().selectionChanged()}
+            current.point=point;current.overTarget=over
+            // Keep the preview directly under the gesture without spring
+            // lag or interpolation. Only hover state has a visual accent.
+            dragging=current
+        case .ended(let point):
+            guard let current=dragging,current.id==p.id else{return}
+            let dropped=validDrag(current) && target.contains(point)
+            dismissDrag()
+            if dropped{askDelete(p)}
+        case .cancelled:
+            if dragging?.id==p.id{dismissDrag()}
+        }
+    }
+    @ViewBuilder private func deletionOverlay(viewport:CGRect)->some View{
+        if let drag=dragging,let p=store.package(for:drag.id){
+            let target=deleteTarget(viewport)
+            let local=CGPoint(x:drag.point.x-viewport.minX,y:drag.point.y-viewport.minY)
+            let pitch:CGFloat=136/338
+            let w=(isWidePackage(p) ? 338:158)*pitch
+            let h:CGFloat=158*pitch
+            let ink=drag.overTarget ? Color.white:Color.red
+            ZStack{
+                // The destination is intentionally in the visible safe
+                // area above the tab bar, independent of scroll position.
+                HStack(spacing:10){
+                    Image(systemName:drag.overTarget ? "trash.fill":"trash").font(.title2.weight(.medium))
+                    VStack(alignment:.leading,spacing:3){
+                        Text(drag.overTarget ? "松手，确认删除":"拖到这里删除")
+                            .font(.callout.weight(.semibold))
+                        Text("拖出此区域可取消").font(.caption)
+                    }
+                }.foregroundStyle(ink)
+                    .frame(width:target.width,height:target.height)
+                    .background(drag.overTarget ? Color.red:Color(uiColor:.systemBackground),in:RoundedRectangle(cornerRadius:22))
+                    .overlay{RoundedRectangle(cornerRadius:22).strokeBorder(Color.red.opacity(drag.overTarget ? 0:0.45),style:StrokeStyle(lineWidth:1.5,dash:[5,4]))}
+                    .shadow(color:.black.opacity(0.13),radius:12,y:4)
+                    .position(x:target.midX-viewport.minX,y:target.midY-viewport.minY)
+                    .animation(reducedMotion ? nil:.easeOut(duration:0.16),value:drag.overTarget)
+                    .accessibilityIdentifier("library.deleteTarget")
+                // The lifted, genuine still preview retains its own family
+                // ratio. No new shell and no mutable render/publication.
+                LibraryFlowArtwork(store:store,package:p,squareWidth:158*pitch,wideWidth:338*pitch)
+                    .equatable().frame(width:w,height:h)
+                    .opacity(drag.overTarget ? 0.85:1)
+                    .shadow(color:.black.opacity(0.24),radius:11,y:7)
+                    .position(x:max(w/2,min(viewport.width-w/2,local.x)),
+                              y:max(h/2,min(viewport.height-h/2,local.y-h/2-13)))
+                    .accessibilityHidden(true)
+            }
+            .transition(reducedMotion ? .identity:.opacity)
+            .allowsHitTesting(false)
+        }
+    }
     var body:some View{
         GeometryReader{screen in
+        let viewport=screen.frame(in:.global)
         VStack(spacing:0){
-            header
+            header.disabled(dragging != nil).allowsHitTesting(dragging==nil)
             ScrollViewReader{proxy in
                 ScrollView{
                     LazyVStack(alignment:.leading,spacing:10){
                         Color.clear.frame(height:1).id(top).accessibilityHidden(true)
                         if let message=store.error{ErrorBanner(message:message,dismiss:{store.error=nil})}
-                        if let notice{noticeRow(notice)}
+                        if let notice,(noticeCreatedID.map{store.package(for:$0) != nil} ?? true){noticeRow(notice)}
                         if visiblePackages.isEmpty{
                             ContentUnavailableView(allPackages.isEmpty ? "还没有组件":"没有匹配的组件",
                                                    systemImage:allPackages.isEmpty ? "square.grid.2x2":"magnifyingglass",
@@ -348,7 +548,7 @@ private struct LibraryPage:View{
                                     .buttonStyle(.glass).controlSize(.regular)
                             }
                         }else{
-                            collection(visiblePackages,viewport:screen.size)
+                            collection(visiblePackages,viewport:viewport)
                             if !grid,let edition=focusedStyle{
                                 LibraryEditionNote(edition:edition)
                                     .padding(.top,max(22,min(45,screen.size.height*0.048)))
@@ -357,13 +557,36 @@ private struct LibraryPage:View{
                         }
                     }.padding(.horizontal,18).padding(.top,grid ? 12:3).padding(.bottom,grid ? 90:28)
                 }.scrollDismissesKeyboard(.interactively)
-                    .onChange(of:filter){_,_ in normalizeFocus();proxy.scrollTo(top,anchor:.top)}
-                    .onChange(of:sort){_,_ in normalizeFocus();proxy.scrollTo(top,anchor:.top)}
-                    .onChange(of:search){_,_ in normalizeFocus();proxy.scrollTo(top,anchor:.top)}
+                    .onChange(of:filter){_,_ in if dragging != nil{dismissDrag()};normalizeFocus();proxy.scrollTo(top,anchor:.top)}
+                    .onChange(of:sort){_,_ in if dragging != nil{dismissDrag()};normalizeFocus();proxy.scrollTo(top,anchor:.top)}
+                    .onChange(of:search){_,_ in if dragging != nil{dismissDrag()};normalizeFocus();proxy.scrollTo(top,anchor:.top)}
                     .onChange(of:visibleIDs){_,_ in normalizeFocus()}
             }
         }
+        .overlay{deletionOverlay(viewport:viewport)}
         }
+        .onDisappear{dismissDrag()}
+        .onChange(of:scenePhase){_,phase in if phase != .active{dismissDrag()}}
+        .onChange(of:store.packages.map(\.id)){_,ids in
+            if let id=noticeCreatedID,!ids.contains(id){notice=nil;noticeCreatedID=nil}
+        }
+        .onChange(of:visibleIDs){_,_ in
+            if dragging != nil{dismissDrag()}
+        }
+        .onChange(of:centeredID){_,_ in if dragging != nil{dismissDrag()}}
+        .onChange(of:deckMoving){_,moving in if moving,dragging != nil{dismissDrag()}}
+        .onChange(of:grid){_,_ in if dragging != nil{dismissDrag()}}
+        .onChange(of:libraryDialogIdle){_,idle in if !idle,dragging != nil{dismissDrag()}}
+        .confirmationDialog("删除组件？",isPresented:$deletionPresented,titleVisibility:.visible,presenting:pendingDeletion){p in
+            Button("删除",role:.destructive){confirmDeletion(p)}
+            Button("取消",role:.cancel){}
+        }message:{p in Text("「"+p.name+"」\n"+componentDeletionMessage)}
+        .onChange(of:deletionPresented){_,open in if !open{pendingDeletion=nil}}
+        .confirmationDialog("恢复内置组件的默认设计？",isPresented:$resetPresented,titleVisibility:.visible,presenting:pendingReset){p in
+            Button("重置为默认设计",role:.destructive){confirmReset(p)}
+            Button("取消",role:.cancel){}
+        }message:{p in Text("「"+p.name+"」\n"+featuredResetMessage)}
+        .onChange(of:resetPresented){_,open in if !open{pendingReset=nil}}
         .background{LibraryPagePaper(edition:focusedStyle).ignoresSafeArea()}
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -392,6 +615,7 @@ private struct LibraryPage:View{
             HStack(alignment:.center,spacing:8){
                 HostPageTitle(title:"组件库",subtitle:shelfCount)
                 Button{
+                    guard dragging==nil,libraryDialogIdle else{return}
                     searching=false
                     withAnimation(transitionAnimation){
                         grid.toggle()
@@ -403,7 +627,10 @@ private struct LibraryPage:View{
                         .font(.body.weight(.medium)).foregroundStyle(shelfControlInk).frame(width:24,height:24)
                 }.buttonStyle(.glass).frame(minWidth:44,minHeight:44)
                     .accessibilityIdentifier("library.viewMode").accessibilityLabel(grid ? "卡片视图":"网格视图")
-                Button{searching=false;showAdd=true}label:{
+                Button{
+                    guard dragging==nil,libraryDialogIdle else{return}
+                    searching=false;showAdd=true
+                }label:{
                     Image(systemName:"plus").font(.title3.weight(.medium)).foregroundStyle(shelfControlInk).frame(width:28,height:28)
                 }.buttonStyle(.glass).controlSize(.regular).frame(minWidth:44,minHeight:44)
                     .accessibilityLabel("新建或导入组件")
@@ -423,7 +650,7 @@ private struct LibraryPage:View{
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .submitLabel(.search).accessibilityIdentifier("library.search")
             if !search.isEmpty{
-                Button{search=""}label:{Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary).frame(width:34,height:34)}
+                Button{if dragging==nil,libraryDialogIdle{search=""}}label:{Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary).frame(width:34,height:34)}
                     .buttonStyle(.plain).accessibilityLabel("清空搜索")
             }
         }.padding(.horizontal,12).frame(minWidth:120,minHeight:44)
@@ -432,7 +659,10 @@ private struct LibraryPage:View{
     private var sizeMenu:some View{
         Menu{
             ForEach(LibraryFilter.allCases){f in
-                Button{searching=false;withAnimation(transitionAnimation){filter=f}}label:{
+                Button{
+                    guard dragging==nil,libraryDialogIdle else{return}
+                    searching=false;withAnimation(transitionAnimation){filter=f}
+                }label:{
                     if filter==f{Label(f.title,systemImage:"checkmark")}
                     else{Text(f.title)}
                 }
@@ -446,7 +676,10 @@ private struct LibraryPage:View{
     private var sortMenu:some View{
         Menu{
             ForEach(LibrarySort.allCases){value in
-                Button{searching=false;withAnimation(transitionAnimation){sort=value}}label:{
+                Button{
+                    guard dragging==nil,libraryDialogIdle else{return}
+                    searching=false;withAnimation(transitionAnimation){sort=value}
+                }label:{
                     if value==sort{Label(value.title,systemImage:"checkmark")}
                     else{Text(value.title)}
                 }
@@ -460,15 +693,18 @@ private struct LibraryPage:View{
         HStack(spacing:9){
             Image(systemName:"checkmark.circle.fill").foregroundStyle(.green)
             Text(text).font(.footnote);Spacer(minLength:4)
-            Button{notice=nil}label:{Image(systemName:"xmark").font(.caption).frame(minWidth:44,minHeight:44)}
-                .buttonStyle(.plain).accessibilityLabel("关闭创建提示")
+            Button{if dragging==nil{notice=nil;noticeCreatedID=nil}}label:{Image(systemName:"xmark").font(.caption).frame(minWidth:44,minHeight:44)}
+                .buttonStyle(.plain).accessibilityLabel("关闭提示")
         }.padding(.leading,12).background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:15))
     }
-    @ViewBuilder private func collection(_ packages:[ComponentPackage],viewport:CGSize)->some View{
+    @ViewBuilder private func collection(_ packages:[ComponentPackage],viewport:CGRect)->some View{
         if grid{
             LazyVGrid(columns:[GridItem(.adaptive(minimum:145),spacing:14,alignment:.top)],spacing:17){
                 ForEach(packages){p in
-                    Button{centeredID=p.id;open(p)}label:{
+                    Button{
+                        guard dragging==nil,libraryDialogIdle else{return}
+                        centeredID=p.id;open(p)
+                    }label:{
                         LibraryBareCard(store:store,package:p,width:156,height:148,selected:false,focused:true,compact:true)
                             .accessibilityHidden(true)
                     }.buttonStyle(.plain)
@@ -476,17 +712,31 @@ private struct LibraryPage:View{
                         .accessibilityHint("打开组件详情")
                         .accessibilityValue(libraryIdentityDescription(store:store,package:p))
                         .accessibilityAddTraits(.isButton)
+                        .accessibilityActions{
+                            if store.isFeatured(packageID:p.id){
+                                Button("重置「"+p.name+"」为默认设计"){askReset(p)}
+                            }else{Button("删除「"+p.name+"」"){askDelete(p)}}
+                        }
+                        .contextMenu{
+                            if store.isFeatured(packageID:p.id){
+                                Button("重置为默认设计",systemImage:"arrow.counterclockwise"){askReset(p)}
+                            }else{
+                                Button("删除组件",systemImage:"trash",role:.destructive){askDelete(p)}
+                            }
+                        }
                         .frame(maxWidth:.infinity)
                 }
             }.padding(.top,10).transition(reducedMotion ? .identity:.opacity)
         }else{
             LibraryCoverFlow(store:store,packages:packages,selection:$centeredID,moving:$deckMoving,
-                             viewport:viewport,onBeginNavigation:prepareFlowNavigation,onOpen:open)
+                             viewport:viewport.size,draggingID:dragging?.id,onBeginNavigation:prepareFlowNavigation,onOpen:open,
+                             onDrag:{p,event in handleDrag(p,event:event,viewport:viewport)},onDelete:askDelete,onReset:askReset)
                 .padding(.horizontal,-18)
         }
     }
     private func openCreated(_ packageID:UUID,advanced:Bool){
         guard let p=store.package(for:packageID) else{return}
+        noticeCreatedID=p.id
         notice="已创建「"+p.name+"」。"
         searching=false
         withAnimation(transitionAnimation){
@@ -623,8 +873,12 @@ private struct LibraryCoverFlow:View{
     @Binding var selection:UUID?
     @Binding var moving:Bool
     let viewport:CGSize
+    let draggingID:UUID?
     let onBeginNavigation:()->Void
     let onOpen:(ComponentPackage)->Void
+    let onDrag:(ComponentPackage,LibraryDragEvent)->Void
+    let onDelete:(ComponentPackage)->Void
+    let onReset:(ComponentPackage)->Void
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.colorScheme) private var colorScheme
     @State private var physicalID:UUID?
@@ -645,6 +899,17 @@ private struct LibraryCoverFlow:View{
     }
     private var alignment:Alignment{.init(selected:selection,physical:physicalID,requested:requestedID,scrolling:scrolling)}
     private var ready:Bool{!scrolling && requestedID==nil && selection != nil && physicalID==selection}
+    private func confirmedCenter(_ p:ComponentPackage)->Bool{
+        ready && !moving && physicalID==p.id && selection==p.id
+    }
+    private func dispatchDrag(_ p:ComponentPackage,_ event:LibraryDragEvent){
+        switch event{
+        case .began,.moved,.ended:
+            guard confirmedCenter(p) else{onDrag(p,.cancelled);return}
+            onDrag(p,event)
+        case .cancelled:onDrag(p,.cancelled)
+        }
+    }
     // Names belong to the physically settled card only. The common
     // real-widget preview scale makes the stage height identical for both
     // families, so no title ever has to follow a family-dependent resize.
@@ -697,7 +962,7 @@ private struct LibraryCoverFlow:View{
         return ThemeColor.color(resolved ?? spec.fallback.text ?? "#DBEAF8")
     }
     private func navigate(_ id:UUID,with proxy:ScrollViewProxy){
-        guard ready,!moving,packages.contains(where:{$0.id==id}),id != physicalID else{return}
+        guard draggingID==nil,ready,!moving,packages.contains(where:{$0.id==id}),id != physicalID else{return}
         // Remove the old name before the first programmatic movement frame.
         hideTitle()
         onBeginNavigation()
@@ -738,6 +1003,7 @@ private struct LibraryCoverFlow:View{
                                 let rightArtWidth=i+1<widths.count ? widths[i+1]:artWidth
                                 ZStack{
                                     Button{
+                                        guard draggingID==nil else{return}
                                         if centered && ready && !moving{onOpen(p)}
                                         else{navigate(p.id,with:scroll)}
                                     }label:{
@@ -753,8 +1019,32 @@ private struct LibraryCoverFlow:View{
                                     .accessibilityElement(children:.ignore)
                                     .accessibilityLabel(p.name)
                                     .accessibilityValue(libraryIdentityDescription(store:store,package:p))
-                                    .accessibilityHint(centered ? "打开组件详情":"移到中心")
+                                    .accessibilityHint(centered ? (store.isFeatured(packageID:p.id) ? "打开组件详情":"打开详情；长按后可拖动删除"):"移到中心")
                                     .accessibilityAddTraits(centered ? [.isSelected,.isButton]:.isButton)
+                                    .accessibilityActions{
+                                        if confirmedCenter(p),draggingID==nil{
+                                            if store.isFeatured(packageID:p.id){
+                                                Button("重置「"+p.name+"」为默认设计"){
+                                                    if confirmedCenter(p),draggingID==nil{onReset(p)}
+                                                }
+                                            }else{
+                                                Button("删除「"+p.name+"」"){
+                                                    if confirmedCenter(p),draggingID==nil{onDelete(p)}
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .overlay{
+                                        if !store.isFeatured(packageID:p.id){
+                                            LibraryHoldDrag(onTap:{
+                                                guard draggingID==nil else{return}
+                                                if centered && ready && !moving{onOpen(p)}
+                                                else{navigate(p.id,with:scroll)}
+                                            },onEvent:{event in dispatchDrag(p,event)})
+                                                .accessibilityHidden(true)
+                                        }
+                                    }
+                                    .opacity(draggingID==p.id ? 0.26:1)
                                     .visualEffect{content,geometry in
                                         let center=geometry.frame(in:.global).midX
                                         let raw=(center-stageMidX)/stepWidth
@@ -872,7 +1162,7 @@ private struct LibraryCoverFlow:View{
                     }
 
                 Button{
-                    if let selectedPackage,ready,!moving,selectedPackage.id==physicalID{onOpen(selectedPackage)}
+                    if let selectedPackage,ready,!moving,draggingID==nil,selectedPackage.id==physicalID{onOpen(selectedPackage)}
                 }label:{
                     Text("编辑组件").font(.subheadline.weight(.medium))
                         .foregroundStyle(ready && !moving
@@ -882,7 +1172,12 @@ private struct LibraryCoverFlow:View{
                 }.buttonStyle(.glass)
                     .controlSize(.regular)
                     .accessibilityLabel(selectedPackage.map{"编辑"+$0.name} ?? "编辑组件")
-                    .disabled(!ready || moving)
+                    .disabled(!ready || moving || draggingID != nil)
+                if let p=selectedPackage,!store.isFeatured(packageID:p.id),ready,!moving{
+                    Label("长按卡片，拖动即可删除",systemImage:"hand.draw")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
             }
             // Native widget scale/stride are unchanged. Use the previously
             // empty stage margin for an editorial note outside the scroller.
@@ -2229,12 +2524,12 @@ private struct InstanceDetailPage:View{
                         Button("重置为默认设计",role:.destructive){run{try store.resetFeatured(packageID:p.id)}}
                         Button("取消",role:.cancel){}
                     }message:{
-                        Text("恢复此内置组件的默认声明、外观与自定义参数。保留当前名称、原桌面身份、本机月薪、班表、已选城市及全局值；不影响其他组件。")
+                        Text(featuredResetMessage)
                     }
                     .confirmationDialog("删除组件？",isPresented:$delete,titleVisibility:.visible){
                         Button("删除",role:.destructive){run{try store.deletePackage(p.id);dismiss()}}
                         Button("取消",role:.cancel){}
-                    }message:{Text("删除会先发送安全墓碑，再移除本机定义和私人配置。若本地共享无法发送则保留原组件。iOS 可能暂存已归档画面；请移除桌面旧组件，扩展完成清理后记录实际回执。")}
+                    }message:{Text(componentDeletionMessage)}
                     .confirmationDialog("导出包定义？",isPresented:$exportConfirm,titleVisibility:.visible){
                         Button("导出"){run{document=WidgetPackageDocument(data:try PackageImport.encoded(p));exporting=true}}
                         Button("取消",role:.cancel){}

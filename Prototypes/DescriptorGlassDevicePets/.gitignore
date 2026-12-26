@@ -1,0 +1,6 @@
+input/
+helper/
+build*/
+*.log
+*.png
+!Resources/AnimalFrames/.gitkeep

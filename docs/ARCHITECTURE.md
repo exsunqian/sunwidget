@@ -1,5 +1,9 @@
 # SunWidget 最新架构设计
 
+### 动物原素材 × 三材质真实桌面回归
+
+`Prototypes/DescriptorGlassDevicePets` 从用户此前原 SWT 生成 64 张透明 RGBA 前景帧，适配互斥遮罩；三种中号组件覆盖小猪、企鹅、水獭 × 普通、透明、折射玻璃。既有 0.6.0 不被覆盖。候选构建、签名与独立安装通过，视觉回归仍须实体手机。原包/个人参数不公开；代码和复现说明见[回归实验](../Prototypes/DescriptorGlassDevicePets/REGRESSION.md)。
+
 ### 独立真机玻璃／连续动效／实时计时验证通过（2026-12-26）
 
 Style 2 真机在 fullColor 下独立呈现壁纸折射，三种材质连续遮罩动画均通过。Style 2 普通 Text 计时冻结，但 Color.primary + Text 遮罩的两种计时正常，Style 0/1 直接计时正常。本次结论以独立 Debug 实验为限，不代表生产或 App Store 审核通过。建议分离三种 widget kind，玻璃数据据实使用遮罩与连续动画；待后续独立集成和真机回归。详见[最终实机验收](../Prototypes/DescriptorGlassDeviceMaskedTimer/DEVICE-EXPERIMENT.md#最终实机验收2026-12-26-0909北京时间)。

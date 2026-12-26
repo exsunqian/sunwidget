@@ -12,6 +12,76 @@ private struct BackupDocument:FileDocument{
     func fileWrapper(configuration:WriteConfiguration)throws->FileWrapper{FileWrapper(regularFileWithContents:data)}
 }
 
+private struct BackupPreviewPresentation:Identifiable {
+    let id=UUID()
+    let value:ProjectArchive.Preview
+}
+
+// The preview owns its presentation and second confirmation. Navigation actions
+// stay in the sheet's safe-area chrome, never inside the host's scrollable form
+// or behind its floating Dock. Long lists and large Dynamic Type scroll alone.
+@MainActor private struct BackupPreviewSheet:View {
+    let preview:ProjectArchive.Preview
+    @Binding var busy:Bool
+    @Binding var status:String
+    let onCancel:()->Void
+    let onRestore:()->Void
+    @State private var confirmRestore=false
+
+    private var isPrivate:Bool{preview.source.privacy == .privateLocal}
+    private var isProject:Bool{preview.source.scope == .project}
+    private var impact:String{
+        if isPrivate && isProject{return "将恢复所列组件的私密值。同名全局值和共享班表也会影响其他引用它们的组件。不会删除其他组件。"}
+        if isPrivate{return "将恢复该组件的定义、外观及私密设置；继承值仍随本机全局配置。不会删除其他组件。"}
+        return "只改定义和外观，保留本机已有的个人配置。不会删除其他组件。"
+    }
+    var body:some View{
+        NavigationStack{
+            ScrollView{
+                VStack(alignment:.leading,spacing:16){
+                    Label(isProject ? "全部组件":"单个组件",systemImage:isProject ? "square.stack.3d.up":"square")
+                        .font(.headline).accessibilityIdentifier("backup.preview.scope")
+                    Text(isPrivate ? "本机私密备份":"设计备份").font(.subheadline).foregroundStyle(.secondary)
+                    Text("新增 \(preview.adds) 个 · 已有 \(preview.updates) 个")
+                        .font(.title3.weight(.semibold)).accessibilityIdentifier("backup.preview.summary")
+                    if !isProject,let item=preview.source.items.first{
+                        Text(item.package.name).font(.title2.weight(.medium)).accessibilityIdentifier("backup.preview.component")
+                    }
+                    Label(impact,systemImage:"info.circle")
+                        .font(.subheadline).foregroundStyle(.primary)
+                        .accessibilityIdentifier("backup.preview.impact")
+                        .frame(maxWidth:.infinity,alignment:.leading)
+                        .padding(14).background(.thinMaterial,in:RoundedRectangle(cornerRadius:14))
+                    if isProject{
+                        Text("包含的组件（\(preview.source.items.count)）").font(.headline)
+                        ForEach(preview.source.items,id:\.package.id){item in
+                            Label(item.package.name,systemImage:"square").font(.body)
+                                .frame(maxWidth:.infinity,alignment:.leading)
+                        }
+                    }
+                    if busy{ProgressView("正在恢复…").frame(maxWidth:.infinity)}
+                    if !status.isEmpty{Text(status).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("backup.preview.status")}
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(20)
+            }.navigationTitle("恢复预览").navigationBarTitleDisplayMode(.inline)
+                .toolbar{
+                    ToolbarItem(placement:.cancellationAction){
+                        Button("取消",action:onCancel).disabled(busy).accessibilityIdentifier("backup.preview.cancel")
+                    }
+                    ToolbarItem(placement:.confirmationAction){
+                        Button("恢复…"){confirmRestore=true}.fontWeight(.semibold).tint(.red)
+                            .disabled(busy).accessibilityLabel("确认恢复…").accessibilityIdentifier("backup.review")
+                    }
+                }
+        }.presentationDetents([.large]).interactiveDismissDisabled(busy)
+            .alert("恢复预览中列出的组件？",isPresented:$confirmRestore){
+                Button("应用这份备份",role:.destructive,action:onRestore)
+                Button("取消",role:.cancel){}
+            }message:{
+                Text(impact+" 仅确认后才会写入。")
+            }
+    }
+}
+
 @MainActor struct BackupCenter:View {
     @ObservedObject var store:HostStore
     @State private var selection:UUID?
@@ -19,12 +89,11 @@ private struct BackupDocument:FileDocument{
     @State private var importing=false
     @State private var exporting=false
     @State private var confirmPrivate=false
-    @State private var confirmRestore=false
     @State private var confirmDelete=false
     @State private var doc:BackupDocument?
     @State private var type:UTType = .sunBackup
     @State private var fileName="SunWidget"
-    @State private var preview:ProjectArchive.Preview?
+    @State private var preview:BackupPreviewPresentation?
     @State private var status=""
     @State private var ids:[UUID]=[]
     @State private var removing:UUID?
@@ -35,7 +104,7 @@ private struct BackupDocument:FileDocument{
                 Picker("范围",selection:$selection){
                     Text("全部组件").tag(nil as UUID?)
                     ForEach(store.packages){p in Text(p.name).tag(Optional(p.id))}
-                }
+                }.accessibilityIdentifier("backup.scope")
                 Button("导出设计备份"){exportDesign()}.accessibilityIdentifier("backup.export")
                 Button("保存本机私密备份"){confirmPrivate=true}.accessibilityIdentifier("backup.private")
                 Text("设计备份包含名称、素材、模板默认值和外观。请先检查自己写入的内容。工资、班表、地区和实际参数值不会导出。").font(.footnote)
@@ -57,15 +126,6 @@ private struct BackupDocument:FileDocument{
                 }
                 Text("先预览，再决定是否恢复。同身份的组件会更新，不在备份中的组件保留。").font(.footnote)
             }
-            if let preview{
-                Section("恢复预览"){
-                    Text("新增 \(preview.adds) 个 · 已有 \(preview.updates) 个")
-                    ForEach(preview.source.items,id:\.package.id){item in Text(item.package.name)}
-                    Text(preview.source.privacy == .privateLocal ? "将恢复所列组件的私密值；若为全部组件，还会替换同名全局值和共享班表，影响所有引用它们的组件（包括未列入备份的组件）。" : "只改定义和外观，保留本机已有的个人配置。")
-                    Button("确认恢复…"){confirmRestore=true}.accessibilityIdentifier("backup.review")
-                    Button("取消预览"){self.preview=nil}
-                }
-            }
             Section("故障反馈"){
                 Button("导出脱敏诊断"){exportDiagnostic()}.accessibilityIdentifier("backup.diagnostic")
                 Text("只有组件与发布队列等计数，不包含名称、参数、位置、设备或组件标识。不会自动发送。").font(.footnote)
@@ -78,13 +138,13 @@ private struct BackupDocument:FileDocument{
             Button("仅保存到这台设备"){savePrivate()}
             Button("取消",role:.cancel){}
         }message:{Text("可能包含工资、班表、地区及自定义值。仅保存在 App 内，不进入文件共享或系统备份；不能换机迁移，卸载 App 会丢失。")}
-        .confirmationDialog("恢复预览中列出的组件？",isPresented:$confirmRestore,titleVisibility:.visible){
-            Button("应用这份备份",role:.destructive){restore()}
-            Button("取消",role:.cancel){}
-        }message:{
-            if preview?.source.privacy == .privateLocal && preview?.source.scope == .project {
-                Text("已有组件的私密值将按预览恢复。同名全局值和共享班表也会影响其他引用它们的组件。不会删除其他组件。")
-            }else{Text("仅确认后才会写入。已有同身份组件将按预览更新，未列出的组件不删除。")}
+        .sheet(item:$preview,onDismiss:{
+            if status=="预览完成，尚未写入"{status="已取消预览，未改动组件"}
+        }){session in
+            BackupPreviewSheet(preview:session.value,busy:$busy,status:$status,onCancel:{
+                guard !busy,preview?.id==session.id else{return}
+                preview=nil
+            },onRestore:{restore(session)})
         }
         .confirmationDialog("删除这份本机备份？",isPresented:$confirmDelete,titleVisibility:.visible){
             Button("删除备份",role:.destructive){guard let removing else{return};do{try BackupVault.device().remove(removing);reloadList();preview=nil;status="备份已删除，组件未改动"}catch{status=error.localizedDescription}}
@@ -98,7 +158,7 @@ private struct BackupDocument:FileDocument{
                     let data=try AtomicFiles.read(url,maxBytes:ProjectArchive.limit)
                     let state=try HostRepository.backupSnapshot(),archive=try ProjectArchive.read(data,localPrivate:false)
                     return try (copy ? archive.asNewComponent(in:state):archive).preview(state)
-                }then:{preview=$0;status="预览完成，尚未写入"}
+                }then:{preview=BackupPreviewPresentation(value:$0);status="预览完成，尚未写入"}
             }else if case .failure(let e)=result {status=e.localizedDescription}
         }
         .fileExporter(isPresented:$exporting,document:doc,contentType:type,defaultFilename:fileName){result in
@@ -115,6 +175,12 @@ private struct BackupDocument:FileDocument{
     private func exportDesign(){let id=selection;run{try ProjectArchive.capture(HostRepository.backupSnapshot(),only:id,privacy:.designs).data()}then:{doc=BackupDocument($0);type = .sunBackup;fileName="SunWidget-设计";exporting=true}}
     private func exportDiagnostic(){run{try WidgetCodec.encoder().encode(BackupDiagnostic(HostRepository.backupSnapshot()))}then:{doc=BackupDocument($0);type = .json;fileName="SunWidget-诊断";exporting=true}}
     private func savePrivate(){let id=selection;run{try BackupVault.device().save(ProjectArchive.capture(HostRepository.backupSnapshot(),only:id,privacy:.privateLocal).data())}then:{_ in reloadList();status="私密备份已保存到本机"}}
-    private func loadLocal(_ id:UUID){preview=nil;let copy=asCopy;run{let state=try HostRepository.backupSnapshot(),archive=try ProjectArchive.read(BackupVault.device().read(id),localPrivate:true);return try (copy ? archive.asNewComponent(in:state):archive).preview(state)}then:{preview=$0;status="预览完成，尚未写入"}}
-    private func restore(){guard let p=preview else{return};run{try HostRepository.update{state in state=try p.apply(to:state)}}then:{_ in preview=nil;store.refresh();status="已恢复，未删除其他组件"}}
+    private func loadLocal(_ id:UUID){preview=nil;let copy=asCopy;run{let state=try HostRepository.backupSnapshot(),archive=try ProjectArchive.read(BackupVault.device().read(id),localPrivate:true);return try (copy ? archive.asNewComponent(in:state):archive).preview(state)}then:{preview=BackupPreviewPresentation(value:$0);status="预览完成，尚未写入"}}
+    private func restore(_ session:BackupPreviewPresentation){
+        guard !busy,preview?.id==session.id else{return}
+        let candidate=session.value
+        run{try HostRepository.update{state in state=try candidate.apply(to:state)}}then:{_ in
+            store.refresh();status="已恢复，未删除其他组件";preview=nil
+        }
+    }
 }

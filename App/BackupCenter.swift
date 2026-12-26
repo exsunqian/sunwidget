@@ -61,7 +61,7 @@ private struct BackupDocument:FileDocument{
                 Section("恢复预览"){
                     Text("新增 \(preview.adds) 个 · 已有 \(preview.updates) 个")
                     ForEach(preview.source.items,id:\.package.id){item in Text(item.package.name)}
-                    Text(preview.source.privacy == .privateLocal ? "将恢复所列组件的私密值；若为全部组件，还会合入备份的全局参数并恢复共享班表。" : "只改定义和外观，保留本机已有的个人配置。")
+                    Text(preview.source.privacy == .privateLocal ? "将恢复所列组件的私密值；若为全部组件，还会替换同名全局值和共享班表，影响所有引用它们的组件（包括未列入备份的组件）。" : "只改定义和外观，保留本机已有的个人配置。")
                     Button("确认恢复…"){confirmRestore=true}.accessibilityIdentifier("backup.review")
                     Button("取消预览"){self.preview=nil}
                 }
@@ -77,11 +77,15 @@ private struct BackupDocument:FileDocument{
         .confirmationDialog("保存包含私人设置的本机备份？",isPresented:$confirmPrivate,titleVisibility:.visible){
             Button("仅保存到这台设备"){savePrivate()}
             Button("取消",role:.cancel){}
-        }message:{Text("可能包含工资、班表、地区及自定义值。仅保存在 App 内，不进入文件共享或系统备份；卸载 App 会丢失。")}
+        }message:{Text("可能包含工资、班表、地区及自定义值。仅保存在 App 内，不进入文件共享或系统备份；不能换机迁移，卸载 App 会丢失。")}
         .confirmationDialog("恢复预览中列出的组件？",isPresented:$confirmRestore,titleVisibility:.visible){
             Button("应用这份备份",role:.destructive){restore()}
             Button("取消",role:.cancel){}
-        }message:{Text("仅确认后才会写入。已有同身份组件将按预览更新，未列出的组件不删除。")}
+        }message:{
+            if preview?.source.privacy == .privateLocal && preview?.source.scope == .project {
+                Text("已有组件的私密值将按预览恢复。同名全局值和共享班表也会影响其他引用它们的组件。不会删除其他组件。")
+            }else{Text("仅确认后才会写入。已有同身份组件将按预览更新，未列出的组件不删除。")}
+        }
         .confirmationDialog("删除这份本机备份？",isPresented:$confirmDelete,titleVisibility:.visible){
             Button("删除备份",role:.destructive){guard let removing else{return};do{try BackupVault.device().remove(removing);reloadList();preview=nil;status="备份已删除，组件未改动"}catch{status=error.localizedDescription}}
             Button("取消",role:.cancel){}

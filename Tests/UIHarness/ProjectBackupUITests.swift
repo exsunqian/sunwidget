@@ -19,6 +19,8 @@ final class ProjectBackupUITests:XCTestCase{
         let confirm=app.buttons["backup.review"]
         if !confirm.isHittable{app.swipeUp()}
         XCTAssertTrue(confirm.waitForExistence(timeout:8));confirm.tap()
+        let notice=app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@", "也会影响其他引用它们的组件")).firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout:6))
         let apply=app.buttons["应用这份备份"];XCTAssertTrue(apply.waitForExistence(timeout:5));apply.tap()
         let success=app.staticTexts["已恢复，未删除其他组件"]
         XCTAssertTrue(success.waitForExistence(timeout:12) || app.staticTexts["backup.status"].label=="已恢复，未删除其他组件")

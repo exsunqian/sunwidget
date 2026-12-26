@@ -91,6 +91,11 @@ import Foundation
         for item in try vault.entries() where item != stored{try vault.remove(item)}
         try vault.remove(stored);try ok(try vault.entries().isEmpty,"private archive delete")
         try ok(try disk.load()==baseline,"private archive delete does not modify live state")
+        let file=dir.appendingPathComponent("host-state.json"),before=try Data(contentsOf:file)
+        var invalid=baseline;invalid.instances.append(baseline.instances[0])
+        reject("real disk precommit refuses invalid restored state"){try disk.save(invalid)}
+        try ok(try Data(contentsOf:file)==before,"original host-state bytes unchanged after refused write")
+        try ok(try disk.load()==baseline,"original persisted state readable after failure")
         print("Project backup: \(count) checks passed (synthetic data only)")
     }
 }

@@ -73,3 +73,11 @@ H widgetAccentable(true)。
 禁止把 A/B/C/D/G/H 的计时或边角变化误当角色运动；逐格检查 body 与金币。F 在Mac CoreText/SwiftUI 实际以彩色渲染且毛绒仍可辨；真机能否更新未知。任何候选不允许以不透明背景板或双全身叠加冒充原玻璃。
 
 新增 Scripts/make-vector-color-probe.py、check-vector-color.swift、Resources/PetVectorPig-Regular.ttf、PetOpaqueFast-Regular.ttf；Widget/HostWidget.swift 新诊断布局，Info.plist/PBX 资源声明。build11 编译和 strict 签名通过，4.3MB。真机验证前不合生产。
+
+## Build 12 – 恢复正常三动物×三材质布局，折射候选A
+
+Build11 真机稳定7.67秒逐帧核查八格确实产生身体与币位置变化（不是计时变化）：A70/B71/C62/D67/E58/F85/G64/H67个有效RGB ROI变动。A、B、C、D、F、G、H原彩色正确显示，E仅单色轮廓诊断。这意味着 build10 的折射冻结并非所有彩色字形必然冻结，需进一步排除大小或展示层级。八格探针前景与是否显式标 Accentable 的差异也可能影响 WidgetKit 归档，因此此版本不声称静态白遮罩为唯一根因。
+
+Build12 普通和透明仍沿用 build10 ColorFullPose 单 Text，折射采用实机A成功路径的 **ProbeGlyphText + 静态纯白 mask**，不附加 widgetAccentable(false)；维持同一个 PetPose 原始彩色 sbix 原姿态，单一 Text、单层白 mask，不叠加静态动物、不重绘、不改变源帧或2秒周期。所有中号恢复 build10 三列、同字号/同正常尺寸，小号保持各自角色。水獭原叶/眼/滴水与双色10Hz雨仍通过原路线，普通自定义HEX和折射两个秒表保留。旧build11诊断布局安全备份在 revisions/build11；vector、opaque实验字体留在本地，不打包 build12。
+
+变更：Widget/HostWidget.swift 模式材质分流（明确 refractive）；Widget/Info.plist/PBX 移除仅诊断字体；App/WidgetHostApp.swift 更新说明。没有修改原资源或原素材。build-pets-v12 已编译且 strict codesign 检验通过，version12，3.3MB。仍须实机 3个中号覆盖全部9组合，逐帧确认普通/透明原动作无回退、正常尺寸折射角色真的动且雨对比正常；不可只看 RAW10。确认通过后再做长时、其他壁纸、耗电及降低动态效果等产品化测试。

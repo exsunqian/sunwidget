@@ -39,7 +39,7 @@ private struct GlassProvider: TimelineProvider {
     func getTimeline(in context:Context,completion:@escaping(Timeline<Sample>)->Void){completion(SwiftTimelineHelper.make("B9D7C9"))}
 }
 private enum AtomicFonts {
-    static let names = ["PetCoin","PetBlink","PetPulse","PetCoinFast","PetRainFast","PetBlinkFast","PetPosePig","PetPosePenguin","PetPoseOtter","PetVectorPig","PetOpaqueFast"] + (0..<4).map{"PetRain\($0)"}
+    static let names = ["PetCoin","PetBlink","PetPulse","PetCoinFast","PetRainFast","PetBlinkFast","PetPosePig","PetPosePenguin","PetPoseOtter"] + (0..<4).map{"PetRain\($0)"}
     static let ready: Bool = names.allSatisfy { name in
         let ps=name+"-Regular"
         guard let url=Bundle.main.url(forResource:ps,withExtension:"ttf") else{return false}
@@ -102,7 +102,7 @@ private struct ColorFullPose:View {
     }
 }
 private struct AtomicPet:View {
-    let tag:String;let start:Date;let side:CGFloat
+    let tag:String;let start:Date;let side:CGFloat;let refractive:Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var active:Bool {AtomicFonts.ready && !reduceMotion}
     private func part(_ name:String)->some View {PartImage(name:name,size:side)}
@@ -114,20 +114,30 @@ private struct AtomicPet:View {
                 part("rain-tones")
                     .mask{FractionalMask(name:"PetRainFast",start:start,size:side)}
             }
-            if active {ColorFullPose(tag:tag,start:start,size:side)}
-            else {part(tag+"-body")}
+            if active {
+                if refractive {
+                    // Reuse exact successful A route: same dynamic color text,
+                    // no explicit widgetAccentable(false), and white static mask.
+                    // This is still one full-pose glyph, never two pose layers.
+                    ProbeGlyphText(fontName:"PetPose"+tag.capitalized,start:start,size:side)
+                        .mask{Color.white}
+                        .accessibilityHidden(true)
+                } else {
+                    ColorFullPose(tag:tag,start:start,size:side)
+                }
+            } else {part(tag+"-body")}
         }.frame(width:side,height:side)
         .accessibilityLabel(tag)
     }
 }
 private struct Motion:View {
-    let tag:String;let start:Date;let display:CGSize
+    let tag:String;let start:Date;let display:CGSize;let refractive:Bool
     var body:some View {
         if tag=="matrix"{
             HStack(spacing:0){
-                ForEach(["pig","penguin","otter"],id:\.self){pet in AtomicPet(tag:pet,start:start,side:display.height)}
+                ForEach(["pig","penguin","otter"],id:\.self){pet in AtomicPet(tag:pet,start:start,side:display.height,refractive:refractive)}
             }.frame(width:display.width,height:display.height)
-        } else{AtomicPet(tag:tag,start:start,side:display.height)}
+        } else{AtomicPet(tag:tag,start:start,side:display.height,refractive:refractive)}
     }
 }
 private struct ProbeGlyphText:View {
@@ -140,39 +150,6 @@ private struct ProbeGlyphText:View {
             .multilineTextAlignment(.trailing).offset(x:-size*8)
             .frame(width:size,height:size).clipped()
             .environment(\.locale,Locale(identifier:"en_US_POSIX"))
-    }
-}
-private struct RefractiveColorProbe:View {
-    let anchor:Date;let side:CGFloat
-    private let captions=["A 白遮罩","B 合成组","C 绘制组","D 动态遮罩","E 轮廓","F COLR","G Overlay","H Accent"]
-    private var sbix:some View {ProbeGlyphText(fontName:"PetPosePig",start:anchor,size:side)}
-    @ViewBuilder private func view(_ n:Int)->some View{
-        switch n {
-        case 0: sbix.mask{Color.white}
-        case 1: sbix.compositingGroup()
-        case 2: sbix.drawingGroup(opaque:false,colorMode:.nonLinear)
-        case 3: sbix.mask{FractionalMask(name:"PetOpaqueFast",start:anchor,size:side)}
-        case 4: Color.orange.frame(width:side,height:side).mask{sbix}
-        case 5: ProbeGlyphText(fontName:"PetVectorPig",start:anchor,size:side)
-        case 6: Color.clear.frame(width:side,height:side).overlay{sbix}
-        default: sbix.widgetAccentable(true)
-        }
-    }
-    var body:some View {
-        VStack(spacing:2){
-            ForEach(0..<2,id:\.self){row in
-                HStack(spacing:5){
-                    ForEach(0..<4,id:\.self){col in
-                        let n=row*4+col
-                        VStack(spacing:0){
-                            view(n).frame(width:side,height:side)
-                            Text(captions[n]).font(.system(size:8,weight:.medium)).lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                        }.frame(width:side+3)
-                    }
-                }
-            }
-        }
     }
 }
 private struct Layout: View {
@@ -213,14 +190,10 @@ private struct Layout: View {
                     Text(.currentDate,format:.stopwatch(startingAt:sample.anchor,maxPrecision:.milliseconds(100)))
                         .font(.system(size:9,design:.monospaced)).lineLimit(1)
                 }.foregroundStyle(ink.opacity(0.8))
-                if style==2 && medium {
-                    RefractiveColorProbe(anchor:sample.anchor,side:max(23,min((p.size.width-28)/4,(p.size.height-49)/2)))
-                } else {
-                    Motion(tag:tag,start:sample.anchor,display:CGSize(width:w,height:h))
-                }
-                if medium && style != 2 {
+                Motion(tag:tag,start:sample.anchor,display:CGSize(width:w,height:h),refractive:style==2)
+                if medium {
                     HStack(spacing:0) { ForEach(["小猪 · 接币","企鹅 · 踏步","水獭 · 雨天"],id:\.self){Text($0).frame(maxWidth:.infinity)} }.font(.system(size:9))
-                } else if !medium {
+                } else {
                     Text(style==0 ? "小猪 · #"+String(format:"%06X",colorValue() ?? 0xB9D7C9):style==1 ? "企鹅 · 踏步":"水獭 · 雨天").font(.system(size:9))
                 }
             }.foregroundStyle(ink).frame(maxWidth:.infinity,maxHeight:.infinity)

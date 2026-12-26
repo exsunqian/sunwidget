@@ -81,3 +81,11 @@ Build11 真机稳定7.67秒逐帧核查八格确实产生身体与币位置变�
 Build12 普通和透明仍沿用 build10 ColorFullPose 单 Text，折射采用实机A成功路径的 **ProbeGlyphText + 静态纯白 mask**，不附加 widgetAccentable(false)；维持同一个 PetPose 原始彩色 sbix 原姿态，单一 Text、单层白 mask，不叠加静态动物、不重绘、不改变源帧或2秒周期。所有中号恢复 build10 三列、同字号/同正常尺寸，小号保持各自角色。水獭原叶/眼/滴水与双色10Hz雨仍通过原路线，普通自定义HEX和折射两个秒表保留。旧build11诊断布局安全备份在 revisions/build11；vector、opaque实验字体留在本地，不打包 build12。
 
 变更：Widget/HostWidget.swift 模式材质分流（明确 refractive）；Widget/Info.plist/PBX 移除仅诊断字体；App/WidgetHostApp.swift 更新说明。没有修改原资源或原素材。build-pets-v12 已编译且 strict codesign 检验通过，version12，3.3MB。仍须实机 3个中号覆盖全部9组合，逐帧确认普通/透明原动作无回退、正常尺寸折射角色真的动且雨对比正常；不可只看 RAW10。确认通过后再做长时、其他壁纸、耗电及降低动态效果等产品化测试。
+
+## Build 13 – 仅小猪远眼眼眶修复
+
+Build12 三种材质用户确认正常，且折射实际动效已再录屏验证。随后用户指出猪自身左眼（画面右侧、远端）的眼睛上边轮廓在睁眼时外飞。逐帧原合成检查定位：原 SWT 的 far-upper.png 含粉紫头部外侧皮毛，而非纯眼睑；旧 bake-pets.py 随睁眼额外 y=-12 移动补丁，造成第03~13帧外凸。近眼本身无同类错误。
+
+用原本自然睁眼的完整头部轮廓作为每个远眼帧统一固定 alpha；闭眼像采用原静态皮肤与眼睑，不移动裸蒙板；原固定瞳孔只在原眼眶内部逐行渐开/渐闭，透明边缘和身体根部均固定。近侧眼、金币轨迹、跳跃时间轴、身体、脚、颜色和其它动物不改。比对修复前后160×160的16帧，全部可见变化限定 x111–125、y63–96（仅远眼）；实际480坐标逐帧远眼 alpha 完全等于统一的自然睁眼轮廓，不存在飞出轮廓的像素或内部透明洞。暗瞳从10像素渐增至79再回到闭合，功能未删。原 CoreText RGBA 预乘 p95=0、max<1色阶，SwiftUI 动态格式20状态与色字逐像素相同。 
+只重制 Resources/PetPosePig-Regular.ttf，最终 SHA256 7eaf231af8049d38547e2457498f56775abfd7a251965b836290a833588bb381。另两彩色字体、双色雨纹 PNG、PetRainFast 字体经实际 build12/build13 签名包内逐字节 cmp 完全一样。PNG 原姿态和最新字体源在独立项目。build13 version13 已签名构建；无独立额外真机安装。
+复现：`python3 Scripts/bake-pets.py` 中的固定远眼合成；`python3 Scripts/make-ligature-poses.py --pig-only` 重制单猪字体；`python3 Scripts/check-pig-eye-fix.py` 验证前后范围与固定alpha（需本地 build12 参考）。`swift Scripts/check-ligature-poses.swift` 与 `python3 Scripts/check-color-poses.py` 继续验原色和完整状态。源码及原图备份 revisions/build12，放大对比 pig-eye-before.png 与 pig-eye-after.png。不要公开原SWT/私人录屏。正式宿主可以单独采用新字体，不需要先装独立实验包。

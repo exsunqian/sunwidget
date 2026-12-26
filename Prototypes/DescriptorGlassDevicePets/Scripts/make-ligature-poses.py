@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 from pathlib import Path
-import struct,math,io
+import struct,math,io,sys
 from PIL import Image
 from importlib.machinery import SourceFileLoader
 R=Path(__file__).resolve().parent.parent
@@ -40,12 +40,14 @@ def gsub():
  return u32(0x10000)+u16(10)+u16(10+len(sl))+u16(10+len(sl)+len(fl))+sl+fl+ll
 # Existing original otter body frames exclude independently added old background rain
 # only; body, leaf, eyes and leaf-tip droplet geometry unchanged.
-p=R/"Scripts"/"bake-otter.py";s=p.read_text()
-i=s.index(' # Equal-density transparent rain');j=s.index(' for row in ls:',i)
-s=s[:i]+s[j:]
-s=s[:s.index('b.strip()')].replace("f'otter-{i:02d}.png'","f'otter-actor-{i:02d}.png'")
-g=R/"Scripts"/"bake-otter-actor.py";g.write_text(s)
-SourceFileLoader("otteractor",str(g)).load_module()
+PIG_ONLY="--pig-only" in sys.argv
+if not PIG_ONLY:
+ p=R/"Scripts"/"bake-otter.py";s=p.read_text()
+ i=s.index(' # Equal-density transparent rain');j=s.index(' for row in ls:',i)
+ s=s[:i]+s[j:]
+ s=s[:s.index('b.strip()')].replace("f'otter-{i:02d}.png'","f'otter-actor-{i:02d}.png'")
+ g=R/"Scripts"/"bake-otter-actor.py";g.write_text(s)
+ SourceFileLoader("otteractor",str(g)).load_module()
 def image(tag,i):
  p=R/'Resources/AnimalFrames'/f'{tag}-{i:02d}.png'
  img=Image.open(p).convert('RGBA');a=io.BytesIO();img.save(a,format='PNG',optimize=True);return a.getvalue()
@@ -70,6 +72,6 @@ def make(name,tag):
  t[b'sbix']=u16(1)+u16(1)+u32(1)+u32(12)+strike
  f.seal(t,R/'Resources'/(name+'-Regular.ttf'))
 for n,tag in [('Pig','pig'),('Penguin','penguin'),('Otter','otter-actor')]:
- make("PetPose"+n,tag)
+ if not PIG_ONLY or tag=="pig":make("PetPose"+n,tag)
 print("20 atomic full body positions generated over two seconds")
 

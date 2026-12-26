@@ -4,7 +4,7 @@
 #import <TargetConditionals.h>
 #include <string.h>
 
-#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR && defined(DEBUG) && DEBUG && defined(SUNWIDGET_GLASS_CANDIDATE) && SUNWIDGET_GLASS_CANDIDATE
+#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR && defined(DEBUG) && DEBUG && defined(SUNWIDGET_GLASS_CANDIDATE) && (SUNWIDGET_GLASS_CANDIDATE == 1)
 // Standalone authorized device lab. Exact extension and runtime required. No XPC
 // callbacks or Swift ABI. This local extension only changes two designated material kinds.
 static Class mutableDescriptorClass;
@@ -22,7 +22,9 @@ static void capability(bool value){[NSUserDefaults.standardUserDefaults setBool:
 static bool exactTargetProcess(void) {
     NSOperatingSystemVersion v=NSProcessInfo.processInfo.operatingSystemVersion;
     return v.majorVersion==27 && v.minorVersion==3 && v.patchVersion==0 &&
-        [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.example.sunwidget.materialcandidate.20261226.widget"];
+        [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.example.glassdescriptorlab.device20261226.widget"] &&
+        [[NSBundle.mainBundle objectForInfoDictionaryKey:@"SunWidgetHostBundleID"] isEqual:@"com.example.glassdescriptorlab.device20261226"] &&
+        [[NSBundle.mainBundle objectForInfoDictionaryKey:@"SunWidgetWidgetKind"] isEqual:@"com.example.glassdescriptorlab.device20261226.sunwidget07.render"];
 }
 static Method directlyDeclared(Class cls,SEL sel,const char *encoding) {
     unsigned n=0;
@@ -38,9 +40,9 @@ static int labKind(id object) {
     if (!object || object_getClass(object)!=mutableDescriptorClass || !originalKind) return 0;
     id value=originalKind(object,method_getName(kindMethod));
     if (![value isKindOfClass:NSString.class]) return 0;
-    if ([value isEqualToString:@"com.example.sunwidget.materialcandidate.20261226.render.refractive"]) return 1;
-    if ([value isEqualToString:@"com.example.sunwidget.materialcandidate.20261226.render"]) return 2;
-    if ([value isEqualToString:@"com.example.sunwidget.materialcandidate.20261226.render.clear"]) return 3;
+    if ([value isEqualToString:@"com.example.glassdescriptorlab.device20261226.sunwidget07.render.refractive"]) return 1;
+    if ([value isEqualToString:@"com.example.glassdescriptorlab.device20261226.sunwidget07.render"]) return 2;
+    if ([value isEqualToString:@"com.example.glassdescriptorlab.device20261226.sunwidget07.render.clear"]) return 3;
     return 0;
 }
 static void observeStyle(id object,SEL cmd,int64_t value) {

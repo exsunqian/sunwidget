@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 python3 Scripts/check-animal-assets.py
 python3 Scripts/check-native-pet-motion.py
+/bin/sh Scripts/check-personal-glass.sh
 xcrun swift Scripts/check-native-pet-shaping.swift Resources/NativePetMotion
 ./Scripts/check-workday.sh
 WORK="$(mktemp -d)"
@@ -11,6 +12,9 @@ xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared
 "$WORK/domain" "$WORK/domain-run"
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift Shared/WidgetCache.swift Tests/IndependentHostMigrationChecks.swift -o "$WORK/migration"
 "$WORK/migration" "$WORK/migration-run"
+xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift Shared/WidgetCache.swift Tests/MaterialIndependentChecks.swift -o "$WORK/material"
+"$WORK/material"
+python3 Tests/PreflightIndependentChecks.py .
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift App/PackageImport.swift App/Tests/ImportChecks.swift -o "$WORK/import"
 "$WORK/import" App/Resources
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift Shared/WidgetCache.swift Tests/CompositionChecks.swift -o "$WORK/composition"

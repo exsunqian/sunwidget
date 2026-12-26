@@ -222,6 +222,27 @@ enum DesktopMaterial:Int,CaseIterable {
     }
 }
 
+// Portable policy only; no private descriptor calls or runtime lookups.
+// The opt-in signed target applies this policy to the actual process.
+enum PersonalGlassPolicy{
+    static let host="com.example.glassdescriptorlab.device20261226"
+    static let baseKind=host+".sunwidget07.render"
+    static func identity(hostID:String,kind:String,processID:String,widget:Bool)->Bool{
+        hostID==host && kind==baseKind && processID==(widget ? host+".widget":host)
+    }
+    static func authorized(hostID:String,kind:String,processID:String,widget:Bool,os:OperatingSystemVersion,optIn:Bool)->Bool{
+        optIn && identity(hostID:hostID,kind:kind,processID:processID,widget:widget) &&
+        os.majorVersion==27 && os.minorVersion==3 && os.patchVersion==0
+    }
+    static func verified(_ requested:DesktopMaterial,authorized:Bool,abi:Bool,readback:Int)->DesktopMaterial{
+        guard requested != .ordinary,authorized,abi,readback==requested.rawValue else{return .ordinary}
+        return requested
+    }
+    static func ordinaryPreference(explicit:ComponentMaterialPreference?,component:ComponentMaterialPreference?,personalThreeKinds:Bool)->ComponentMaterialPreference{
+        explicit ?? (personalThreeKinds ? .ordinary:(component ?? .ordinary))
+    }
+}
+
 // User-facing appearance belongs to the single logical component, not the
 // system kind. Independent system glass remains isolated by the existing gate.
 enum ComponentMaterialPreference:String,Codable,CaseIterable,Identifiable,Sendable{

@@ -679,15 +679,15 @@ private struct CuratedPetWizard:View{
     private var palettePicker:some View{
         VStack(alignment:.leading,spacing:13){
             Text("普通背景配色").font(.headline)
-            Text("桌面长按 → 编辑小组件，可以为这个位置选预设色或输入 #RRGGBB。主题与其他位置不受影响。")
+            Text(PersonalGlassDeployment.authorized ? "普通背景颜色在 App 的此组件外观中设置。修改颜色不会改变其他独立组件；原生玻璃入口不读普通底色。":"普通背景颜色在 App 的此组件外观中设置。修改颜色不会改变其他独立组件。")
                 .font(.caption).foregroundStyle(.secondary)
             Label("动物动画",systemImage:"pawprint.fill").font(.subheadline.weight(.medium))
             Text("原小猪、企鹅、水獭使用已验证的原色逐姿态动画；精品工作主题的对应毛绒伙伴按班表自动播放：企鹅工作时踏步，下班、午休和休息日自然打游戏。其他画风保持原图；桌面编辑中可选静态或原示例的动作预览（不代表真实状态）。低电量/减少动态效果下优先完整静态。水獭天气示例的雨为本地动效，不是实时天气。")
                 .font(.caption).foregroundStyle(.secondary)
-            #if DEBUG && SUNWIDGET_GLASS_CANDIDATE
-            Text("隔离验收包保留独立玻璃对照；正式包单一入口只支持普通与跟随系统外观。")
-                .font(.caption).foregroundStyle(.secondary)
-            #endif
+            if PersonalGlassDeployment.authorized{
+                Text("本次个人验收提供普通、透明玻璃、折射玻璃三个真实系统入口；都可选择同一组件。普通底色只在普通入口生效。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if original != nil{
                 Text("修改组件默认配色。已有组件或组件颜色覆盖保留原值；在参数页可恢复默认。")
                     .font(.caption).foregroundStyle(.secondary)
@@ -1638,8 +1638,15 @@ private struct ComponentAppearanceSheet:View{
         NavigationStack{
             Form{
                 Section("材质"){
-                    Picker("系统材质",selection:$value.material){ForEach(ComponentMaterialPreference.allCases){Text($0.title).tag($0)}}
-                    Text("独立透明玻璃、折射玻璃目前仅隔离实验通过，正式单组件入口无法独立更换真实壁纸折射。跟随系统仅遵循 iOS 主屏当前外观；不伪造折射。").font(.footnote).foregroundStyle(.secondary)
+                    if PersonalGlassDeployment.authorized{
+                        Text("普通 / 透明玻璃 / 折射玻璃")
+                            .font(.subheadline.weight(.medium))
+                        Text("在 iOS 添加小组件时选择三个独立原生入口，然后选择同一个组件。普通入口使用下面的组件颜色；透明和折射由系统渲染，忽略普通配色。切换这三个入口需重新添加目标材质，不会创建副本。不透明的自带图片可能遮住壁纸。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }else{
+                        Picker("系统材质",selection:$value.material){ForEach(ComponentMaterialPreference.allCases){Text($0.title).tag($0)}}
+                        Text("独立透明玻璃、折射玻璃目前仅隔离实验通过，正式单组件入口无法独立更换真实壁纸折射。跟随系统仅遵循 iOS 主屏当前外观；不伪造折射。").font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 Section("普通背景颜色"){
                     Toggle("自定义背景",isOn:$useColor)
@@ -1766,7 +1773,11 @@ private struct CapabilityPage:View {
                     Divider()
                     capability("动态雨窗","受系统限制","App预览支持多相动画。真机此前验证原型8fps，本App长期桌面效果仍需验证；减少动态效果时静态回退。","cloud.rain",.orange)
                     Divider()
-                    capability("系统玻璃与材质","受系统限制","App使用系统Liquid Glass；桌面由iOS外观决定，不能强制复刻Dock折射。","circle.lefthalf.filled",.orange)
+                    if PersonalGlassDeployment.authorized{
+                        capability("系统玻璃与材质","个人验收","三个独立入口；透明、折射使用原生描述符，需核实系统读回。普通背景可自定义。独立玻璃非公开发行能力。","circle.lefthalf.filled",.orange)
+                    }else{
+                        capability("系统玻璃与材质","受系统限制","App使用系统Liquid Glass；桌面由iOS外观决定，不能强制复刻Dock折射。","circle.lefthalf.filled",.orange)
+                    }
                     Divider()
                     capability("组件与桌面文件接力","受系统限制","保存后通过签名的本地钥匙串组自动发送，扩展验证后回执；无App Group，刷新时间由系统决定。必要时可使用原系统文件接力。","square.and.arrow.up",.orange)
                 }.hostPanel()

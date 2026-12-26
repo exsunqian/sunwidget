@@ -31,7 +31,7 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
         result.ordinaryColor=app != nil ? app?.background:config.resolvedDesktopColor
         result.petMotion=config.petMotion ?? app?.motion.motion ?? .automatic
         result.animal=config.animal.flatMap{$0 == .inherit ? nil:$0} ?? app?.animal ?? .inherit
-        result.materialPreference=config.materialChoice?.preference ?? app?.material ?? .ordinary
+        result.materialPreference=PersonalGlassPolicy.ordinaryPreference(explicit:config.materialChoice?.preference,component:app?.material,personalThreeKinds:PersonalGlassDeployment.authorized)
         return result
     }
     private func selectedEntry(_ config:HostWidgetConfiguration)->HostEntry{
@@ -53,14 +53,14 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
             }
         }
         if let componentID,BuiltinCatalog.isReservedPackage(componentID) {
-            return .init(id:id,componentID:componentID,message:"此组件只显示内置只读示例，请重选实例")
+            return .init(id:id,componentID:componentID,message:"此组件只显示内置只读示例，请重选组件")
         }
         do{
             try? WidgetRepository.receiveLocalBridge(id)
             if WidgetRepository.isDeleted(id){return .init(id:id,componentID:componentID,message:"组件已删除，请长按重新选择")}
             let cached=try WidgetRepository.display(id)
             if let cached,let componentID,componentID != cached.plan.packageID,cached.plan.legacyPackageID != componentID{
-                return .init(id:id,componentID:componentID,message:"该实例不属于所选组件，请重新选择")
+                return .init(id:id,componentID:componentID,message:"旧桌面配置与所选组件不匹配，请重新选择")
             }
             // Legacy configuration selected only an instance. Its verified
             // existing cache remains visible with no selection migration.
@@ -116,6 +116,7 @@ struct HostEntryView:View {
     let entry:HostEntry
     let requested:DesktopMaterial
     private var material:DesktopMaterial {DesktopGlassGate.effective(requested)}
+    private var awaitingGlass:Bool {requested != .ordinary && material != requested}
     private var color:String? {
         guard material == .ordinary else{return nil}
         if entry.materialPreference == .system && renderingMode == .fullColor{
@@ -147,7 +148,17 @@ struct HostEntryView:View {
     }
     var body:some View{
         Group{
-            if let plan=displayPlan{
+            if awaitingGlass{
+                // A system descriptor can arrive after the placeholder/snapshot.
+                // Never flash an unrelated opaque ordinary card during this wait:
+                // this conservative placeholder claims no glass was verified.
+                VStack(alignment:.leading,spacing:6){
+                    Image(systemName:"circle.lefthalf.filled").font(.title3).foregroundStyle(.primary)
+                    Text("玻璃材质待确认").font(.headline)
+                    Text("尚未读到系统材质，可使用普通入口或稍后重新打开小组件。")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                }.padding(systemMargins).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
+            }else if let plan=displayPlan{
                 GeometryReader{g in
                     ZStack{
                         renderer(plan).frame(width:g.size.width,height:g.size.height)
@@ -177,7 +188,7 @@ struct HostEntryView:View {
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
         .containerBackground(for:.widget){
-            if material != .ordinary || displayPlan == nil {Color.clear}
+            if requested != .ordinary || material != .ordinary || displayPlan == nil {Color.clear}
             else if let plan=displayPlan {ThemeColor.color(plan.background)}
             else {Color(uiColor:.secondarySystemBackground)}
         }
@@ -186,15 +197,11 @@ struct HostEntryView:View {
 enum DesktopGlassGate {
     static func effective(_ requested:DesktopMaterial)->DesktopMaterial {
         #if DEBUG && SUNWIDGET_GLASS_CANDIDATE && !targetEnvironment(simulator)
-        let os=ProcessInfo.processInfo.operatingSystemVersion
-        guard requested != .ordinary, os.majorVersion==27,os.minorVersion==3,os.patchVersion==0,
-              Bundle.main.bundleIdentifier=="com.example.sunwidget.materialcandidate.20261226.widget",
-              ProcessIdentity.widgetKind=="com.example.sunwidget.materialcandidate.20261226.render",
-              let build=Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String,
-              UserDefaults.standard.bool(forKey:"MaterialABIReady."+build),
-              UserDefaults.standard.integer(forKey:"MaterialVerified."+build+"."+String(requested.rawValue))==requested.rawValue
-        else{return .ordinary}
-        return requested
+        guard PersonalGlassDeployment.authorized,ProcessIdentity.isWidget,
+              let build=Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String,!build.isEmpty else{return .ordinary}
+        return PersonalGlassPolicy.verified(requested,authorized:true,
+            abi:UserDefaults.standard.bool(forKey:"MaterialABIReady."+build),
+            readback:UserDefaults.standard.integer(forKey:"MaterialVerified."+build+"."+String(requested.rawValue)))
         #else
         return .ordinary
         #endif
@@ -207,7 +214,7 @@ struct HostRenderWidget:Widget{
         #if DEBUG && (SUNWIDGET_GLASS_CANDIDATE || SUNWIDGET_ACCEPTANCE)
         if Bundle.main.bundleIdentifier=="com.example.glassdescriptorlab.device20261226.widget" &&
             ProcessIdentity.widgetKind=="com.example.glassdescriptorlab.device20261226.sunwidget07.render" {
-            return "SunWidget 0.7 验收"
+            return "0.7 验收"
         }
         if Bundle.main.bundleIdentifier=="com.example.sunwidget.materialcandidate.20261226.widget" &&
             ProcessIdentity.widgetKind=="com.example.sunwidget.materialcandidate.20261226.render" {
@@ -216,11 +223,22 @@ struct HostRenderWidget:Widget{
         #endif
         return "SunWidget"
     }
+    private var galleryDescription:String{
+        #if DEBUG && SUNWIDGET_GLASS_CANDIDATE
+        switch requested{
+        case .ordinary:return "普通背景；颜色在 App 内设置。玻璃请从对应独立入口添加。"
+        case .clear:return "系统原生透明玻璃；选择同一组件库。普通配色仅适用于普通入口。"
+        case .refractive:return "系统原生折射玻璃；选择同一组件库。普通配色仅适用于普通入口。"
+        }
+        #else
+        return "选择组件、动物、动画和材质。普通背景颜色在 App 内设置。"
+        #endif
+    }
     var body:some WidgetConfiguration{
         // Retain exact old kind and identifier for safe in-place migration.
         AppIntentConfiguration(kind:requested.kind(base:ProcessIdentity.widgetKind),intent:HostWidgetConfiguration.self,provider:HostTimelineProvider()){entry in HostEntryView(entry:entry,requested:requested)}
-            .configurationDisplayName(Text(verbatim:requested == .ordinary && galleryPrefix == "SunWidget" ? "SunWidget":galleryPrefix+" · "+requested.title))
-            .description(Text(verbatim:requested == .ordinary ? "选择组件、动物、动画和材质。普通背景颜色在 App 内设置。":"独立验收材质；保持系统图标外观不变，不支持时回退普通。"))
+            .configurationDisplayName(Text(verbatim:requested == .ordinary && galleryPrefix == "SunWidget" ? "SunWidget":requested.title+" · "+galleryPrefix))
+            .description(Text(verbatim:galleryDescription))
             .containerBackgroundRemovable(true)
             .supportedFamilies([.systemSmall,.systemMedium,.systemLarge])
             .contentMarginsDisabled()
@@ -231,6 +249,9 @@ struct HostRenderWidget:Widget{
         HostRenderWidget()
         #if DEBUG
         #if SUNWIDGET_GLASS_CANDIDATE
+        // WidgetBundleBuilder does not support arbitrary runtime conditionals.
+        // The Xcode preflight strictly rejects opt-in builds for a wrong
+        // bundle/configuration/SDK; descriptors still require runtime proof.
         HostRenderWidget(requested:.clear)
         HostRenderWidget(requested:.refractive)
         #elseif SUNWIDGET_CONFIG_PROBE

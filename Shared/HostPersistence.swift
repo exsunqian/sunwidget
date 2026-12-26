@@ -22,6 +22,21 @@ enum ProcessIdentity {
     static let packageUTI=configured("SunWidgetPackageUTI",fallback:"com.example.sunwidget.wpack")
     static let configProbeKind=configured("SunWidgetConfigProbeKind",fallback:"com.example.sunwidget.debug.configFile")
 }
+// App and widget agree on exact candidate identity and OS. Public builds do
+// not enable this capability; simulators do not mutate real descriptors.
+enum PersonalGlassDeployment{
+    static var authorized:Bool{
+        #if os(iOS) && DEBUG && SUNWIDGET_GLASS_CANDIDATE && !targetEnvironment(simulator)
+        guard ProcessIdentity.isHost || ProcessIdentity.isWidget else{return false}
+        return PersonalGlassPolicy.authorized(hostID:ProcessIdentity.hostBundleID,kind:ProcessIdentity.widgetKind,
+            processID:Bundle.main.bundleIdentifier ?? "",widget:ProcessIdentity.isWidget,
+            os:ProcessInfo.processInfo.operatingSystemVersion,optIn:true)
+        #else
+        return false
+        #endif
+    }
+}
+
 enum AtomicFiles {
     static func directory(_ url:URL,create:Bool=true)throws {
         if create {try FileManager.default.createDirectory(at:url,withIntermediateDirectories:true)}

@@ -54,6 +54,28 @@ import Foundation
         let b1=try make(b,1,globals:global,comp:component)
         check("legacy ordinary widget kind unchanged",DesktopMaterial.ordinary.kind(base:"base")=="base")
         check("three distinct material kinds",Set(DesktopMaterial.allCases.map{$0.kind(base:"base")}).count==3)
+        let host=PersonalGlassPolicy.host,kind=PersonalGlassPolicy.baseKind,widget=host+".widget"
+        let allowedOS=OperatingSystemVersion(majorVersion:27,minorVersion:3,patchVersion:0)
+        func enabled(_ bundle:String=widget,_ hostID:String=host,_ selectedKind:String=kind,_ os:OperatingSystemVersion=allowedOS,_ optIn:Bool=true)->Bool{
+            PersonalGlassPolicy.authorized(hostID:hostID,kind:selectedKind,processID:bundle,widget:true,os:os,optIn:optIn)
+        }
+        check("opt-in exact personal host+widget kind allow",enabled() && PersonalGlassPolicy.authorized(hostID:host,kind:kind,processID:host,widget:false,os:allowedOS,optIn:true))
+        check("reject default compile policy",!enabled(widget,host,kind,allowedOS,false))
+        check("reject wrong bundle/host/kind",!enabled("com.example.sunwidget.widget") && !enabled(widget,"com.example.sunwidget") && !enabled(widget,host,"other.render"))
+        check("reject older and changed OS",!enabled(widget,host,kind,.init(majorVersion:27,minorVersion:2,patchVersion:0)) && !enabled(widget,host,kind,.init(majorVersion:27,minorVersion:3,patchVersion:1)))
+        check("ordinary exact kind remains old 0.7",DesktopMaterial.ordinary.kind(base:kind)=="com.example.glassdescriptorlab.device20261226.sunwidget07.render")
+        for material in [DesktopMaterial.clear,.refractive]{
+            check("authorized exact verified readback "+material.title,PersonalGlassPolicy.verified(material,authorized:true,abi:true,readback:material.rawValue)==material)
+            check("wrong readback/ABI/identity fail ordinary "+material.title,
+                PersonalGlassPolicy.verified(material,authorized:true,abi:true,readback:0) == .ordinary &&
+                PersonalGlassPolicy.verified(material,authorized:true,abi:false,readback:material.rawValue) == .ordinary &&
+                PersonalGlassPolicy.verified(material,authorized:false,abi:true,readback:material.rawValue) == .ordinary)
+        }
+        check("normal ordinary unaffected by private verification",PersonalGlassPolicy.verified(.ordinary,authorized:true,abi:true,readback:2) == .ordinary)
+        check("personal ordinary keeps color and does not inherit old system surface",PersonalGlassPolicy.ordinaryPreference(explicit:nil,component:.system,personalThreeKinds:true) == .ordinary)
+        check("public old style inheritance preserved",PersonalGlassPolicy.ordinaryPreference(explicit:nil,component:.system,personalThreeKinds:false) == .system)
+        check("explicit ordinary position can still choose system preference",PersonalGlassPolicy.ordinaryPreference(explicit:.system,component:.ordinary,personalThreeKinds:true) == .system)
+
         check("normalize RGB",DesktopMaterial.rgb(" ab12EF ")=="#AB12EF")
         check("handle valid opaque black",DesktopMaterial.rgb("#000000")=="#000000")
         for value in ["12345","22CC11FF","#xyzxyz","#ABA","＃123456","1234567",""] {

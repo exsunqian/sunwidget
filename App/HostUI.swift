@@ -805,7 +805,9 @@ private struct LibraryEdition {
         paper=row.flatMap{store.appearance(for:$0.id).background} ?? hex(package.template.background,"#E4EAF0")
         ink=hex(package.template.accent,"#415C71")
         let modules=package.template.composition?.modules ?? []
-        if modules.contains(where:{$0.kind == .earnedToday}){
+        if let theme=PracticalTheme.match(package){
+            symbol=theme.icon;headline=theme.label;detail=theme.hint
+        }else if modules.contains(where:{$0.kind == .earnedToday}){
             symbol="sun.and.horizon";headline="收入跟着工作时间走"
             detail="按当月工作日折算，只累计班表中的工作时段。"
         }else if modules.contains(where:{$0.kind == .offDutyCountdown}){
@@ -1791,7 +1793,7 @@ private struct AddPackageSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment:.leading,spacing:20) {
-                    HostPageTitle(title:"精品主题",subtitle:"先选一个心仪主题，再换动物、颜色和自己的数据。")
+                    HostPageTitle(title:"精品主题",subtitle:"选一位桌面伙伴，或从空白记录开始使用日常工具。")
                     LazyVGrid(columns:[GridItem(.flexible(),spacing:12),GridItem(.flexible(),spacing:12)],alignment:.center,spacing:12){
                         ForEach(CuratedPetTheme.allCases){theme in
                             NavigationLink{
@@ -1803,6 +1805,24 @@ private struct AddPackageSheet: View {
                     }
                     Label("14 种动物 · 3 种画风 · 本机渲染",systemImage:"pawprint")
                         .font(.caption).foregroundStyle(.secondary)
+                    VStack(alignment:.leading,spacing:8){
+                        Text("日常工具").font(.title3.weight(.semibold))
+                        Text("从空白记录开始，添加后即可使用。").font(.caption).foregroundStyle(.secondary)
+                        ForEach(PracticalTheme.allCases){theme in
+                            Button{
+                                do{let p=theme.make(name:theme.label);try store.importPackage(p);onCreated(p.id,false);dismiss()}
+                                catch{message=error.localizedDescription}
+                            }label:{
+                                HStack(spacing:12){
+                                    Image(systemName:theme.icon).font(.title3).frame(width:42,height:42)
+                                        .foregroundStyle(ThemeColor.color(theme.palette.1)).background(ThemeColor.color(theme.palette.0),in:RoundedRectangle(cornerRadius:12))
+                                    VStack(alignment:.leading,spacing:3){Text(theme.label).font(.headline);Text(theme.hint).font(.caption).foregroundStyle(.secondary)}
+                                    Spacer(minLength:2);Image(systemName:"plus").foregroundStyle(.secondary)
+                                }.frame(minHeight:46).contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityIdentifier("practical.create."+theme.rawValue)
+                            if theme != .habit{Divider()}
+                        }
+                    }.hostPanel()
                     if let message { ErrorBanner(message:message,dismiss:{self.message=nil}) }
                     Button{picking=true}label:{
                         HStack(spacing:12){
@@ -2143,17 +2163,19 @@ private struct ParameterCenterPage: View {
             Button{renamePackage=true}label:{HStack{Text("组件名称").font(.subheadline.weight(.medium));Spacer();Text(p.name).foregroundStyle(.secondary);Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)}.frame(minHeight:37)}.buttonStyle(.plain).hostPanel(17)
             HStack{Text("组件参数").font(.headline.weight(.medium));Spacer();Text("\(store.instances.filter{$0.packageID==id}.count) 个组件可继承").font(.caption).foregroundStyle(.secondary)}
             let overrides=store.componentOverrides(for:id)
+            let internalKeys=Set(PracticalTheme.match(p)?.defs.map(\.id) ?? [])
+            let fields=p.parameters.filter{!internalKeys.contains($0.id)}
             VStack(spacing:0){
-                ForEach(p.parameters){d in
+                ForEach(fields){d in
                     let own=overrides[d.id]
                     let shared=store.effectiveGlobals(for:p)[d.id]
                     let source:ParameterSource=own != nil ? .component:(shared != nil ? .global:.schema)
                     ParameterValueRow(definition:d,value:own ?? shared ?? d.defaultValue,source:source){
                         edit=EditRequest(definition:d,value:own ?? shared ?? d.defaultValue,source:source,hasOverride:own != nil,scope:.component,ownerID:id)
                     }
-                    if d.id != p.parameters.last?.id{Divider()}
+                    if d.id != fields.last?.id{Divider()}
                 }
-                if p.parameters.isEmpty{Text("当前组件未声明参数").font(.footnote).foregroundStyle(.secondary)}
+                if fields.isEmpty{Text(internalKeys.isEmpty ? "当前组件未声明参数":"日常记录请在组件详情中修改").font(.footnote).foregroundStyle(.secondary)}
             }.hostPanel()
         }else{empty("暂无组件")}
     }
@@ -2166,7 +2188,8 @@ private struct ParameterCenterPage: View {
                     WorkSettingsLink(title:"工作班表与收入",subtitle:"此组件 · 继承或另设班表，月薪仅本机填写",run:{workTarget = .instance(id)})
                 }
                 HStack{Text("此组件参数").font(.headline.weight(.medium));Spacer();Button{renameInstance=true}label:{Label("改名",systemImage:"pencil")}.buttonStyle(.glass)}
-                let values=store.resolvedParameters(for:id)
+                let internalKeys=Set(PracticalTheme.match(package)?.defs.map(\.id) ?? [])
+                let values=store.resolvedParameters(for:id).filter{!internalKeys.contains($0.id)}
                 VStack(spacing:0){
                     ForEach(values){item in
                         HStack {
@@ -2576,6 +2599,7 @@ private struct InstanceDetailPage:View{
                             }
                         }else{Label("暂时无法预览，请检查组件设置。",systemImage:"exclamationmark.triangle").foregroundStyle(.orange)}
                         if let message{ErrorBanner(message:message,dismiss:{self.message=nil})}
+                        if let practical=PracticalTheme.match(p){PracticalControlPanel(store:store,theme:practical,instanceID:instanceID)}
                         VStack(alignment:.leading,spacing:10){
                             Button{appearanceOpen=true}label:{SettingRow(icon:"paintpalette",title:"外观与颜色",detail:"添加材质引导、普通背景、动物、动画")}.buttonStyle(.plain)
                             if p.template.composition?.layout == .petScene{
@@ -2591,8 +2615,10 @@ private struct InstanceDetailPage:View{
                                 WorkSettingsLink(title:"班表与收入",subtitle:"继承全局班表或单独设置；金额仅本机",run:{workOpen=true})
                             }
                             Divider()
-                            Button{editor=true}label:{SettingRow(icon:"hammer",title:"高级编辑",detail:"组装与 JSON 源码")}.buttonStyle(.plain)
-                            Divider()
+                            if PracticalTheme.match(p)==nil{
+                                Button{editor=true}label:{SettingRow(icon:"hammer",title:"高级编辑",detail:"组装与 JSON 源码")}.buttonStyle(.plain)
+                                Divider()
+                            }
                             Button{versions=true}label:{SettingRow(icon:"clock.arrow.circlepath",title:"组件版本",detail:"当前 V\(p.version) · 历史声明可恢复")}.buttonStyle(.plain)
                             if store.isFeatured(packageID:p.id){
                                 Divider()
@@ -2623,8 +2649,10 @@ private struct InstanceDetailPage:View{
                             Text("技术详情见 设置 → 桌面发布诊断。").font(.caption2).foregroundStyle(.secondary)
                         }.hostPanel()
                         Text("此组件参数").font(.title3.weight(.medium))
-                        let resolved=store.resolvedParameters(for:instanceID)
+                        let privateKeys=Set(PracticalTheme.match(p)?.defs.map(\.id) ?? [])
+                        let resolved=store.resolvedParameters(for:instanceID).filter{!privateKeys.contains($0.id)}
                         VStack(spacing:0){
+                            if resolved.isEmpty{Text("可在下方添加自定义参数。").font(.footnote).foregroundStyle(.secondary)}
                             ForEach(resolved,id:\.definition.id){item in
                                 HStack{
                                     ParameterValueRow(definition:item.definition,value:item.value,source:item.source){
@@ -3345,5 +3373,60 @@ private struct WorkClockPicker:View{
                 }
             }.presentationDetents([.height(350),.medium]).presentationDragIndicator(.visible)
         }
+    }
+}
+
+private struct PracticalControlPanel:View {
+    @ObservedObject var store:HostStore
+    let theme:PracticalTheme
+    let instanceID:UUID
+    @State private var draft=""
+    @State private var error:String?
+    private var values:[String:ParameterValue]{Dictionary(uniqueKeysWithValues:store.resolvedParameters(for:instanceID).map{($0.id,$0.value)})}
+    @discardableResult private func run(_ action:PracticalTheme.Action)->Bool {
+        do{try store.applyPractical(instanceID,action:action);error=nil;return true}catch{self.error=error.localizedDescription;return false}
+    }
+    private var count:Int{Int(values[theme.key("count")]?.number ?? 0)}
+    var body:some View {
+        VStack(alignment:.leading,spacing:12){
+            Label(theme.label,systemImage:theme.icon).font(.headline)
+            switch theme{
+            case .counter:
+                HStack{
+                    Button{run(.step(-1))}label:{Image(systemName:"minus").frame(width:42,height:38)}.disabled(count==0).accessibilityLabel("减一次")
+                    Spacer()
+                    Text("\(count)").font(.system(.largeTitle,design:.rounded,weight:.semibold)).monospacedDigit().accessibilityIdentifier("practical.total")
+                    Spacer()
+                    Button{run(.step(1))}label:{Image(systemName:"plus").frame(width:42,height:38)}.disabled(count>=999_999).accessibilityLabel("加一次")
+                }.buttonStyle(.glass)
+            case .checklist:
+                let rows=theme.names(values)
+                if rows.isEmpty{Text("写下第一件想完成的小事。").foregroundStyle(.secondary)}
+                ForEach(rows.map{$0.0},id:\.self){ n in
+                    if let row=rows.first(where:{$0.0==n}){
+                        HStack{
+                            Button{run(.toggle(n))}label:{Label(row.1,systemImage:row.2 ? "checkmark.circle.fill":"circle").strikethrough(row.2).frame(maxWidth:.infinity,minHeight:44,alignment:.leading)}.buttonStyle(.plain).accessibilityValue(row.2 ? "已完成":"待完成")
+                            Button{run(.remove(n))}label:{Image(systemName:"minus.circle").frame(width:44,height:44)}.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("移除"+row.1)
+                        }
+                    }
+                }
+                if rows.count<5 {
+                    HStack{TextField("新事项（最多32字）",text:$draft).textFieldStyle(.roundedBorder).accessibilityIdentifier("practical.newItem")
+                        Button("添加"){if run(.add(draft)){draft=""}}.buttonStyle(.glass).disabled(draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty).accessibilityIdentifier("practical.addItem")}
+                }
+            case .habit:
+                TimelineView(.periodic(from:.now,by:30)){context in
+                    let saved=theme.days(values),today=PracticalTheme.dateKey(context.date),marked=saved.contains(today),week=theme.lastWeek(values,at:context.date)
+                    VStack(alignment:.leading,spacing:10){
+                        HStack{ForEach(0..<7,id:\.self){i in
+                            Image(systemName:week[i] ? "checkmark.circle.fill":"circle").font(.title3).foregroundStyle(week[i] ? Color.green:Color.secondary).frame(maxWidth:.infinity)
+                        }}.accessibilityElement(children:.ignore).accessibilityLabel("近七天已打卡 \(week.filter{$0}.count) 天")
+                        Button(marked ? "今天已打卡":"今天打卡"){run(.markToday)}.buttonStyle(.glass).disabled(marked).accessibilityIdentifier("practical.mark")
+                    }
+                }
+            }
+            if let error{Text(error).foregroundStyle(.red).font(.footnote)}
+            Text("在这里记录，桌面展示最近一次同步的结果。").font(.caption).foregroundStyle(.secondary)
+        }.hostPanel()
     }
 }

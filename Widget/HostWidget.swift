@@ -157,10 +157,19 @@ enum DesktopGlassGate {
 
 struct HostRenderWidget:Widget{
     var requested:DesktopMaterial = .ordinary
+    private var galleryPrefix:String {
+        #if DEBUG && SUNWIDGET_GLASS_CANDIDATE
+        if Bundle.main.bundleIdentifier=="com.example.sunwidget.materialcandidate.20261226.widget" &&
+            ProcessIdentity.widgetKind=="com.example.sunwidget.materialcandidate.20261226.render" {
+            return "验收版"
+        }
+        #endif
+        return "SunWidget"
+    }
     var body:some WidgetConfiguration{
         // Retain exact old kind and identifier for safe in-place migration.
         AppIntentConfiguration(kind:requested.kind(base:ProcessIdentity.widgetKind),intent:HostWidgetConfiguration.self,provider:HostTimelineProvider()){entry in HostEntryView(entry:entry,requested:requested)}
-            .configurationDisplayName(Text(verbatim:"SunWidget · "+requested.title))
+            .configurationDisplayName(Text(verbatim:galleryPrefix+" · "+requested.title))
             .description(Text(verbatim:requested == .ordinary ? "先选组件和实例。可用预设色或输入 #RRGGBB，单独改变这个桌面位置。":"先选组件和实例。保持系统图标外观不变；不支持时使用普通背景。"))
             .containerBackgroundRemovable(true)
             .supportedFamilies([.systemSmall,.systemMedium,.systemLarge])

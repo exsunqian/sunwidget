@@ -258,6 +258,39 @@ enum PackageImport {
         try SchemaValidator.package(p)
         return p
     }
+    /// A first-class featured library item, with a fresh editable identity
+    /// on use. The bundled read-only examples are deliberately not migrated.
+    static func featured(_ item:FeaturedComponent,in bundle:Bundle = .main,resourceDirectory:URL?=nil)throws->ComponentPackage{
+        switch item{
+        case .pig:
+            return try curatedPet(name:item.title,animal:.pig,finish:.plush,kind:.earnedToday,
+                                  background:"#F5E4EA",accent:"#753F51",in:bundle)
+        case .penguin:
+            return try curatedPet(name:item.title,animal:.penguin,finish:.plush,kind:.offDutyCountdown,
+                                  background:"#E1EBF5",accent:"#344A76",in:bundle)
+        case .otter:
+            guard let source=try BuiltinCatalog.examples(resourceDirectory:resourceDirectory,bundle:bundle).first(where:{NativePetSpecies.legacyPoster($0.package.poster) == .otter})
+            else{throw HostError.unavailable("本机水獭素材暂不可用")}
+            var p=source.package
+            p.id=UUID();p.version=1;p.name=item.title
+            p.summary="中央气象台天气 · 先在此组件手动选择城市，不预设位置或气温。"
+            let values:[String:ParameterValue]=[
+                "scene.title":.string("水獭天气日记"),"scene.metric":.string("未选择城市"),
+                "scene.subtitle":.string("请先设置天气"),"scene.footer":.string("天气未配置 · 不联网")
+            ]
+            for i in p.parameters.indices{
+                // This new editable component does not inherit old example data.
+                p.parameters[i].allowsGlobal=false
+                if let value=values[p.parameters[i].id]{p.parameters[i].defaultValue=value}
+            }
+            p.template.title.fallback=values["scene.title"]!
+            p.template.metric.fallback=values["scene.metric"]!
+            p.template.subtitle.fallback=values["scene.subtitle"]!
+            p.template.footer.fallback=values["scene.footer"]!
+            try SchemaValidator.package(p)
+            return p
+        }
+    }
     // Stable UI-only seed. It is a valid invisible layout spacer, replaced by
     // the first inserted module rather than converting demo text into content.
     static let emptyStarterID=UUID(uuidString:"00000000-0000-4000-8000-000000000051")!
@@ -295,6 +328,15 @@ enum AnimalFinish:String,CaseIterable,Identifiable{
     var id:Self{self}
     var label:String{switch self{case .plush:return "毛绒";case .pixel:return "像素";case .anime:return "动漫"}}
 }
+enum FeaturedComponent:String,CaseIterable,Identifiable{
+    case pig,penguin,otter
+    var id:Self{self}
+    var title:String{switch self{case .pig:return "小猪存钱罐";case .penguin:return "小企鹅回家";case .otter:return "水獭天气日记"}}
+    var description:String{switch self{case .pig:return "真实工作日收入";case .penguin:return "真实下班倒计时";case .otter:return "中央气象台天气"}}
+    var thumbnail:String{switch self{case .pig:return "PetStillPig";case .penguin:return "PetStillPenguinRest";case .otter:return "PetStillOtterUnknown"}}
+    var color:String{switch self{case .pig:return "#F5E4EA";case .penguin:return "#E1EBF5";case .otter:return "#294054"}}
+}
+
 enum WorkshopAnimal:String,CaseIterable,Identifiable{
     case rat="Rat",ox="Ox",tiger="Tiger",rabbit="Rabbit",dragon="Dragon",snake="Snake",horse="Horse",goat="Goat",monkey="Monkey",rooster="Rooster",dog="Dog",pig="Pig",penguin="Penguin",otter="Otter"
     var id:Self{self}

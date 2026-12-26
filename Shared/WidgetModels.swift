@@ -239,7 +239,10 @@ enum PersonalGlassPolicy{
         return requested
     }
     static func ordinaryPreference(explicit:ComponentMaterialPreference?,component:ComponentMaterialPreference?,personalThreeKinds:Bool)->ComponentMaterialPreference{
-        explicit ?? (personalThreeKinds ? .ordinary:(component ?? .ordinary))
+        // A personal three-kind placement has a fixed native material.
+        // Ignore ALL legacy material selections (even explicit .system)
+        // so a hidden build23 option cannot suppress the current App color.
+        personalThreeKinds ? .ordinary:(explicit ?? component ?? .ordinary)
     }
 }
 

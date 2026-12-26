@@ -137,7 +137,7 @@ extension DesktopPetMotion:AppEnum {
 struct HostWidgetConfiguration:WidgetConfigurationIntent {
     static let title:LocalizedStringResource="选择组件"
     #if DEBUG && SUNWIDGET_GLASS_CANDIDATE
-    static let description=IntentDescription("选择一个独立组件。普通、透明与折射在添加时选择独立入口；材质菜单仅控制普通入口的外观。")
+    static let description=IntentDescription("选择一个独立组件。普通、透明与折射在添加时选择独立入口；普通颜色在App内修改。")
     #else
     static let description=IntentDescription("选择一个独立组件。独立透明与折射玻璃仍需验证；普通颜色在App设置。")
     #endif
@@ -157,7 +157,9 @@ struct HostWidgetConfiguration:WidgetConfigurationIntent {
         Summary("显示 \(\.$selectedComponent)") {
             \.$animal
             \.$petMotion
+            #if !(DEBUG && SUNWIDGET_GLASS_CANDIDATE)
             \.$materialChoice
+            #endif
         }
     }
     init(){}

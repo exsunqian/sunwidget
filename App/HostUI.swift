@@ -84,6 +84,9 @@ private func isWidePackage(_ p:ComponentPackage)->Bool {
 struct HostCompositionSample:View {
     let plan:RenderPlan
     let logicalSize:CGSize
+    var material:DesktopMaterial = .ordinary
+    var customSurface:Bool = false
+    var forceStill:Bool = false
     var body:some View{
         let w=logicalSize.width,h=logicalSize.height
         Color.clear.aspectRatio(w/h,contentMode:.fit)
@@ -92,8 +95,12 @@ struct HostCompositionSample:View {
                 NativeRenderView(plan:plan,mode:.widget)
                     .environment(\.desktopNativeCanvas,true)
                     .environment(\.desktopArtworkFooterInset,0)
+                    .environment(\.desktopMaterial,material)
+                    .environment(\.desktopCustomSurface,customSurface || plan.appearance?.background != nil)
+                    .environment(\.desktopPetMotion,forceStill ? .still:(plan.appearance?.motion.motion ?? .automatic))
+                    .environment(\.desktopPetSelection,plan.appearance?.animal ?? .inherit)
                     .frame(width:w,height:h)
-                    .background(ThemeColor.color(plan.background))
+                    .background(material == .ordinary ? ThemeColor.color(plan.background):Color.clear)
                     .clipShape(RoundedRectangle(cornerRadius:24))
                     .scaleEffect(scale,anchor:.topLeading)
             }}
@@ -252,6 +259,7 @@ private struct LibraryPage: View {
         withAnimation(reducedMotion ? nil:.smooth(duration:0.28)){filter=f;page=0}
     }
     var body: some View {
+        ScrollViewReader{proxy in
         ScrollView {
             VStack(alignment:.leading,spacing:20) {
                 HStack(alignment:.top) {
@@ -291,19 +299,21 @@ private struct LibraryPage: View {
                         Button{self.notice=nil} label:{Image(systemName:"xmark").font(.caption)}.buttonStyle(.plain).accessibilityLabel("关闭创建提示")
                     }.hostPanel(16).accessibilityElement(children:.combine)
                 }
-                if !store.packages.isEmpty && !searchShown {
-                    Button{showAdd=true}label:{
-                        HStack(spacing:12){
-                            Image(systemName:"pawprint.fill").font(.title2).foregroundStyle(hostAccent).frame(width:36)
-                            VStack(alignment:.leading,spacing:5){
-                                Text("新建精品主题").font(.headline)
-                                Text("选择动物、画风、配色和真实数据").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength:4)
-                            Image(systemName:"chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                        }.frame(minHeight:52).hostPanel()
-                    }.buttonStyle(.plain)
+                if !store.packages.isEmpty{
+                    HStack(alignment:.firstTextBaseline){
+                        Text("我的组件").font(.title3.weight(.medium))
+                        Spacer()
+                        if !searchShown{
+                            Button{
+                                withAnimation(reducedMotion ? nil:.smooth(duration:0.28)){proxy.scrollTo("featured-library",anchor:.top)}
+                            }label:{Label("内置精选",systemImage:"arrow.down.to.line").font(.caption.weight(.medium))}
+                                .buttonStyle(.glass).controlSize(.small)
+                                .frame(minHeight:44)
+                                .accessibilityLabel("浏览内置精选")
+                        }
+                    }
                 }
+                if !store.packages.isEmpty || searchShown {
                 HStack(spacing:8) {
                     ForEach(LibraryFilter.allCases){f in
                         Button{selectFilter(f)}label:{
@@ -315,15 +325,7 @@ private struct LibraryPage: View {
                     Spacer()
                     Text("\(filtered.count) 项").font(.caption).foregroundStyle(.secondary)
                 }
-                if store.packages.isEmpty && !searchShown {
-                    VStack(alignment:.center,spacing:13){
-                        if let image=CuratedPetArt.image(.penguin,finish:.plush){Image(uiImage:image).resizable().scaledToFit().frame(height:92)}
-                        Text("给桌面挑一位新伙伴").font(.title3.weight(.medium))
-                        Text("自定义动物和配色，把下班时间或今日工资估算放到桌面。").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                        Button{showAdd=true}label:{Label("新建精品主题",systemImage:"plus").frame(maxWidth:.infinity)}
-                            .buttonStyle(.glassProminent).controlSize(.large)
-                    }.frame(maxWidth:.infinity).hostPanel()
-                }else if filtered.isEmpty {
+                if filtered.isEmpty {
                     ContentUnavailableView("没有匹配组件",systemImage:"square.dashed",description:Text("切换分类、搜索，或添加一个新组件。"))
                     Button { showAdd = true } label: { Label("添加组件",systemImage:"plus") }
                         .buttonStyle(.glassProminent).controlSize(.large).frame(maxWidth:.infinity)
@@ -346,6 +348,8 @@ private struct LibraryPage: View {
                         }.frame(minHeight:44)
                     }
                 }
+                }
+                if !searchShown{featuredShelf.id("featured-library")}
                 Button(action:onParameters) {
                     HStack(spacing:14) {
                         Image(systemName:"slider.horizontal.3").font(.title2).foregroundStyle(hostAccent).frame(width:42)
@@ -359,6 +363,7 @@ private struct LibraryPage: View {
                 }.buttonStyle(.plain)
             }.padding(.horizontal,18).padding(.vertical,8).padding(.bottom,82)
         }
+        }
         .hostPageBackground()
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -368,21 +373,7 @@ private struct LibraryPage: View {
         .sheet(isPresented:$showAdd,onDismiss:{
             guard let creation=pendingCreation else{return}
             pendingCreation=nil
-            guard let p=store.package(for:creation.packageID) else{return}
-            let id=store.instances.first(where:{$0.packageID==p.id})?.id
-            let sent=id.flatMap{store.bridgeSent($0)}
-            let ack=id.flatMap{store.bridgeReceipt($0)}
-            let pending=id.map{store.bridgePending($0)} ?? false
-            let received=sent != nil && ack?.revision==sent?.revision && ack?.sha256==sent?.sha256 && ack?.deleted==false && !pending
-            let status=received ? "桌面扩展已接收；iOS 决定显示时间。":
-                (pending ? "已保存，自动更新待处理；可在详情重试。":
-                    (sent != nil ? "已自动发送，等待桌面扩展接收。":"已保存；添加到桌面并选择此组件。"))
-            notice="已创建「"+p.name+"」。"+status
-            filter = .all;search="";page=0
-            if creation.advanced{newEditor=p}
-            else if let instance=store.instances.first(where:{$0.packageID==p.id && $0.id==store.selectedInstanceID}) ?? store.instances.first(where:{$0.packageID==p.id}){
-                createdInstanceID=instance.id;previewDetail=true
-            }
+            openCreated(creation.packageID,advanced:creation.advanced)
         }) {AddPackageSheet(store:store,onCreated:{id,advanced in pendingCreation=(id,advanced)})}
         .sheet(item:$newEditor){p in WorkshopEditorView(store:store,componentID:p.id)}
         .onAppear {
@@ -393,6 +384,49 @@ private struct LibraryPage: View {
         }
     }
 
+    private var featuredShelf:some View{
+        VStack(alignment:.leading,spacing:10){
+            HStack(alignment:.firstTextBaseline){
+                Text("内置精选").font(.title3.weight(.medium))
+                Spacer()
+                Text("点击直接使用").font(.caption).foregroundStyle(.secondary)
+            }
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10),count:3),spacing:10){
+                ForEach(FeaturedComponent.allCases){item in
+                    Button{useFeatured(item)}label:{FeaturedLibraryCard(item:item)}
+                        .buttonStyle(.plain).accessibilityElement(children:.ignore)
+                        .accessibilityLabel("使用"+item.title)
+                        .accessibilityHint("创建可以独立编辑的组件").accessibilityAddTraits(.isButton)
+                }
+            }
+            Text("精选图是实际可使用的组件。点击后创建独立副本；月薪和天气须在组件内自行配置。")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+    private func useFeatured(_ item:FeaturedComponent){
+        do{
+            let package=try PackageImport.featured(item)
+            try store.importPackage(package)
+            openCreated(package.id,advanced:false)
+        }catch{store.error=error.localizedDescription}
+    }
+    private func openCreated(_ packageID:UUID,advanced:Bool){
+            guard let p=store.package(for:packageID) else{return}
+            let id=store.instances.first(where:{$0.packageID==p.id})?.id
+            let sent=id.flatMap{store.bridgeSent($0)}
+            let ack=id.flatMap{store.bridgeReceipt($0)}
+            let pending=id.map{store.bridgePending($0)} ?? false
+            let received=sent != nil && ack?.revision==sent?.revision && ack?.sha256==sent?.sha256 && ack?.deleted==false && !pending
+            let status=received ? "桌面扩展已接收；iOS 决定显示时间。":
+                (pending ? "已保存，自动更新待处理；可在详情重试。":
+                    (sent != nil ? "已自动发送，等待桌面扩展接收。":"已保存；添加到桌面并选择此组件。"))
+            notice="已创建「"+p.name+"」。"+status
+            filter = .all;search="";page=0
+            if advanced{newEditor=p}
+            else if let instance=store.instances.first(where:{$0.packageID==p.id && $0.id==store.selectedInstanceID}) ?? store.instances.first(where:{$0.packageID==p.id}){
+                createdInstanceID=instance.id;previewDetail=true
+            }
+    }
     @ViewBuilder private func destination(_ p:ComponentPackage)->some View {
         if reducedMotion {PackageDetailPage(store:store,packageID:p.id)}
         else {PackageDetailPage(store:store,packageID:p.id).navigationTransition(.zoom(sourceID:p.id,in:transitions))}
@@ -424,8 +458,8 @@ private struct LibraryCard: View {
         VStack(alignment:.leading,spacing:9) {
             Group {
             if let instance = instances.first, let plan = store.renderPlan(for:instance.id) {
-                if plan.kind == .composition {
-                    HostCompositionSample(plan:plan,logicalSize:hostSampleSize(wide:wide))
+                if plan.kind == .composition || NativePetSpecies.legacyPoster(plan.poster) != nil {
+                    HostCompositionSample(plan:plan,logicalSize:hostSampleSize(wide:wide),forceStill:true)
                         .frame(maxWidth:.infinity)
 
                 } else {
@@ -450,6 +484,50 @@ private struct LibraryCard: View {
             Text("\(package.template.kind == .composition ? "模块组合" : (package.template.kind == .rainWindow && package.poster == nil ? "动画预览" : "静态组件"))")
                 .font(.caption).foregroundStyle(.secondary).lineLimit(2)
         }.contentShape(Rectangle())
+    }
+}
+
+@MainActor
+private struct FeaturedLibraryCard:View{
+    let item:FeaturedComponent
+    @State private var plan:RenderPlan?
+    @State private var issue=false
+    var body:some View{
+        VStack(alignment:.leading,spacing:6){
+            if let plan{
+                HostCompositionSample(plan:plan,logicalSize:hostSampleSize(wide:false),forceStill:true)
+                    .frame(maxWidth:.infinity)
+                    .accessibilityHidden(true)
+            }else{
+                RoundedRectangle(cornerRadius:18)
+                    .fill(ThemeColor.color(item.color))
+                    .aspectRatio(1,contentMode:.fit)
+                    .overlay{
+                        if let url=Bundle.main.url(forResource:item.thumbnail,withExtension:"png"),
+                           let art=UIImage(contentsOfFile:url.path){
+                            Image(uiImage:art).resizable().scaledToFit().padding(5)
+                        }else{
+                            Text(issue ? "素材待加载":"准备组件").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.accessibilityHidden(true)
+            }
+            Text(item.title).font(.system(size:13,weight:.medium)).lineLimit(1).minimumScaleFactor(0.76)
+            Text(item.description).font(.caption2).foregroundStyle(.secondary).lineLimit(2,reservesSpace:true)
+            Label("使用",systemImage:"plus.circle.fill").font(.caption.weight(.medium)).foregroundStyle(hostAccent)
+        }.padding(6)
+         .frame(maxWidth:.infinity,alignment:.topLeading)
+         .background(.background,in:RoundedRectangle(cornerRadius:18))
+         .contentShape(Rectangle())
+         .task(id:item){
+             do{
+                 let p=try PackageImport.featured(item)
+                 let i=InstanceRecord(id:UUID(),packageID:p.id,name:p.name,overrides:[:],customDefinitions:[],revision:1)
+                 // A built-in preview is not the person's private component and
+                 // must not read their real global work profile or monthly pay.
+                 plan=try WidgetCompiler.compile(package:p,instance:i,globals:[:],component:[:],revision:1,
+                     publicationID:i.id,createdAt:Date(timeIntervalSince1970:0),workProfile:nil,monthlyPay:nil,workDate:Date())
+             }catch{issue=true}
+         }
     }
 }
 
@@ -1427,7 +1505,7 @@ private struct InstanceDetailPage:View{
                         }else{Label("暂时无法预览，请检查组件设置。",systemImage:"exclamationmark.triangle").foregroundStyle(.orange)}
                         if let message{ErrorBanner(message:message,dismiss:{self.message=nil})}
                         VStack(alignment:.leading,spacing:10){
-                            Button{appearanceOpen=true}label:{SettingRow(icon:"paintpalette",title:"外观与颜色",detail:"材质、普通背景、动物、动画")}.buttonStyle(.plain)
+                            Button{appearanceOpen=true}label:{SettingRow(icon:"paintpalette",title:"外观与颜色",detail:"添加材质引导、普通背景、动物、动画")}.buttonStyle(.plain)
                             if p.template.composition?.layout == .petScene{
                                 Divider()
                                 Button{themeOpen=true}label:{SettingRow(icon:"pawprint.fill",title:"主题设置",detail:"更换动物、画风及配色")}.buttonStyle(.plain)
@@ -1630,19 +1708,47 @@ private struct ComponentAppearanceSheet:View{
     @State private var useColor:Bool
     @State private var custom:String
     @State private var issue:String?
+    @State private var previewMaterial:DesktopMaterial = .ordinary
     init(store:HostStore,instanceID:UUID){
         self.store=store;self.instanceID=instanceID
         let old=store.appearance(for:instanceID);_value=State(initialValue:old);_useColor=State(initialValue:old.background != nil);_custom=State(initialValue:old.background ?? "#FFF2DD")
     }
+    private var draftPreviewPlan:RenderPlan?{
+        guard var p=store.renderPlan(for:instanceID,applyingSavedBackground:false) else{return nil}
+        var draft=value
+        draft.background=useColor ? DesktopMaterial.rgb(custom):nil
+        p.appearance=draft
+        return p.withDesktopBackground(draft.background)
+    }
+    @ViewBuilder private var materialPreview:some View{
+        if let colored=draftPreviewPlan{
+            let wide=store.instances.first(where:{$0.id==instanceID}).flatMap{store.package(for:$0.packageID)}.map(isWidePackage) ?? false
+            VStack(spacing:5){
+                HostCompositionSample(plan:colored,logicalSize:hostSampleSize(wide:wide),
+                    material:previewMaterial,customSurface:colored.appearance?.background != nil,forceStill:true)
+                    .frame(maxWidth:wide ? 270:158).frame(maxWidth:.infinity)
+                    .background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:18))
+                Text(previewMaterial == .ordinary ? "当前普通颜色预览":"仅前景示意 · 实际壁纸效果由 iOS 桌面渲染")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+    }
     var body:some View{
         NavigationStack{
             Form{
-                Section("材质"){
-                    if PersonalGlassDeployment.authorized{
-                        Text("普通 / 透明玻璃 / 折射玻璃")
-                            .font(.subheadline.weight(.medium))
-                        Text("在 iOS 添加小组件时选择三个独立原生入口，然后选择同一个组件。普通入口使用下面的组件颜色；透明和折射由系统渲染，忽略普通配色。切换这三个入口需重新添加目标材质，不会创建副本。不透明的自带图片可能遮住壁纸。")
+                Section("材质与添加"){
+                    if PersonalGlassDeployment.isThreeKindBuild{
+                        Picker("仅预览内容",selection:$previewMaterial){
+                            ForEach(DesktopMaterial.allCases,id:\.self){Text($0.title).tag($0)}
+                        }.pickerStyle(.segmented)
+                        materialPreview
+                        Text("这里只预览内容，不能切换已经添加到桌面的材质。")
+                            .font(.caption.weight(.medium)).foregroundStyle(.primary)
+                        Text("添加方法：长按主屏空白处 → 添加小组件 → SunWidget 0.7 验收 → 选择「"+previewMaterial.title+" · 0.7 验收」，再长按小组件选中此组件。三个入口共享数据；换材质需重新添加对应入口，不必复制组件。")
                             .font(.footnote).foregroundStyle(.secondary)
+                        if !PersonalGlassDeployment.authorized{
+                            Text("当前系统不符合独立玻璃门槛，请使用普通入口。").font(.caption).foregroundStyle(.orange)
+                        }
                     }else{
                         Picker("系统材质",selection:$value.material){ForEach(ComponentMaterialPreference.allCases){Text($0.title).tag($0)}}
                         Text("独立透明玻璃、折射玻璃目前仅隔离实验通过，正式单组件入口无法独立更换真实壁纸折射。跟随系统仅遵循 iOS 主屏当前外观；不伪造折射。").font(.footnote).foregroundStyle(.secondary)
@@ -1660,7 +1766,7 @@ private struct ComponentAppearanceSheet:View{
                         }),supportsOpacity:false)
                         TextField("#RRGGBB",text:$custom).textInputAutocapitalization(.characters).autocorrectionDisabled()
                     }
-                    Text("仅用于全彩普通背景。系统清透/着色时由 iOS 控制实际外观；不覆盖其他组件。").font(.caption).foregroundStyle(.secondary)
+                    Text(PersonalGlassDeployment.isThreeKindBuild ? "保存后已添加的普通入口自动收到此颜色。两种玻璃忽略普通颜色；实际刷新由 iOS 调度。":"仅用于全彩普通背景。系统清透/着色时由 iOS 控制实际外观；不覆盖其他组件。").font(.caption).foregroundStyle(.secondary)
                 }
                 Section("伙伴外观"){
                     Picker("动物",selection:$value.animal){ForEach(ComponentAnimalPreference.allCases){Text($0.title).tag($0)}}

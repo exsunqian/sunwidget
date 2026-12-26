@@ -31,7 +31,7 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
         result.ordinaryColor=app != nil ? app?.background:config.resolvedDesktopColor
         result.petMotion=config.petMotion ?? app?.motion.motion ?? .automatic
         result.animal=config.animal.flatMap{$0 == .inherit ? nil:$0} ?? app?.animal ?? .inherit
-        result.materialPreference=PersonalGlassPolicy.ordinaryPreference(explicit:config.materialChoice?.preference,component:app?.material,personalThreeKinds:PersonalGlassDeployment.authorized)
+        result.materialPreference=PersonalGlassPolicy.ordinaryPreference(explicit:config.materialChoice?.preference,component:app?.material,personalThreeKinds:PersonalGlassDeployment.isThreeKindBuild)
         return result
     }
     private func selectedEntry(_ config:HostWidgetConfiguration)->HostEntry{

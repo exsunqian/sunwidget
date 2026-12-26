@@ -35,7 +35,7 @@ import Foundation
     for explicit:ComponentMaterialPreference? in [nil,.ordinary,.system]{
       for component:ComponentMaterialPreference? in [nil,.ordinary,.system]{
        for personal in [true,false] {
-        let expected:ComponentMaterialPreference=explicit ?? (personal ? .ordinary : (component ?? .ordinary))
+        let expected:ComponentMaterialPreference=personal ? .ordinary : (explicit ?? component ?? .ordinary)
         check(PersonalGlassPolicy.ordinaryPreference(explicit:explicit,component:component,personalThreeKinds:personal)==expected,"ordinary preference")
        }
       }

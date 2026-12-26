@@ -81,12 +81,12 @@ final class HostStore:ObservableObject {
         guard let i=state.instance(instanceID),let p=state.package(i.packageID) else{return []}
         return WidgetCompiler.resolve(package:p,instance:i,globals:state.globalValues,component:state.componentValues[p.id] ?? [:])
     }
-    func renderPlan(for instanceID:UUID)->RenderPlan?{
+    func renderPlan(for instanceID:UUID,applyingSavedBackground:Bool=true)->RenderPlan?{
         guard let i=state.instance(instanceID),let p=state.package(i.packageID) else{return nil}
         guard var plan=try? WidgetCompiler.compile(package:p,instance:i,globals:state.globalValues,component:state.componentValues[p.id] ?? [:],
                                            revision:max(1,i.revision),publicationID:i.id,createdAt:Date(timeIntervalSinceReferenceDate:0),workProfile:state.instanceWorkProfiles?[i.id] ?? state.sharedWorkProfile,monthlyPay:state.privateMonthlyPay?[i.id],workDate:Date()) else{return nil}
         plan.appearance=state.appearances?[i.id];plan.legacyPackageID=state.legacyIdentity?[i.id]?.packageID;plan.weatherStation=state.weatherStations?[i.id]
-        return plan.withDesktopBackground(plan.appearance?.background)
+        return applyingSavedBackground ? plan.withDesktopBackground(plan.appearance?.background):plan
     }
     func importPackage(_ p:ComponentPackage)throws{
         try SchemaValidator.package(p)

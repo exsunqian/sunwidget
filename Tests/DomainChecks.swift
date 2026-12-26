@@ -74,7 +74,7 @@ import Foundation
         check("normal ordinary unaffected by private verification",PersonalGlassPolicy.verified(.ordinary,authorized:true,abi:true,readback:2) == .ordinary)
         check("personal ordinary keeps color and does not inherit old system surface",PersonalGlassPolicy.ordinaryPreference(explicit:nil,component:.system,personalThreeKinds:true) == .ordinary)
         check("public old style inheritance preserved",PersonalGlassPolicy.ordinaryPreference(explicit:nil,component:.system,personalThreeKinds:false) == .system)
-        check("explicit ordinary position can still choose system preference",PersonalGlassPolicy.ordinaryPreference(explicit:.system,component:.ordinary,personalThreeKinds:true) == .system)
+        check("hidden explicit old system choice no longer suppresses App color in three kinds",PersonalGlassPolicy.ordinaryPreference(explicit:.system,component:.ordinary,personalThreeKinds:true) == .ordinary)
 
         check("normalize RGB",DesktopMaterial.rgb(" ab12EF ")=="#AB12EF")
         check("handle valid opaque black",DesktopMaterial.rgb("#000000")=="#000000")

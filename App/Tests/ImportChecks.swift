@@ -146,6 +146,27 @@ struct ImportChecks {
         let plist=try PropertyListSerialization.data(fromPropertyList:info,format:.xml,options:0)
         try plist.write(to:contentsURL.appendingPathComponent("Info.plist"))
         guard let animalBundle=Bundle(url:bundleURL) else{throw CheckFailure.failed("cannot locate bundled test resources")}
+        let featured=try FeaturedComponent.allCases.map{item in try PackageImport.featured(item,in:animalBundle,resourceDirectory:root)}
+        try check(featured.count==3 && Set(featured.map(\.id)).count==3,"three featured components have distinct editable identities")
+        for (item,p) in zip(FeaturedComponent.allCases,featured){
+            let next=try PackageImport.featured(item,in:animalBundle,resourceDirectory:root)
+            try check(p.id != next.id && !BuiltinCatalog.isReservedPackage(p.id),"featured creates fresh ID "+item.title)
+            let i=InstanceRecord(id:UUID(),packageID:p.id,name:p.name,overrides:[:],customDefinitions:[],revision:1)
+            let plan=try WidgetCompiler.compile(package:p,instance:i,globals:[:],component:[:],revision:1,publicationID:i.id,createdAt:Date(timeIntervalSince1970:0),workProfile:nil,monthlyPay:nil,workDate:Date())
+            try check(plan.weatherStation==nil,"featured has no default weather station "+item.title)
+            switch item{
+            case .pig,.penguin:
+                let kind:ModuleKind=item == .pig ? .earnedToday:.offDutyCountdown
+                try check(plan.composition?.layout == .petScene && plan.composition?.modules.first?.kind==kind
+                   && NativePetSpecies.curatedImage(plan.composition?.modules.last?.image)==(item == .pig ? .pig:.penguin),"featured uses real work module and approved pet "+item.title)
+                try check(plan.composition?.workReadout==nil,"no invented schedule or wage "+item.title)
+            case .otter:
+                try check(plan.kind == .metric && NativePetSpecies.legacyPoster(plan.poster) == .otter,"featured uses original weather artwork")
+                try check(plan.metric=="未选择城市" && plan.subtitle=="请先设置天气" && !plan.title.contains("示例城市") && !plan.metric.contains("6°"),"weather data is unconfigured, never old sample")
+                try check(NativePetSpecies.otter.legacyAction(title:plan.title,metric:plan.metric,subtitle:plan.subtitle)==nil,"no synthetic rain before city authorization")
+            }
+        }
+
         // Command-line tests inject a directory bundle of the SAME resources
         // the actual app loads from Bundle.main; no fake animal or mock PNG.
         for (animal,finish,kind) in [(WorkshopAnimal.penguin,AnimalFinish.plush,ModuleKind.offDutyCountdown),(.pig,.pixel,.earnedToday),(.otter,.anime,.earnedToday)] {

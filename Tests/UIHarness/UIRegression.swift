@@ -153,4 +153,100 @@ final class IndependentUIQA: XCTestCase {
         card("窗边听雨")
         capture("22-final-library")
     }
+    func testPublicMaterialRegression() throws {
+        app.launch()
+        capture("23-public-library")
+        XCTAssertTrue(byLabel("3 个独立组件").waitForExistence(timeout:8))
+        let original=app.buttons["QA-Savings"]
+        for _ in 0..<6 where !original.isHittable{app.swipeUp()}
+        tap(original,"previous original")
+        tap(b("外观与颜色"),"public appearance")
+        capture("23-public-material")
+        XCTAssertTrue(b("系统材质").exists)
+        XCTAssertFalse(byLabel("普通 / 透明玻璃 / 折射玻璃").exists)
+        XCTAssertEqual(app.switches["自定义背景"].value as? String,"1")
+        XCTAssertEqual(app.textFields["#RRGGBB"].value as? String,"#DBEAF8")
+        tap(b("#FFF2DD"),"ordinary custom preset",scroll:true)
+        XCTAssertEqual(app.textFields["#RRGGBB"].value as? String,"#FFF2DD")
+        tap(app.navigationBars.buttons["保存"],"save ordinary")
+        capture("23-public-color-saved")
+        app.terminate();app.launch()
+        XCTAssertTrue(byLabel("3 个独立组件").waitForExistence(timeout:8))
+        capture("23-public-relaunch")
+    }
+    func featured(_ role:String,scroll:Bool=true) {
+        let card=app.buttons["使用"+role]
+        if scroll {
+            if !card.isHittable && app.buttons["浏览内置精选"].exists {app.buttons["浏览内置精选"].tap()}
+            for _ in 0..<10 where !card.isHittable{app.swipeUp()}
+        }
+        capture("24-shelf-before-"+role)
+        XCTAssertTrue(card.waitForExistence(timeout:8))
+        XCTAssertTrue(card.isHittable)
+        let frame=card.frame
+        print("FEATURED BOUNDS "+role+" "+String(describing:frame))
+        XCTAssertTrue(frame.width>=44 && frame.height>=44)
+        XCTAssertGreaterThanOrEqual(frame.minX,app.frame.minX-1)
+        XCTAssertLessThanOrEqual(frame.maxX,app.frame.maxX+1)
+        tap(card,"actual featured center")
+        XCTAssertTrue(app.navigationBars[role].waitForExistence(timeout:8))
+        XCTAssertFalse(app.navigationBars["设置主题"].exists)
+        capture("24-detail-"+role)
+    }
+    func testFeaturedExistingComponents() throws {
+        app.launch()
+        XCTAssertTrue(byLabel("3 个独立组件").waitForExistence(timeout:8))
+        XCTAssertTrue(app.buttons["QA-Savings"].exists)
+        XCTAssertTrue(app.buttons["QA-Savings 副本"].exists)
+        capture("24-existing-initial")
+        featured("小猪存钱罐")
+        XCTAssertFalse(byLabel("434.78").exists)
+        tap(b("班表与收入"),"pig work setup")
+        capture("24-pig-work-settings")
+        XCTAssertEqual(app.switches["单独设置这个组件的班表"].value as? String,"0")
+        tap(app.navigationBars.buttons["取消"],"close work")
+        tap(b("外观与颜色"),"pig color")
+        let toggle=app.switches["自定义背景"]
+        XCTAssertTrue(toggle.exists)
+        if toggle.value as? String=="0"{toggle.coordinate(withNormalizedOffset:CGVector(dx:0.89,dy:0.5)).tap()}
+        tap(b("#2A5042"),"set pigment",scroll:true)
+        XCTAssertEqual(app.textFields["#RRGGBB"].value as? String,"#2A5042")
+        tap(app.navigationBars.buttons["保存"],"save color")
+        capture("24-pig-color-saved")
+        app.navigationBars.buttons.element(boundBy:0).tap()
+        XCTAssertTrue(byLabel("4 个独立组件").waitForExistence(timeout:8))
+        featured("小企鹅回家")
+        tap(b("班表与收入"),"penguin work setup")
+        capture("24-penguin-work-settings")
+        XCTAssertEqual(app.switches["单独设置这个组件的班表"].value as? String,"0")
+        tap(app.navigationBars.buttons["取消"],"close penguin work")
+        app.navigationBars.buttons.element(boundBy:0).tap()
+        XCTAssertTrue(byLabel("5 个独立组件").waitForExistence(timeout:8))
+        featured("水獭天气日记")
+        XCTAssertFalse(byLabel("示例城市").exists)
+        tap(b("真实天气"),"otter weather settings")
+        capture("24-otter-weather-settings")
+        XCTAssertEqual(app.switches["启用中央气象台数据"].value as? String,"0")
+        tap(app.navigationBars.buttons["取消"],"close weather")
+        app.navigationBars.buttons.element(boundBy:0).tap()
+        XCTAssertTrue(byLabel("6 个独立组件").waitForExistence(timeout:8))
+        app.terminate();app.launch()
+        XCTAssertTrue(byLabel("6 个独立组件").waitForExistence(timeout:8))
+        capture("24-six-components-relaunch")
+    }
+    func testFeaturedEmptyFirstScreen() throws {
+        app.launch()
+        XCTAssertTrue(byLabel("0 个独立组件").waitForExistence(timeout:8))
+        XCTAssertTrue(byLabel("内置精选").exists)
+        for role in ["小猪存钱罐","小企鹅回家","水獭天气日记"] {
+            let card=app.buttons["使用"+role]
+            XCTAssertTrue(card.exists && card.isHittable,role+" visible immediately")
+        }
+        capture("24-clean-initial")
+        featured("小猪存钱罐",scroll:false)
+        XCTAssertTrue(b("班表与收入").exists)
+        app.navigationBars.buttons.element(boundBy:0).tap()
+        XCTAssertTrue(byLabel("1 个独立组件").waitForExistence(timeout:8))
+        capture("24-clean-first-created")
+    }
 }

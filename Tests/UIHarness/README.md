@@ -37,3 +37,16 @@ Run the same harness on the current build 22 candidate commit (e.g. archive HEAD
 xcodebuild "${flags[@]}" -only-testing:IndependentUIQA/IndependentUIQA/testPatchedCardHitTargets -resultBundlePath "$QA/card-ax.xcresult" test
 ```
 The tested code fingerprints are HostUI.swift SHA-256 3fdd814c07578fa33c104d02d49c70accb9a364cb3a7200252a5af7dbff2618c and NativeRenderer.swift d0a68659d842f150e6057bcc9a3bba76735497f2edc33b9188ceaf2a5d77013f. Build 22 (47.744 seconds, zero failures); exact accessibility names and actual center taps succeed, with frames bounded to the 420pt screen: original (18,332,185,210.67), copy (217,332,185,210.67), newly imported wide rain card (18,417.67,384,248.67). All three navigate to the intended detail and return. No duplicate preview labels or former instance wording on the card. Simulator screenshots/AX are actual locally generated test artifacts, not real device proof.
+
+## Build24 featured library and legacy material-choice regression
+
+Only on the isolated synthetic simulator identity above. To reproduce the existing-state upgrade, use the build 21 archive and creation/copy/patch-card tests above to create three synthetic components. Then overlay the current build24 source in a fresh temporary project with the **same** test bundle identity, and run:
+
+```sh
+xcodebuild "${flags[@]}" -only-testing:IndependentUIQA/IndependentUIQA/testFeaturedExistingComponents -resultBundlePath "$QA/featured-existing.xcresult" test
+# Clear ONLY the synthetic simulator test app; do not remove a real-device installation.
+xcrun simctl uninstall "$SIM" com.example.sunwidget.uiqa.20261226 || true
+xcodebuild "${flags[@]}" -only-testing:IndependentUIQA/IndependentUIQA/testFeaturedEmptyFirstScreen -resultBundlePath "$QA/featured-empty.xcresult" test
+```
+
+Independently observed: existing-state run 79.290s, zero failures; original three components remained, all three actual featured card center taps navigated into the proper independent component details, pig/penguin work settings and otter weather settings opened with no private data configured, new pig ordinary color #2A5042 persisted, six components after relaunch. Empty-state run 18.591s, zero failures; all three card buttons immediately visible and hittable without using the new-component wizard, pig center tap created the first component. Public simulator does not attempt private descriptor mutation: actual personal build24 AppIntents metadata was examined in the signed physical-SDK bundle and exposes selectedComponent plus animal/petMotion only; legacy materialChoice and other fields remain decodable. Public build continues to expose its valid ordinary-system preference.

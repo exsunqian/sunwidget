@@ -25,6 +25,15 @@ enum ProcessIdentity {
 // App and widget agree on exact candidate identity and OS. Public builds do
 // not enable this capability; simulators do not mutate real descriptors.
 enum PersonalGlassDeployment{
+    static var isThreeKindBuild:Bool{
+        #if os(iOS) && DEBUG && SUNWIDGET_GLASS_CANDIDATE && !targetEnvironment(simulator)
+        guard ProcessIdentity.isHost || ProcessIdentity.isWidget else{return false}
+        return PersonalGlassPolicy.identity(hostID:ProcessIdentity.hostBundleID,kind:ProcessIdentity.widgetKind,
+            processID:Bundle.main.bundleIdentifier ?? "",widget:ProcessIdentity.isWidget)
+        #else
+        return false
+        #endif
+    }
     static var authorized:Bool{
         #if os(iOS) && DEBUG && SUNWIDGET_GLASS_CANDIDATE && !targetEnvironment(simulator)
         guard ProcessIdentity.isHost || ProcessIdentity.isWidget else{return false}

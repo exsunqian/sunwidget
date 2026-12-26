@@ -44,3 +44,15 @@ Build8 真机确认动物轮廓无整场闪烁，但落币约1Hz，雨约3次变
 新源码：Scripts/make-fractional-assets.py、check-fractional-assets.py、check-fractional-layout.swift、check-fractional-long-layout.swift；Resources/PetCoinFast-Regular.ttf、PetRainFast-Regular.ttf、PetBlinkFast-Regular.ttf，Resources/AtomicAnimalParts/coin-fast-texture.png。此前 make-atomic-font.py 提供本项目原创字体生成器，check-atomic.swift 扩展测试新3字体。转移代码不需原用户录屏或个人数据。
 CoreText 实测新 glyph 无错误，9个位置垂直递增、每相位只有1枚、全部10幅雨幕相位互异，雨 total alpha 最大/最小=1.0009068。实际 macOS SwiftUI 小数秒表布局在 20秒、10小时起点验证。早期 build-pets-v9 使用9字宽，10小时会换行，已改17字宽、强制单行与末位裁切，最终使用 build-pets-v9-final；10h字形实测正常。 
 **这仅证明本地构建和真实 SwiftUI/CoreText 格式、图形正确，不证明 WidgetKit 真机允许10Hz。** 请观察同一屏三材质标题右的蒙版秒表和 RAW10 直接秒表：数字实际小数位是否连续；记录至少10秒，逐帧核验真实落币速度、雨密度、身体完整性和玻璃。若 WidgetKit 对小数位降频或静态快照，不可直接宣称成功。
+
+## Build 10 – 原色完整姿态的单原生动态字形
+
+Build9 真机录屏确认三种材质 RAW10 和 masked 小数显示以及雨幕约10Hz，未见整个动物消失；进一步恢复之前验证版16张完整透明动作帧，而不回退到逐帧多遮罩。用 Apple CoreText 可识别的 sbix 透明 PNG 彩色字体，OpenType GSUB liga 将最后三个字符“秒个位 + 小数点 + 小数位”原子映射为一个完整姿态字形。偶数秒10个时隙、奇数秒10个时隙；20时隙覆盖原16帧（四个时隙重复原帧），保持 build6 的2秒整体周期。每个组件角色只有**一个**原生动态 Text，不使用双遮罩堆叠、静态备用共体或重复全身。小猪/企鹅原透明姿态不重画；水獭保留同样的身体/叶子/眨眼/叶尖水滴，独立移除先前低对比绘制雨线并使用 build9 经真机验证的双色高速原子雨遮罩。普通材质 HEX 自定义、另两种玻璃的 widget kinds 均延续既有实验。
+
+本地验证：CoreText 实测3个字体具彩色字形 trait，秒表 GSUB 60/60实际形态映射正确；三组20状态所有源透明 RGBA 转 CoreText 预乘像素 p95=0 最大<1/255；macOS 实际 SwiftUI 动态秒表原色 glyph 60/60和 CoreText 相同，像素误差0。指定紫色文字前景不会染色。动态实际预览 ligature-dynamic-proof.png；对照不同自定义实色和模拟透射底色图仅是本地合成，不等同真机材质。新路线上没有完整身体的交叠窗口；真机仍需核验系统刷新策略、彩色 Text在各材质是否原色保留和连续运动。低电、减少动态效果、长时间连续、多壁纸稳态之后补验收。
+
+复现：
+1. 保持3份已授权原SWT作为本地输入，不提交公开仓库。原生成路径 Scripts/bake-pets.py 和 bake-otter.py。
+2. Scripts/make-color-fonts.py 生成单小数位 sbix 原色验证字体；Scripts/make-ligature-poses.py 调用它以及生成的 Scripts/bake-otter-actor.py，生成 Resources/PetPose{Pig,Penguin,Otter}-Regular.ttf。后一组才是本次已编译测试资源。
+3. Scripts/check-color-font.swift、check-ligature-poses.swift、check-color-poses.py 逐个 CoreText 与实际 SwiftUI 动态渲染比对。仅保存自主生成素材结果，不放入真实用户录屏或原输入文件。
+4. Widget/HostWidget.swift 将 ColorFullPose 接到3种背景 widget kinds，Widget/Info.plist 声明字体，PBX 打包3个PetPose字体。build10严格签名通过，App 3.3MB。

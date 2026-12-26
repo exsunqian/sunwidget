@@ -39,7 +39,7 @@ private struct GlassProvider: TimelineProvider {
     func getTimeline(in context:Context,completion:@escaping(Timeline<Sample>)->Void){completion(SwiftTimelineHelper.make("B9D7C9"))}
 }
 private enum AtomicFonts {
-    static let names = ["PetCoin","PetBlink","PetPulse","PetCoinFast","PetRainFast","PetBlinkFast"] + (0..<4).map{"PetRain\($0)"}
+    static let names = ["PetCoin","PetBlink","PetPulse","PetCoinFast","PetRainFast","PetBlinkFast","PetPosePig","PetPosePenguin","PetPoseOtter"] + (0..<4).map{"PetRain\($0)"}
     static let ready: Bool = names.allSatisfy { name in
         let ps=name+"-Regular"
         guard let url=Bundle.main.url(forResource:ps,withExtension:"ttf") else{return false}
@@ -82,38 +82,42 @@ private struct PartImage:View {
         }
     }
 }
+private struct ColorFullPose:View {
+    let tag:String;let start:Date;let size:CGFloat
+    var body:some View {
+        // One dynamic Text, one color-bitmap glyph, one complete pose. GSUB
+        // combines the last three characters s.d into one glyph whose advance
+        // remains size points. Even and odd seconds alternate the two halves.
+        Text(.currentDate,format:.stopwatch(startingAt:start,maxPrecision:.milliseconds(100)))
+            .font(.custom("PetPose"+tag.capitalized+"-Regular",fixedSize:size))
+            .foregroundStyle(.primary)
+            .lineLimit(1)
+            .frame(width:size*17,height:size,alignment:.trailing)
+            .multilineTextAlignment(.trailing)
+            .offset(x:-size*8)
+            .frame(width:size,height:size).clipped()
+            .environment(\.locale,Locale(identifier:"en_US_POSIX"))
+            .widgetAccentable(false)
+            .accessibilityHidden(true)
+    }
+}
 private struct AtomicPet:View {
     let tag:String;let start:Date;let side:CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var active:Bool {AtomicFonts.ready && !reduceMotion}
     private func part(_ name:String)->some View {PartImage(name:name,size:side)}
-    private func pulse(_ name:String,_ font:String,_ dt:Double=0)->some View {
-        part(name).mask{AtomicMask(name:font,start:start.addingTimeInterval(dt),size:side)}
-    }
-    private func fast(_ name:String,_ font:String,_ dt:Double=0)->some View {
-        part(name).mask{FractionalMask(name:font,start:start.addingTimeInterval(dt),size:side)}
-    }
     var body:some View {
         ZStack {
-            if tag=="otter",active {
-                // Every glyph in each of the four fonts contains an equal-density
-                // rain train. One clock per group atomically advances its shape.
-                // No paired inverse masks and no whole-rain off interval.
-                fast("rain-tones","PetRainFast")
+            if tag=="otter",active{
+                // Orthogonal weather effect only: unchanged v9 single fractional
+                // rain mask and paired-tone strokes. Not baked into actor glyph.
+                part("rain-tones")
+                    .mask{FractionalMask(name:"PetRainFast",start:start,size:side)}
             }
-            if tag=="pig",active {
-                // One clock and one mask; each glyph exposes exactly one coin pose.
-                // The unmasked animal body below its slot covers the final entry.
-                fast("coin-fast-texture","PetCoinFast")
-            }
-            part(tag+"-body")
-            if active {
-                fast(tag+"-blink","PetBlinkFast")
-                    .mask{AtomicMask(name:"PetBlink",start:start.addingTimeInterval(tag=="pig" ? 0:0.75),size:side)}
-                if tag=="penguin" { pulse("penguin-wing","PetPulse",0.5) }
-                if tag=="otter" { pulse("otter-leaf","PetPulse",1.25) }
-            }
+            if active {ColorFullPose(tag:tag,start:start,size:side)}
+            else {part(tag+"-body")}
         }.frame(width:side,height:side)
+        .accessibilityLabel(tag)
     }
 }
 private struct Motion:View {
@@ -166,9 +170,9 @@ private struct Layout: View {
                 }.foregroundStyle(ink.opacity(0.8))
                 Motion(tag:tag,start:sample.anchor,display:CGSize(width:w,height:h))
                 if medium {
-                    HStack(spacing:0) { ForEach(["小猪 · 接币","企鹅 · 眨眼","水獭 · 雨天"],id:\.self){Text($0).frame(maxWidth:.infinity)} }.font(.system(size:9))
+                    HStack(spacing:0) { ForEach(["小猪 · 接币","企鹅 · 踏步","水獭 · 雨天"],id:\.self){Text($0).frame(maxWidth:.infinity)} }.font(.system(size:9))
                 } else {
-                    Text(style==0 ? "小猪 · #"+String(format:"%06X",colorValue() ?? 0xB9D7C9):style==1 ? "企鹅 · 眨眼":"水獭 · 雨天").font(.system(size:9))
+                    Text(style==0 ? "小猪 · #"+String(format:"%06X",colorValue() ?? 0xB9D7C9):style==1 ? "企鹅 · 踏步":"水獭 · 雨天").font(.system(size:9))
                 }
             }.foregroundStyle(ink).frame(maxWidth:.infinity,maxHeight:.infinity)
         }.containerBackground(for:.widget){if style==0 {bg} else {Color.clear}}

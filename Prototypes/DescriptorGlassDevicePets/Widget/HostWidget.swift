@@ -39,7 +39,7 @@ private struct GlassProvider: TimelineProvider {
     func getTimeline(in context:Context,completion:@escaping(Timeline<Sample>)->Void){completion(SwiftTimelineHelper.make("B9D7C9"))}
 }
 private enum AtomicFonts {
-    static let names = ["PetCoin","PetBlink","PetPulse","PetCoinFast","PetRainFast","PetBlinkFast","PetPosePig","PetPosePenguin","PetPoseOtter"] + (0..<4).map{"PetRain\($0)"}
+    static let names = ["PetCoin","PetBlink","PetPulse","PetCoinFast","PetRainFast","PetBlinkFast","PetPosePig","PetPosePenguin","PetPoseOtter","PetVectorPig","PetOpaqueFast"] + (0..<4).map{"PetRain\($0)"}
     static let ready: Bool = names.allSatisfy { name in
         let ps=name+"-Regular"
         guard let url=Bundle.main.url(forResource:ps,withExtension:"ttf") else{return false}
@@ -130,6 +130,51 @@ private struct Motion:View {
         } else{AtomicPet(tag:tag,start:start,side:display.height)}
     }
 }
+private struct ProbeGlyphText:View {
+    let fontName:String;let start:Date;let size:CGFloat
+    var body:some View {
+        Text(.currentDate,format:.stopwatch(startingAt:start,maxPrecision:.milliseconds(100)))
+            .font(.custom(fontName+"-Regular",fixedSize:size))
+            .foregroundStyle(.purple)
+            .lineLimit(1).frame(width:size*17,height:size,alignment:.trailing)
+            .multilineTextAlignment(.trailing).offset(x:-size*8)
+            .frame(width:size,height:size).clipped()
+            .environment(\.locale,Locale(identifier:"en_US_POSIX"))
+    }
+}
+private struct RefractiveColorProbe:View {
+    let anchor:Date;let side:CGFloat
+    private let captions=["A 白遮罩","B 合成组","C 绘制组","D 动态遮罩","E 轮廓","F COLR","G Overlay","H Accent"]
+    private var sbix:some View {ProbeGlyphText(fontName:"PetPosePig",start:anchor,size:side)}
+    @ViewBuilder private func view(_ n:Int)->some View{
+        switch n {
+        case 0: sbix.mask{Color.white}
+        case 1: sbix.compositingGroup()
+        case 2: sbix.drawingGroup(opaque:false,colorMode:.nonLinear)
+        case 3: sbix.mask{FractionalMask(name:"PetOpaqueFast",start:anchor,size:side)}
+        case 4: Color.orange.frame(width:side,height:side).mask{sbix}
+        case 5: ProbeGlyphText(fontName:"PetVectorPig",start:anchor,size:side)
+        case 6: Color.clear.frame(width:side,height:side).overlay{sbix}
+        default: sbix.widgetAccentable(true)
+        }
+    }
+    var body:some View {
+        VStack(spacing:2){
+            ForEach(0..<2,id:\.self){row in
+                HStack(spacing:5){
+                    ForEach(0..<4,id:\.self){col in
+                        let n=row*4+col
+                        VStack(spacing:0){
+                            view(n).frame(width:side,height:side)
+                            Text(captions[n]).font(.system(size:8,weight:.medium)).lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }.frame(width:side+3)
+                    }
+                }
+            }
+        }
+    }
+}
 private struct Layout: View {
     let sample:Sample;let style:Int
     @Environment(\.widgetFamily) private var family
@@ -168,10 +213,14 @@ private struct Layout: View {
                     Text(.currentDate,format:.stopwatch(startingAt:sample.anchor,maxPrecision:.milliseconds(100)))
                         .font(.system(size:9,design:.monospaced)).lineLimit(1)
                 }.foregroundStyle(ink.opacity(0.8))
-                Motion(tag:tag,start:sample.anchor,display:CGSize(width:w,height:h))
-                if medium {
-                    HStack(spacing:0) { ForEach(["小猪 · 接币","企鹅 · 踏步","水獭 · 雨天"],id:\.self){Text($0).frame(maxWidth:.infinity)} }.font(.system(size:9))
+                if style==2 && medium {
+                    RefractiveColorProbe(anchor:sample.anchor,side:max(23,min((p.size.width-28)/4,(p.size.height-49)/2)))
                 } else {
+                    Motion(tag:tag,start:sample.anchor,display:CGSize(width:w,height:h))
+                }
+                if medium && style != 2 {
+                    HStack(spacing:0) { ForEach(["小猪 · 接币","企鹅 · 踏步","水獭 · 雨天"],id:\.self){Text($0).frame(maxWidth:.infinity)} }.font(.system(size:9))
+                } else if !medium {
                     Text(style==0 ? "小猪 · #"+String(format:"%06X",colorValue() ?? 0xB9D7C9):style==1 ? "企鹅 · 踏步":"水獭 · 雨天").font(.system(size:9))
                 }
             }.foregroundStyle(ink).frame(maxWidth:.infinity,maxHeight:.infinity)

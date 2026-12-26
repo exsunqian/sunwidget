@@ -56,3 +56,20 @@ Build9 真机录屏确认三种材质 RAW10 和 masked 小数显示以及雨幕�
 2. Scripts/make-color-fonts.py 生成单小数位 sbix 原色验证字体；Scripts/make-ligature-poses.py 调用它以及生成的 Scripts/bake-otter-actor.py，生成 Resources/PetPose{Pig,Penguin,Otter}-Regular.ttf。后一组才是本次已编译测试资源。
 3. Scripts/check-color-font.swift、check-ligature-poses.swift、check-color-poses.py 逐个 CoreText 与实际 SwiftUI 动态渲染比对。仅保存自主生成素材结果，不放入真实用户录屏或原输入文件。
 4. Widget/HostWidget.swift 将 ColorFullPose 接到3种背景 widget kinds，Widget/Info.plist 声明字体，PBX 打包3个PetPose字体。build10严格签名通过，App 3.3MB。
+
+## Build 11 – 折射材质彩色动态字形冻结的独立归因探针
+
+Build10 真机稳定8.5秒：普通与透明的猪/企鹅约55–69个有效图像变化，折射猪/企鹅只有一次与全屏底色变化同步的变化；但折射 RAW10、MASK10、小数雨幕均持续接近10Hz。确认折射对彩色 sbix 直接文字的归档/合成路径不同，不是设备所有刷新停止，因此不重复把原方案交付为三种材质已通过。
+
+普通、透明模块不改。折射中号临时换八个同源小猪比较，不是正式UI：
+A 全白静态 mask；
+B compositingGroup；
+C drawingGroup；
+D 动态 mask，主区域恒白，只有上方不接触猪/金币的窄边变化，RGB不被遮盖；
+E 单个彩色 sbix 当作 alpha mask（橙色轮廓 diagnostic，不是成品颜色；判断其 alpha 是否实际更新）；
+F 单个 COLR/CPAL 矢量彩色位图转绘字形（256色自适应调色，1秒10帧诊断，不承诺原精度与周期）；
+G 透明 overlay；
+H widgetAccentable(true)。
+禁止把 A/B/C/D/G/H 的计时或边角变化误当角色运动；逐格检查 body 与金币。F 在Mac CoreText/SwiftUI 实际以彩色渲染且毛绒仍可辨；真机能否更新未知。任何候选不允许以不透明背景板或双全身叠加冒充原玻璃。
+
+新增 Scripts/make-vector-color-probe.py、check-vector-color.swift、Resources/PetVectorPig-Regular.ttf、PetOpaqueFast-Regular.ttf；Widget/HostWidget.swift 新诊断布局，Info.plist/PBX 资源声明。build11 编译和 strict 签名通过，4.3MB。真机验证前不合生产。

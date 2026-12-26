@@ -513,6 +513,12 @@ enum ModuleScale:String,Codable,CaseIterable,Identifiable {
     var id:String{rawValue}
     var label:String{switch self{case .small:return "小";case .medium:return "中";case .large:return "大"}}
 }
+/// Alignment inside an existing layout cell, not absolute position or z-order.
+/// Missing field preserves the original per-kind alignment in legacy packages.
+enum ModuleAlignment:String,Codable,CaseIterable {
+    case leading,center,trailing
+    var label:String{switch self{case .leading:return "靠左";case .center:return "居中";case .trailing:return "靠右"}}
+}
 enum ModuleKind:String,Codable,CaseIterable,Identifiable {
     case title,text,symbol,image,divider,space,linearProgress,ringProgress,date,weekday,clock,countdown
     case monthGrid,weekStrip,monthDots,sparkline,barChart,offDutyCountdown,earnedToday
@@ -538,6 +544,9 @@ enum ModuleKind:String,Codable,CaseIterable,Identifiable {
     var isChart:Bool{self == .sparkline || self == .barChart}
     var isCalendar:Bool{self == .monthGrid || self == .weekStrip || self == .monthDots}
     var supportsCaption:Bool{self == .linearProgress || self == .ringProgress || self == .countdown || isChart}
+    var defaultCellAlignment:ModuleAlignment?{
+        switch self {case .title,.text:return .leading;case .symbol,.date,.weekday,.clock:return .center;default:return nil}
+    }
     var supportsTint:Bool{self != .space && self != .image}
 }
 struct CompositionAppearance:Codable,Equatable {
@@ -553,6 +562,7 @@ struct ModuleSpec:Codable,Equatable,Identifiable {
     var image:Data?=nil
     var scale:ModuleScale = .medium
     var samples:[Double]?=nil
+    var alignment:ModuleAlignment?=nil
     static let allowedSymbols:[String]=[
         "sun.max.fill","moon.stars.fill","cloud.rain.fill","cloud.sun.fill","heart.fill","star.fill",
         "leaf.fill","clock","calendar","timer","bolt.fill","checkmark.circle.fill","book.fill",
@@ -592,6 +602,7 @@ struct ResolvedModule:Codable,Equatable,Identifiable {
     var image:Data?=nil
     let scale:ModuleScale
     var samples:[Double]?=nil
+    var alignment:ModuleAlignment?=nil
 }
 struct ResolvedComposition:Codable,Equatable {
     let layout:CompositionLayout
@@ -756,6 +767,7 @@ enum CompositionValidator {
         }
         var pixelBudget=0
         for m in c.modules{
+            guard m.alignment == nil || m.kind.defaultCellAlignment != nil else{throw HostError.invalid("此模块不支持单元格对齐："+m.kind.label)}
             try samples(m.samples,kind:m.kind)
             if let type=m.kind.valueType{
                 guard let b=m.value else{throw HostError.invalid("模块缺少值："+m.kind.label)}
@@ -789,6 +801,7 @@ enum CompositionValidator {
         }
         var pixelBudget=0
         for m in c.modules{
+            guard m.alignment == nil || m.kind.defaultCellAlignment != nil else{throw HostError.invalid("此模块不支持单元格对齐："+m.kind.label)}
             try samples(m.samples,kind:m.kind)
             if m.kind.valueType != nil{
                 guard let v=m.value else{throw HostError.invalid("模块缺少已解析值")}
@@ -819,7 +832,7 @@ enum CompositionValidator {
             ResolvedModule(id:m.id,kind:m.kind,value:try m.value.map(resolve),
                            caption:try m.caption.map{try resolve($0).display},
                            tint:try m.tint.map{try resolve($0).display},
-                           image:m.image,scale:m.scale,samples:m.samples)
+                           image:m.image,scale:m.scale,samples:m.samples,alignment:m.alignment)
         }
         let colors:[String]?
         if let bindings=c.appearance?.gradient {colors=try bindings.map{try resolve($0).display}}
@@ -1174,7 +1187,7 @@ enum WidgetCodec {
             }
         }
         for item in ms{
-            let m=try keys(item,["id","kind","value","caption","tint","image","scale","samples"])
+            let m=try keys(item,["id","kind","value","caption","tint","image","scale","samples","alignment"])
             if m.keys.contains("samples"){
                 guard let name=m["kind"] as? String,ModuleKind(rawValue:name)?.isChart==true,
                       let list=m["samples"] as? [Any],(1...ChartSeries.countLimit).contains(list.count)

@@ -975,6 +975,14 @@ private struct WorkshopModuleEditor:View{
         NavigationStack{
             Form{
                 content
+                if let natural=module.kind.defaultCellAlignment {
+                    Section {
+                        Picker("单元格对齐",selection:Binding(get:{module.alignment ?? natural},set:{module.alignment = $0 == natural ? nil:$0})){
+                            ForEach(ModuleAlignment.allCases,id:\.self){a in Text(a.label).tag(a)}
+                        }.pickerStyle(.segmented).accessibilityIdentifier("workshop.cell.alignment")
+                        WorkshopAlignmentSample(module:module)
+                    } header:{Text("单元格对齐")} footer:{Text("只调整本模块在自己这一格里的位置，不移动其他模块。预览使用模块默认值。")}
+                }
                 Section("样式"){
                     Picker("大小",selection:$module.scale){ForEach([ModuleScale.small,.medium,.large],id:\.rawValue){Text($0.label).tag($0)}}
                     if module.kind != .image && module.kind != .space{

@@ -1,6 +1,11 @@
 # SunWidget 最新架构设计
 
-### 0.7 Library management UI (candidate)
+### 组件库原生 Cover Flow 展示层
+组件库默认卡片横滑，不再将不同尺寸的实际组件图混排为长列表。每个真实组件的稳定 package UUID 同时为滚动目标、焦点与导航源。使用 SwiftUI horizontal LazyHStack / scrollTargetLayout / viewAligned(center) / scrollPosition(center)，首尾对称内容边距，限制每次惯性至相邻项；交互 scrollTransition 对整张卡做连续有限透视、缩放与垂直沉降，不改变任何动物帧、工资计算或天气数据。只在中心停稳时打开详情，邻卡点击先定位；统一使用原有 HostCompositionSample(forceStill) 和实际逻辑宽高比，方/宽壳有独立高度，名称/状态在壳下。光晕读取现有已解析背景值，不额外编译或查询天气。我的/内置切换及网格回卡片重建时明确采用可见首项；详情返回保留同UUID，搜索、筛选或删除导致焦点消失时选首项。SwiftUI onScrollGeometryChange 通过真实contentOffset加leadingInset及固定目标步距，验证物理中心误差≤3pt；仅实际中心UUID与当前选择一致且idle才解禁编辑/管理。若原生绑定未移动，idle延时再校正到实际物理项，避免首卡配旧页码或编辑错误对象。可选紧凑网格与中心索引，默认永远为 Cover Flow。实例唯一、三内置固定UUID、旧选择字段、数据桥、签名和材质门禁保持不变；减少动态效果取消本层透视/zoom/显式动画，不取消选择能力。屏幕布局与手势测试在两个独立iOS27.3模拟器，见 [Cover Flow 独立QA](COVER-FLOW-INDEPENDENT-QA.md)；桌面真机体验以实际设备为准。
+
+
+### Build25 历史列表管理架构（已由上方 Cover Flow 替代）
+- Build26 精选页仅保留顶部新建/导入入口，删除与浮动底栏视觉冲突的重复CTA；空自建引导、稳定身份及真实天气路径不变。
 - LibraryPage separates custom components from three editable fixed featured identities. New installations without custom components default to Featured. Search, size filters and recent/name/size sorting affect only the view. A single LazyVStack uses same-height rows: the 106 x 72 thumbnail lane fits the original widget proportion using HostCompositionSample, no stretching or independent weather fetching. Menu targets remain 44pt; row center opens detail. Reduced Motion disables explicit transitions.
 - HostStore is the sole persistence and reset authority. Featured reset restores design and independent settings with confirmation, preserving name, original desktop identity, private pay/schedule/city and global values. Featured entries cannot be deleted. Explicit independent copy and confirmed deletion for custom components remain unchanged. Acknowledgement denotes extension receipt, not a guaranteed visible home-screen render. User data, private art sources and device recordings are not committed.
 

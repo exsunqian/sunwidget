@@ -1,0 +1,19 @@
+# Build26 Cover Flow verification
+
+Runtime change: native horizontal SwiftUI Cover Flow and one verified physical-center selection, always default; optional grid. No business logic, widget extension implementation, real data bridge, private gate, salary, weather parser, user storage, or animal artwork changed from Build25.
+
+## Independent actual iOS27.3 simulator coverage
+
+Two separate isolated simulator applications, each using explicitly synthetic components only. No customer data or physical device photographs were published.
+
+- Final clean geometry harness: 59.738 seconds, no failures. Real drag, actual visible neighboring-card tap, center accuracy <4pt, end restraint, correct selected card detail, back navigation preserving ID, featured management menu (reset allowed, no deletion), grid back to first physical card, three actual empty-source switches and correct real edit of the first card. This is the final runtime source, after the focus fix and removal of the redundant bottom creation action.
+- Second simulator clean featured test: 56.359 seconds, no failures, independently verifying first, middle, last, actual detail, return from empty source and grid to first physical item, matching selected/visible/page/management identity.
+- Mixed 15 real factory-generated synthetic components + three permanent featured components: actual scroll, next/previous, filter/sort/search and physical center verified. Earlier intermediate test hardcoded that a two-result search must focus result 1; the actual selected copy was result 2 with correct center, page, selection and edit actions. Corrected test explicitly chooses original by its index, not by guessed order.
+- Final mixed continuation: 132.180 seconds, no failures. Actual original result chosen, correct detail and manage menu, optional grid→deck selection, three cycles selecting the last featured card, switching to nonempty user components, and back to featured, each with the actual first card/selected identity/edit button aligned. Final real edit opens the intended featured component. Test definitions include both phases and explicit physical assertions.
+- During development a recording captured the real defect: recreated deck centered first card while stale page 3 survived. The release candidate explicitly aligns source/grid rebuilds to first item, retains detail-return identity, and gates edit/manage on native physical snap geometry agreeing with selection and idle scroll state. The two final simulator regressions cover the repaired behavior rather than passing based on a screenshot alone. Actual continuous simulator recording of the final mixed-source test was checked at 100 ms intervals: last otter 3/3 to the first matching custom original 1/2, then first featured pig 1/3, matching actual center when settled. During the geometric safety check the edit/manage row can temporarily recede for roughly 0.6–0.9 s before returning; it never exposes the wrong edit target. The recording is not committed.
+
+## Build and material isolation
+
+Final full Scripts/check.sh passes, including prior business/domain/cache/featured migrations, real weather model/preview cache, source SDK typecheck and device-material policy checks. Default physical SDK Debug and Release both build. All eight Mach-O binaries (including Debug dylibs) contain no private material implementation tokens. Independently signed personal candidate uses the existing isolated app and widget IDs with build 26; actual AppIntent summary remains selected component plus animal and motion. Main-bundle 75 and extension-bundle 36 PNG/TTF/WPACK files are byte-identical to Build25. No signed credentials, raw user files, or actual recordings belong in public source.
+
+Reproduce with the isolated simulator-only test harness in Tests/UIHarness/README.md. True iPhone widget rendering, wallpaper material, and data delivery remain separate device behavior, not claimed by this UI verification.

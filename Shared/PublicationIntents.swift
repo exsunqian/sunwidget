@@ -2,19 +2,21 @@ import Foundation
 import AppIntents
 import UniformTypeIdentifiers
 import WidgetKit
+import OSLog
 
 // A public two-stage chooser, modeled after Apple's dependent BusStop/
 // Route query. IDs contain only UUIDs. Host and extension use their own
 // lawful catalog storage; no arbitrary data is encoded in an entity.
 private enum ConfigurationCatalog {
+    static let log=Logger(subsystem:ProcessIdentity.hostBundleID,category:"WidgetSelection")
     static func records()throws->[CatalogRecord] {
         if ProcessIdentity.isHost{
-            let host=try HostRepository.load()
-            let actual=host.instances.compactMap{i->CatalogRecord? in
-                guard let p=host.package(i.packageID) else{return nil}
-                return .init(packageID:p.id,packageName:p.name,instanceID:i.id,instanceName:i.name)
+            do{return BuiltinCatalog.selectableRecords(try HostRepository.configurationCatalog())}
+            catch{
+                log.notice("query host catalog read failed")
+                if let shared=try? LocalSnapshotBridge.catalog(){return BuiltinCatalog.selectableRecords(shared)}
+                throw error
             }
-            return BuiltinCatalog.selectableRecords(actual)
         }
         if ProcessIdentity.isWidget {
             return BuiltinCatalog.selectableRecords((try? LocalSnapshotBridge.catalog()) ?? (try? WidgetRepository.catalog()) ?? [])
@@ -41,7 +43,7 @@ struct HostComponentQuery:EntityQuery {
         ConfigurationCatalog.components(try ConfigurationCatalog.records())
     }
     func entities(for identifiers:[String]) async throws->[HostComponentEntity] {
-        let available=ConfigurationCatalog.components(try ConfigurationCatalog.records())
+        let available=ConfigurationCatalog.components((try? ConfigurationCatalog.records()) ?? [])
         return identifiers.compactMap{s in
             guard let id=UUID(uuidString:s) else{return nil}
             return available.first{$0.id==id.uuidString} ?? .init(id:id.uuidString,title:"未同步组件")
@@ -67,7 +69,7 @@ struct HostInstanceQuery:EntityQuery {
         }
     }
     func entities(for identifiers:[String]) async throws->[HostInstanceEntity] {
-        let available=try ConfigurationCatalog.records()
+        let available=(try? ConfigurationCatalog.records()) ?? []
         return identifiers.compactMap{s in
             guard let id=UUID(uuidString:s) else{return nil}
             // Keep old configured UUIDs even if their host data has not been
@@ -89,22 +91,25 @@ struct SingleComponentEntity:AppEntity{
 }
 struct SingleComponentQuery:EntityQuery{
     static var allowedExecutionTargets:IntentExecutionTargets{.main}
-    private func records()throws->[SingleComponentEntity]{
-        try ConfigurationCatalog.records().map{r in
-            .init(id:r.instanceID.uuidString,title:r.packageName==r.instanceName ? r.packageName:r.packageName+" · "+r.instanceName)
-        }
+    func suggestedEntities() async throws->[SingleComponentEntity]{
+        let entries=try ConfigurationCatalog.records().map(WidgetEntityRecovery.entry)
+        ConfigurationCatalog.log.notice("query suggestions available")
+        return entries.map{.init(id:$0.id,title:$0.title)}
     }
-    func suggestedEntities() async throws->[SingleComponentEntity]{try records()}
     func entities(for identifiers:[String]) async throws->[SingleComponentEntity]{
-        // When WidgetKit routes the selection query through the host, take
-        // this opportunity to prioritize any queued selected component.
-        // Extension-only queries still use the existing shared catalog.
-        if identifiers.count==1,let id=UUID(uuidString:identifiers[0]){HostRepository.prioritizeBridgeIfPending(id)}
-        let available=try records()
-        return identifiers.compactMap{s in
-            guard let id=UUID(uuidString:s) else{return nil}
-            return available.first{$0.id==id.uuidString} ?? .init(id:id.uuidString,title:"待加载组件")
+        // Rehydrate by an exact identifier, even if a concurrent migration,
+        // missing catalog or read failure temporarily hides the title.
+        // Prefer the small mirrored catalog for known UUIDs; no queue writes.
+        let lookup=WidgetEntityRecovery.resolve(identifiers){
+            let ids=identifiers.compactMap(WidgetSelectionIdentity.uuid)
+            if let shared=try? LocalSnapshotBridge.catalog(){
+                let records=BuiltinCatalog.selectableRecords(shared)
+                if ids.allSatisfy({id in records.contains{$0.instanceID==id}}){return records}
+            }
+            return try ConfigurationCatalog.records()
         }
+        ConfigurationCatalog.log.notice("query rehydrate requested=\(!identifiers.isEmpty,privacy:.public) valid=\(!lookup.entries.isEmpty,privacy:.public) catalog=\(lookup.catalogAvailable,privacy:.public) fallback=\(lookup.usedFallback,privacy:.public)")
+        return lookup.entries.map{.init(id:$0.id,title:$0.title)}
     }
 }
 extension ComponentAnimalPreference:AppEnum{

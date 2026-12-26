@@ -1,5 +1,6 @@
 import SwiftUI
 import WidgetKit
+import OSLog
 
 struct HostEntry:TimelineEntry{
     let date:Date
@@ -12,6 +13,12 @@ struct HostEntry:TimelineEntry{
     init(date:Date=Date(),id:UUID?=nil,componentID:UUID?=nil,state:PublishedDisplay?=nil,builtin:RenderPlan?=nil,message:String?=nil,canSync:Bool=false) {
         self.date=date;self.id=id;self.componentID=componentID;self.state=state;self.builtin=builtin;self.message=message;self.canSync=canSync
     }
+    var selectionReason:WidgetSelectionIdentity.Reason = .missing
+    var deliveryReason:DeliveryReason = .notAttempted
+    enum DeliveryReason:String {case notAttempted,builtin,deleted,identityMismatch,noEnvelope,acknowledged,receiveFailed,cacheFailed}
+    var recoveryReason:WidgetRecoveryWindow.Reason?{
+        WidgetRecoveryWindow.reason(selection:selectionReason,hasPlan:plan != nil,hasID:id != nil,canSync:canSync)
+    }
     var ordinaryColor:String? = nil
     var petMotion:DesktopPetMotion = .automatic
     var animal:ComponentAnimalPreference = .inherit
@@ -20,13 +27,26 @@ struct HostEntry:TimelineEntry{
     var plan:RenderPlan? {state?.plan ?? builtin}
     func at(_ newDate:Date)->Self{
         var copy=Self(date:newDate,id:id,componentID:componentID,state:state,builtin:builtin,message:message,canSync:canSync)
-        copy.ordinaryColor=ordinaryColor;copy.petMotion=petMotion;copy.animal=animal;copy.weather=weather;copy.materialPreference=materialPreference;return copy
+        copy.ordinaryColor=ordinaryColor;copy.petMotion=petMotion;copy.animal=animal;copy.weather=weather;copy.materialPreference=materialPreference;copy.selectionReason=selectionReason;copy.deliveryReason=deliveryReason;return copy
     }
 }
 struct HostTimelineProvider:AppIntentTimelineProvider {
-    func placeholder(in context:Context)->HostEntry{.init()}
+    let material:DesktopMaterial
+    init(material:DesktopMaterial = .ordinary){self.material=material}
+    private static let log=Logger(subsystem:ProcessIdentity.hostBundleID,category:"WidgetSelection")
+    private static let budgetLock=NSLock()
+    func placeholder(in context:Context)->HostEntry{
+        Self.log.notice("provider placeholder")
+        return .init(message:"正在生成组件预览")
+    }
+    private func identity(_ config:HostWidgetConfiguration)->WidgetSelectionIdentity{
+        WidgetSelectionIdentity.resolve(selected:config.selectedComponent?.id,parent:config.component?.id,
+                                        instance:config.instance?.id,fallback:config.fallbackID)
+    }
     private func entry(_ config:HostWidgetConfiguration)->HostEntry{
-        var result=selectedEntry(config)
+        let chosen=identity(config)
+        var result=selectedEntry(chosen)
+        result.selectionReason=chosen.reason
         let app=result.plan?.appearance
         result.ordinaryColor=app != nil ? app?.background:config.resolvedDesktopColor
         result.petMotion=config.petMotion ?? app?.motion.motion ?? .automatic
@@ -34,12 +54,14 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
         result.materialPreference=PersonalGlassPolicy.ordinaryPreference(explicit:config.materialChoice?.preference,component:app?.material,personalThreeKinds:PersonalGlassDeployment.isThreeKindBuild)
         return result
     }
-    private func selectedEntry(_ config:HostWidgetConfiguration)->HostEntry{
-        let componentID=config.selectedComponent==nil ? config.component.flatMap{UUID(uuidString:$0.id)}:nil
-        if config.selectedComponent==nil && config.component != nil && componentID==nil {return .init(message:"组件身份无效，请重选")}
-        let raw=config.selectedComponent?.id ?? config.instance?.id ?? config.fallbackID?.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard let raw,raw.utf8.count==36,let id=UUID(uuidString:raw) else {
-            return .init(componentID:componentID,message:"长按编辑，选择组件")
+    private func selectedEntry(_ chosen:WidgetSelectionIdentity)->HostEntry{
+        let componentID=chosen.packageID
+        if chosen.reason == .invalidLegacyParent{return .init(message:"组件身份无效，请重选")}
+        guard let id=chosen.instanceID else {
+            return .init(componentID:componentID,message:chosen.reason == .malformed ? "配置身份无效，请长按重新选择组件":"长按编辑，选择组件")
+        }
+        func outcome(_ result:HostEntry,_ delivery:HostEntry.DeliveryReason)->HostEntry{
+            var e=result;e.deliveryReason=delivery;return e
         }
         // Old Rain keeps its already-placed compatibility rendering. The
         // three former static animal examples now use the exact same durable
@@ -47,40 +69,66 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
         if BuiltinCatalog.isReservedInstance(id) && !BuiltinCatalog.isFeaturedInstance(id) {
             do {
                 guard let example=try BuiltinCatalog.example(id),componentID==nil || componentID==example.package.id else{
-                    return .init(id:id,componentID:componentID,message:"该示例不属于所选组件，请重选")
+                    return outcome(.init(id:id,componentID:componentID,message:"该示例不属于所选组件，请重选"),.identityMismatch)
                 }
-                return .init(id:id,componentID:example.package.id,builtin:try example.render())
+                return outcome(.init(id:id,componentID:example.package.id,builtin:try example.render()),.builtin)
             } catch {
                 return .init(id:id,componentID:componentID,message:"本机内置示例不可用")
             }
         }
         if let componentID,(BuiltinCatalog.isReservedPackage(componentID) || BuiltinCatalog.isReservedInstance(id)),
            !BuiltinCatalog.isEditablePair(packageID:componentID,instanceID:id) {
-            return .init(id:id,componentID:componentID,message:"所选组件身份不匹配，请重选组件")
+            return outcome(.init(id:id,componentID:componentID,message:"所选组件身份不匹配，请重选组件"),.identityMismatch)
         }
+        let delivery:HostEntry.DeliveryReason
+        do{delivery=try WidgetRepository.receiveLocalBridge(id) ? .acknowledged:.noEnvelope}
+        catch{delivery = .receiveFailed}
         do{
-            try? WidgetRepository.receiveLocalBridge(id)
-            if WidgetRepository.isDeleted(id){return .init(id:id,componentID:componentID,message:"组件已删除，请长按重新选择")}
+            if WidgetRepository.isDeleted(id){return outcome(.init(id:id,componentID:componentID,message:"组件已删除，请长按重新选择"),.deleted)}
             let cached=try WidgetRepository.display(id)
             if let cached,let componentID,componentID != cached.plan.packageID,cached.plan.legacyPackageID != componentID{
-                return .init(id:id,componentID:componentID,message:"旧桌面配置与所选组件不匹配，请重新选择")
+                return outcome(.init(id:id,componentID:componentID,message:"旧桌面配置与所选组件不匹配，请重新选择"),.identityMismatch)
             }
-            // Legacy configuration selected only an instance. Its verified
-            // existing cache remains visible with no selection migration.
-            return .init(id:id,componentID:componentID ?? cached?.plan.packageID,state:cached,
-                         message:WidgetRepository.error(id) ?? (cached==nil && BuiltinCatalog.isFeaturedInstance(id) ? "请打开 SunWidget 完成内置组件首次自动更新":nil),canSync:true)
+            // Preserve the last verified cache even when receiving a new plan fails.
+            let waiting=cached==nil && delivery == .receiveFailed ? "本地快照接收失败，等待重试" : nil
+            return outcome(.init(id:id,componentID:componentID ?? cached?.plan.packageID,state:cached,
+                           message:waiting ?? WidgetRepository.error(id) ?? (cached==nil && BuiltinCatalog.isFeaturedInstance(id) ? "请打开 SunWidget 完成内置组件首次自动更新":nil),canSync:true),delivery)
         }catch{
-            return .init(id:id,componentID:componentID,message:(error as? HostError)?.errorDescription ?? "快照不可用",canSync:true)
+            return outcome(.init(id:id,componentID:componentID,message:"读取桌面缓存失败，等待重试",canSync:true),.cacheFailed)
         }
+    }
+    // Provider logs contain no component IDs, titles, user values, or raw
+    // errors. Recovery budgets are shared by kind/family/reason (not by user
+    // data); never issue another global reload from the extension.
+    private func report(_ phase:String,_ entry:HostEntry){
+        Self.log.notice("provider \(phase,privacy:.public) selection=\(entry.selectionReason.rawValue,privacy:.public) delivery=\(entry.deliveryReason.rawValue,privacy:.public) plan=\(entry.plan != nil,privacy:.public)")
+    }
+    private func recoveryDate(_ entry:HostEntry,family:WidgetFamily)->Date?{
+        guard let reason=entry.recoveryReason else{return nil}
+        let size:String
+        switch family{case .systemSmall:size="small";case .systemMedium:size="medium";case .systemLarge:size="large";default:size="other"}
+        let key="WidgetSelectionRecovery.v1.\(material.rawValue).\(size).\(reason.rawValue)"
+        Self.budgetLock.lock();defer{Self.budgetLock.unlock()}
+        let d=UserDefaults.standard
+        let old=d.data(forKey:key).flatMap{try? JSONDecoder().decode(WidgetRecoveryWindow.self,from:$0)}
+        let window=WidgetRecoveryWindow.advance(previous:old,now:entry.date)
+        if let bytes=try? JSONEncoder().encode(window),window != old{d.set(bytes,forKey:key)}
+        Self.log.notice("provider recovery reason=\(reason.rawValue,privacy:.public) scheduled=\(window.due != nil,privacy:.public)")
+        return window.due
     }
     func snapshot(for configuration:HostWidgetConfiguration,in context:Context) async->HostEntry{
         var e=entry(configuration)
+        report(context.isPreview ? "preview":"snapshot",e)
         if let station=e.plan?.weatherStation,!context.isPreview{e.weather=await WeatherService.shared.cached(station:station)}
         return e
     }
     func timeline(for configuration:HostWidgetConfiguration,in context:Context) async->Timeline<HostEntry>{
         // No polling, no private API, no unauthorized host container access.
         var current=entry(configuration)
+        report("timeline",current)
+        if let next=recoveryDate(current,family:context.family){
+            return Timeline(entries:[current],policy:.after(next))
+        }
         if let station=current.plan?.weatherStation {
             current.weather=await WeatherService.shared.read(station:station)
             let next=current.weather?.recommendedRefresh(at:current.date) ?? current.date.addingTimeInterval(15*60)
@@ -240,7 +288,7 @@ struct HostRenderWidget:Widget{
     }
     var body:some WidgetConfiguration{
         // Retain exact old kind and identifier for safe in-place migration.
-        AppIntentConfiguration(kind:requested.kind(base:ProcessIdentity.widgetKind),intent:HostWidgetConfiguration.self,provider:HostTimelineProvider()){entry in HostEntryView(entry:entry,requested:requested)}
+        AppIntentConfiguration(kind:requested.kind(base:ProcessIdentity.widgetKind),intent:HostWidgetConfiguration.self,provider:HostTimelineProvider(material:requested)){entry in HostEntryView(entry:entry,requested:requested)}
             .configurationDisplayName(Text(verbatim:requested == .ordinary && galleryPrefix == "SunWidget" ? "SunWidget":requested.title+" · "+galleryPrefix))
             .description(Text(verbatim:galleryDescription))
             .containerBackgroundRemovable(true)

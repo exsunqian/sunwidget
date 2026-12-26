@@ -316,6 +316,76 @@ enum LocalSnapshotBridge{
         #endif
     }
 }
+// Preserve exactly the configured identity, including a legacy selection.
+// No catalog state, last edited component or UI focus participates.
+struct WidgetSelectionIdentity:Equatable {
+    enum Reason:String {case current, legacyInstance, legacyFallback, missing, malformed, invalidLegacyParent}
+    let instanceID:UUID?
+    let packageID:UUID?
+    let reason:Reason
+    static func uuid(_ raw:String?)->UUID?{
+        guard let raw,raw.utf8.count==36 else{return nil}
+        return UUID(uuidString:raw)
+    }
+    static func resolve(selected:String?,parent:String?,instance:String?,fallback:String?)->Self {
+        let oldParent=selected == nil ? uuid(parent):nil
+        if selected==nil,parent != nil,oldParent==nil {
+            return .init(instanceID:nil,packageID:nil,reason:.invalidLegacyParent)
+        }
+        let raw=selected ?? instance ?? fallback?.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard let raw else{return .init(instanceID:nil,packageID:oldParent,reason:.missing)}
+        guard let id=uuid(raw) else{return .init(instanceID:nil,packageID:oldParent,reason:.malformed)}
+        return .init(instanceID:id,packageID:oldParent,reason:selected != nil ? .current:instance != nil ? .legacyInstance:.legacyFallback)
+    }
+}
+// A valid requested UUID survives a failed or not-yet-populated catalog.
+// Only its own title may be used. Malformed identifiers are never substituted.
+struct WidgetEntityRecovery {
+    struct Entry:Equatable {let id:String;let title:String}
+    struct Lookup {let entries:[Entry];let catalogAvailable:Bool;let usedFallback:Bool}
+    static func entry(_ r:CatalogRecord)->Entry{
+        .init(id:r.instanceID.uuidString,title:r.packageName==r.instanceName ? r.packageName:r.packageName+" · "+r.instanceName)
+    }
+    static func resolve(_ identifiers:[String],read:()throws->[CatalogRecord])->Lookup{
+        let ids=identifiers.compactMap(WidgetSelectionIdentity.uuid)
+        guard !ids.isEmpty else{return .init(entries:[],catalogAvailable:false,usedFallback:false)}
+        let catalog=try? read()
+        let entries=ids.map{id in
+            catalog?.first{$0.instanceID==id}.map(entry) ?? .init(id:id.uuidString,title:"待加载组件")
+        }
+        let missing=ids.contains{id in catalog?.contains{$0.instanceID==id} != true}
+        return .init(entries:entries,catalogAvailable:catalog != nil,usedFallback:missing)
+    }
+}
+// Two WidgetKit-requested retries per recovery window, then stop.
+// Unscheduled later configuration/App reloads may start a fresh window
+// after cooldown; no repeating timers or calls to reloadTimelines here.
+// Duplicate requests before the deadline share it and don't burn the budget.
+struct WidgetRecoveryWindow:Codable,Equatable {
+    enum Reason:String {case configuration,delivery}
+    static func reason(selection:WidgetSelectionIdentity.Reason,hasPlan:Bool,hasID:Bool,canSync:Bool)->Reason?{
+        if hasPlan{return nil} // healthy or previously verified cache keeps old timeline behavior
+        if selection == .missing{return .configuration}
+        if hasID && canSync{return .delivery}
+        return nil // malformed, deleted or mismatched selections never retry
+    }
+    let requests:Int
+    let due:Date?
+    let exhaustedAt:Date?
+    static let interval:TimeInterval=15*60
+    static let cooldown:TimeInterval=60*60
+    static func advance(previous:Self?,now:Date)->Self{
+        if let p=previous {
+            if let stop=p.exhaustedAt,now.timeIntervalSince(stop)<cooldown{return p}
+            if p.exhaustedAt==nil {
+                if let due=p.due,due>now{return p}
+                if p.requests>=2{return .init(requests:2,due:nil,exhaustedAt:now)}
+                return .init(requests:p.requests+1,due:now.addingTimeInterval(interval),exhaustedAt:nil)
+            }
+        }
+        return .init(requests:1,due:now.addingTimeInterval(interval),exhaustedAt:nil)
+    }
+}
 // A read-only projection of the public WidgetInfo configuration. This is
 // deliberately independent of publication receipts, focus, or cache state.
 // Only a currently registered WidgetKit configuration for an extant local
@@ -331,19 +401,11 @@ struct ConfiguredDesktopComponent {
         let allowed=threeKinds ? DesktopMaterial.allCases.map{$0.kind(base:baseKind)} : [baseKind]
         return allowed.contains(kind)
     }
-    private static func id(_ value:String?)->UUID? {
-        guard let value,value.utf8.count==36 else{return nil}
-        return UUID(uuidString:value)
-    }
     func packageID(in state:HostState,baseKind:String,threeKinds:Bool)->UUID? {
         guard Self.supports(kind:kind,baseKind:baseKind,threeKinds:threeKinds) else{return nil}
-        // Mirror HostTimelineProvider selection precedence. A malformed new
-        // selection is NOT rescued by an unrelated valid old parameter.
-        let current=selectedID != nil
-        let oldPackage=current ? nil:Self.id(legacyPackageID)
-        if !current && legacyPackageID != nil && oldPackage == nil{return nil}
-        let raw=selectedID ?? legacyInstanceID ?? fallbackID?.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard let id=Self.id(raw),state.deletedComponents?[id]==nil,
+        let identity=WidgetSelectionIdentity.resolve(selected:selectedID,parent:legacyPackageID,instance:legacyInstanceID,fallback:fallbackID)
+        let oldPackage=identity.packageID
+        guard let id=identity.instanceID,state.deletedComponents?[id]==nil,
               let row=state.instance(id),state.package(row.packageID) != nil,
               BuiltinCatalog.isEditablePair(packageID:row.packageID,instanceID:id) else{return nil}
         if let oldPackage{
@@ -794,6 +856,34 @@ struct HostDiskStore {
     let root:URL
     var featuredDefaults:[BuiltinExample]=[]
     private var file:URL{root.appendingPathComponent("host-state.json")}
+    // Intents must not load/seed/migrate the full repository or trigger its
+    // publication queue. Read only identity/name fields from its atomic file.
+    private struct CatalogProjection:Decodable{
+        struct Package:Decodable{let id:UUID;let name:String}
+        struct Row:Decodable{let id:UUID;let packageID:UUID;let name:String}
+        let packages:[Package]
+        let instances:[Row]
+    }
+    func readConfigurationCatalog()throws->[CatalogRecord]{
+        guard FileManager.default.fileExists(atPath:file.path) else{return []}
+        let data=try AtomicFiles.read(file,maxBytes:HostLimits.maxHostStateBytes)
+        try WidgetCodec.inspectJSON(data,maxNodes:720_000)
+        let projection=try WidgetCodec.decoder().decode(CatalogProjection.self,from:data)
+        guard projection.packages.count<=HostLimits.maxPackages,projection.instances.count<=HostLimits.maxInstances,
+              Set(projection.packages.map(\.id)).count==projection.packages.count,
+              Set(projection.instances.map(\.id)).count==projection.instances.count,
+              projection.packages.allSatisfy({SchemaValidator.cleanName($0.name,max:48)}) else{
+            throw HostError.invalid("桌面选择目录不合法")
+        }
+        let names=Dictionary(uniqueKeysWithValues:projection.packages.map{($0.id,$0.name)})
+        return try projection.instances.map{r in
+            guard let name=names[r.packageID],SchemaValidator.cleanName(r.name,max:48),
+                  BuiltinCatalog.isEditablePair(packageID:r.packageID,instanceID:r.id) else{
+                throw HostError.invalid("桌面选择身份不合法")
+            }
+            return .init(packageID:r.packageID,packageName:name,instanceID:r.id,instanceName:r.name)
+        }
+    }
     func load()throws->HostState {
         try AtomicFiles.directory(root)
         if !FileManager.default.fileExists(atPath:file.path){
@@ -828,6 +918,14 @@ enum HostRepository {
         guard ProcessIdentity.isHost else{throw HostError.unavailable("仅主应用可读取宿主数据")}
         guard let base=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first else{throw HostError.io("主应用目录")}
         return HostDiskStore(root:base.appendingPathComponent("WidgetHostMVP",isDirectory:true),featuredDefaults:try builtinDefaults.get())
+    }
+    // The immutable read is outside the mutation queue. Atomic file replacement
+    // guarantees either the old or the new snapshot; never save/sync in a query.
+    static func configurationCatalog()throws->[CatalogRecord]{
+        guard ProcessIdentity.isHost,let base=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first else{
+            throw HostError.unavailable("仅主应用可读取宿主目录")
+        }
+        return try HostDiskStore(root:base.appendingPathComponent("WidgetHostMVP",isDirectory:true)).readConfigurationCatalog()
     }
     // Reading for backup must not publish or consume a desktop snapshot.
     static func backupSnapshot()throws->HostState{try q.sync{try store().load()}}
@@ -892,14 +990,6 @@ enum HostRepository {
             guard s.instance(id) != nil else{throw HostError.unavailable("组件不存在")}
             s.bridgeOutbox=s.bridgeOutbox ?? [];s.bridgeOutbox?.insert(id)
             try disk.save(s);syncBridge(&s,disk:disk,priority:id);return s
-        }
-    }
-    static func prioritizeBridgeIfPending(_ id:UUID){
-        guard ProcessIdentity.isHost else{return}
-        try? q.sync{
-            let disk=try store();var s=try disk.load()
-            guard s.bridgeOutbox?.contains(id)==true,Date().timeIntervalSince(lastAutoPass)>3 else{return}
-            syncBridge(&s,disk:disk,priority:id)
         }
     }
     static func deleteComponent(_ componentID:UUID)throws->HostState{

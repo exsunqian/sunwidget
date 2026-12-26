@@ -203,15 +203,17 @@ enum WidgetRepository {
         guard let root=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first else{throw HostError.io("扩展目录")}
         return PlanCache(root:root.appendingPathComponent("WidgetHostMVP",isDirectory:true).appendingPathComponent("Published",isDirectory:true))
     }
-    static func receiveLocalBridge(_ id:UUID)throws{
+    // True only after the envelope was applied and the matching receipt saved.
+    @discardableResult static func receiveLocalBridge(_ id:UUID)throws->Bool{
         try q.sync{
-            guard let e=try LocalSnapshotBridge.envelope(id) else{return}
+            guard let e=try LocalSnapshotBridge.envelope(id) else{return false}
             let c=try cache()
             if e.tombstone{try c.delete(instanceID:id,revision:e.revision)}
             else if let data=e.data,let publication=e.publicationID{
                 _=try c.commit(data,expectedSHA:e.sha256,expectedInstance:id,expectedRevision:e.revision,expectedPublication:publication)
             }else{throw HostError.invalid("本地桥数据")}
             try LocalSnapshotBridge.acknowledge(.init(instanceID:id,revision:e.revision,sha256:e.sha256,deleted:e.tombstone,receivedAt:Date()))
+            return true
         }
     }
     static func names()throws->[UUID:String] {

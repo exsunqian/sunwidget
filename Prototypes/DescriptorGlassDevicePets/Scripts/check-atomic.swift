@@ -4,7 +4,7 @@ import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
 let root=URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
-let names=["PetCoin","PetBlink","PetPulse","PetRain0","PetRain1","PetRain2","PetRain3"]
+let names=["PetCoin","PetBlink","PetPulse","PetRain0","PetRain1","PetRain2","PetRain3","PetCoinFast","PetRainFast","PetBlinkFast"]
 let w=160
 for name in names {
  let url=root.appendingPathComponent("Resources/\(name)-Regular.ttf")

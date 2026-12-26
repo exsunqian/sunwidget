@@ -21,7 +21,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>UIAppFonts</key>
-	<array><string>RainBlink-Regular.ttf</string><string>PetCoin-Regular.ttf</string><string>PetBlink-Regular.ttf</string><string>PetPulse-Regular.ttf</string><string>PetRain0-Regular.ttf</string><string>PetRain1-Regular.ttf</string><string>PetRain2-Regular.ttf</string><string>PetRain3-Regular.ttf</string></array>
+	<array><string>RainBlink-Regular.ttf</string><string>PetCoin-Regular.ttf</string><string>PetBlink-Regular.ttf</string><string>PetPulse-Regular.ttf</string><string>PetRain0-Regular.ttf</string><string>PetRain1-Regular.ttf</string><string>PetRain2-Regular.ttf</string><string>PetRain3-Regular.ttf</string><string>PetCoinFast-Regular.ttf</string><string>PetRainFast-Regular.ttf</string><string>PetBlinkFast-Regular.ttf</string></array>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionPointIdentifier</key>

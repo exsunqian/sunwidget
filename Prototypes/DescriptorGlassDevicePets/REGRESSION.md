@@ -37,6 +37,10 @@ Build 7 增加始终可见的透明共同身体核心，并生成 alpha-correct 
 - 实际 CoreText 检查：7个字体加载成功，0–9映射正确；8个数字各在互不相交的四个金币槽一处、2个空白；四组雨所有字形有效像素计数严格不变（384、392、376、288）；所有动作补丁都在原身体不透明范围内。普通背景对比预览 atomic-final-proof.png。真机安装包 build-pets-v8-final，早期 build-pets-v8 因字体位置偏差淘汰。 
 - 三种材质、普通 HEX 自定义、折射动态计时均维持原验证机制。减少动态模式不显示动态图层，完整角色始终可见。
 
-## Build 8 安装与 Build 7 实测补充
+## Build 9 – 单时钟小数位实验（目标 100ms）
 
-13.93秒新版录像，408连续样本，三个材质矩阵邻帧最大平均 RGB 变化 3.1–3.83（旧版普通/折射全消失时 29.7/22.8），没有完整消失帧；用户仍指出重影、普通背景雨滴低对比，不通过。Build8 原子独立遮罩替换全身交叠方案；最终已签名、安装成功，启动因设备锁屏待用户解锁。用户真实录屏和壁纸不公开。复现：在之前的本地原素材与帧生成完成后，运行 `python3 Scripts/make-atomic-parts.py`、`python3 Scripts/make-atomic-font.py`、`python3 Scripts/check-atomic-parts.py`、`swift Scripts/check-atomic.swift`，生成透明素材及字体，再构建 Debug 实验。未恢复原完整跳跃、踏步；待真机验收。
+Build8 真机确认动物轮廓无整场闪烁，但落币约1Hz，雨约3次变化/秒。保留完整身体与局部动画策略，试用公开 SwiftUI `Text(.currentDate,format:.stopwatch(startingAt:...,maxPrecision:.milliseconds(100)))` 作为单时钟字形蒙版。正常秒表数字和蒙版秒表均可见用于录屏核验。一个数字逐时选择单枚币的原轮廓，金色场沿用原金币颜色轮廓，9个垂直下落位置+1个空位，最后自然被原身体遮挡。整个雨幕10个完整字形相位均保留均匀密度，暗青/亮青双边色不改变；相位递增时直落，不位移整幅图。局部眨眼由慢计时门控短促小数字形。实际全身大幅跳跃/踏步仍未恢复。
+
+新源码：Scripts/make-fractional-assets.py、check-fractional-assets.py、check-fractional-layout.swift、check-fractional-long-layout.swift；Resources/PetCoinFast-Regular.ttf、PetRainFast-Regular.ttf、PetBlinkFast-Regular.ttf，Resources/AtomicAnimalParts/coin-fast-texture.png。此前 make-atomic-font.py 提供本项目原创字体生成器，check-atomic.swift 扩展测试新3字体。转移代码不需原用户录屏或个人数据。
+CoreText 实测新 glyph 无错误，9个位置垂直递增、每相位只有1枚、全部10幅雨幕相位互异，雨 total alpha 最大/最小=1.0009068。实际 macOS SwiftUI 小数秒表布局在 20秒、10小时起点验证。早期 build-pets-v9 使用9字宽，10小时会换行，已改17字宽、强制单行与末位裁切，最终使用 build-pets-v9-final；10h字形实测正常。 
+**这仅证明本地构建和真实 SwiftUI/CoreText 格式、图形正确，不证明 WidgetKit 真机允许10Hz。** 请观察同一屏三材质标题右的蒙版秒表和 RAW10 直接秒表：数字实际小数位是否连续；记录至少10秒，逐帧核验真实落币速度、雨密度、身体完整性和玻璃。若 WidgetKit 对小数位降频或静态快照，不可直接宣称成功。

@@ -39,7 +39,7 @@ private struct GlassProvider: TimelineProvider {
     func getTimeline(in context:Context,completion:@escaping(Timeline<Sample>)->Void){completion(SwiftTimelineHelper.make("B9D7C9"))}
 }
 private enum AtomicFonts {
-    static let names = ["PetCoin","PetBlink","PetPulse"] + (0..<4).map{"PetRain\($0)"}
+    static let names = ["PetCoin","PetBlink","PetPulse","PetCoinFast","PetRainFast","PetBlinkFast"] + (0..<4).map{"PetRain\($0)"}
     static let ready: Bool = names.allSatisfy { name in
         let ps=name+"-Regular"
         guard let url=Bundle.main.url(forResource:ps,withExtension:"ttf") else{return false}
@@ -59,6 +59,20 @@ private struct AtomicMask:View {
             .frame(width:size,height:size).clipped()
     }
 }
+private struct FractionalMask:View {
+    let name:String;let start:Date;let size:CGFloat
+    var body:some View {
+        Text(.currentDate,format:.stopwatch(startingAt:start,maxPrecision:.milliseconds(100)))
+            .font(.custom(name+"-Regular",fixedSize:size))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .frame(width:size*17,height:size,alignment:.trailing)
+            .multilineTextAlignment(.trailing)
+            .offset(x:-size*8)
+            .frame(width:size,height:size).clipped()
+            .environment(\.locale,Locale(identifier:"en_US_POSIX"))
+    }
+}
 private struct PartImage:View {
     let name:String;let size:CGFloat
     var body:some View {
@@ -76,22 +90,26 @@ private struct AtomicPet:View {
     private func pulse(_ name:String,_ font:String,_ dt:Double=0)->some View {
         part(name).mask{AtomicMask(name:font,start:start.addingTimeInterval(dt),size:side)}
     }
+    private func fast(_ name:String,_ font:String,_ dt:Double=0)->some View {
+        part(name).mask{FractionalMask(name:font,start:start.addingTimeInterval(dt),size:side)}
+    }
     var body:some View {
         ZStack {
             if tag=="otter",active {
                 // Every glyph in each of the four fonts contains an equal-density
                 // rain train. One clock per group atomically advances its shape.
                 // No paired inverse masks and no whole-rain off interval.
-                ForEach(0..<4,id:\.self){i in pulse("rain-tones","PetRain\(i)",Double(i)*0.25)}
+                fast("rain-tones","PetRainFast")
             }
             if tag=="pig",active {
                 // One clock and one mask; each glyph exposes exactly one coin pose.
                 // The unmasked animal body below its slot covers the final entry.
-                pulse("coin-atlas","PetCoin")
+                fast("coin-fast-texture","PetCoinFast")
             }
             part(tag+"-body")
             if active {
-                pulse(tag+"-blink","PetBlink",tag=="pig" ? 0:0.75)
+                fast(tag+"-blink","PetBlinkFast")
+                    .mask{AtomicMask(name:"PetBlink",start:start.addingTimeInterval(tag=="pig" ? 0:0.75),size:side)}
                 if tag=="penguin" { pulse("penguin-wing","PetPulse",0.5) }
                 if tag=="otter" { pulse("otter-leaf","PetPulse",1.25) }
             }
@@ -130,16 +148,22 @@ private struct Layout: View {
         GeometryReader { p in
             let medium = family == .systemMedium
             let tag = medium ? "matrix" : ["pig","penguin","otter"][style]
-            let h = max(20,min(p.size.height-33,medium ? p.size.width/3 : p.size.width))
+            let h = max(20,min(p.size.height-39,medium ? p.size.width/3 : p.size.width))
             let w = medium ? h*3:h
             VStack(spacing:1){
                 HStack {
                     Text(["普通","透明玻璃","折射玻璃"][style]).font(.system(size:11,weight:.medium,design:.rounded))
                     Spacer()
-                    ink.frame(width:57,height:15).mask {
-                        Text(sample.anchor,style:.timer).font(.system(size:11,design:.monospaced)).foregroundStyle(.white).lineLimit(1)
+                    ink.frame(width:64,height:13).mask {
+                        Text(.currentDate,format:.stopwatch(startingAt:sample.anchor,maxPrecision:.milliseconds(100)))
+                            .font(.system(size:10,design:.monospaced)).foregroundStyle(.white).lineLimit(1)
                     }
                 }
+                HStack(spacing:2) {
+                    Text("RAW10").font(.system(size:8,design:.monospaced))
+                    Text(.currentDate,format:.stopwatch(startingAt:sample.anchor,maxPrecision:.milliseconds(100)))
+                        .font(.system(size:9,design:.monospaced)).lineLimit(1)
+                }.foregroundStyle(ink.opacity(0.8))
                 Motion(tag:tag,start:sample.anchor,display:CGSize(width:w,height:h))
                 if medium {
                     HStack(spacing:0) { ForEach(["小猪 · 接币","企鹅 · 眨眼","水獭 · 雨天"],id:\.self){Text($0).frame(maxWidth:.infinity)} }.font(.system(size:9))

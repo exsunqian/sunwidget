@@ -478,7 +478,7 @@ private struct WorkdayTile:View {
     @ViewBuilder var body:some View{
         if let readout,let r=readout.reading(at:date){
             if kind == .earnedToday {
-                if !readout.salaryEnabled{lines("今日工资估算","未设置月薪","在本实例填写月薪后启用")}
+                if !readout.salaryEnabled{lines("今日工资估算","未设置月薪","在此组件填写月薪后启用")}
                 else if let n=r.amount {
                     let state:String = r.phase == .onBreak ? "休息中 · 暂停累计":r.phase == .afterWork ? "已下班":r.phase == .dayOff ? "休息日":r.phase == .beforeWork ? "未上班":"工作中"
                     lines("今日工资 · 估算",cash(n),(r.monthAmount.map{"本月 "+cash($0)+" · "} ?? "")+state+" · 截至"+clock(date)).privacySensitive()

@@ -98,6 +98,7 @@ struct HostCompositionSample:View {
                     .scaleEffect(scale,anchor:.topLeading)
             }}
             .frame(maxWidth:w)
+            .clipped()
             .allowsHitTesting(false)
     }
 }
@@ -368,7 +369,15 @@ private struct LibraryPage: View {
             guard let creation=pendingCreation else{return}
             pendingCreation=nil
             guard let p=store.package(for:creation.packageID) else{return}
-            notice="已创建「"+p.name+"」，尚未同步到桌面。"
+            let id=store.instances.first(where:{$0.packageID==p.id})?.id
+            let sent=id.flatMap{store.bridgeSent($0)}
+            let ack=id.flatMap{store.bridgeReceipt($0)}
+            let pending=id.map{store.bridgePending($0)} ?? false
+            let received=sent != nil && ack?.revision==sent?.revision && ack?.sha256==sent?.sha256 && ack?.deleted==false && !pending
+            let status=received ? "桌面扩展已接收；iOS 决定显示时间。":
+                (pending ? "已保存，自动更新待处理；可在详情重试。":
+                    (sent != nil ? "已自动发送，等待桌面扩展接收。":"已保存；添加到桌面并选择此组件。"))
+            notice="已创建「"+p.name+"」。"+status
             filter = .all;search="";page=0
             if creation.advanced{newEditor=p}
             else if let instance=store.instances.first(where:{$0.packageID==p.id && $0.id==store.selectedInstanceID}) ?? store.instances.first(where:{$0.packageID==p.id}){
@@ -389,12 +398,16 @@ private struct LibraryPage: View {
         else {PackageDetailPage(store:store,packageID:p.id).navigationTransition(.zoom(sourceID:p.id,in:transitions))}
     }
     private func wideCard(_ p:ComponentPackage)->some View {
-        NavigationLink {destination(p)} label:{LibraryCard(store:store,package:p,wide:true).matchedTransitionSource(id:p.id,in:transitions)}.buttonStyle(.plain)
+        NavigationLink {destination(p)} label:{LibraryCard(store:store,package:p,wide:true).matchedTransitionSource(id:p.id,in:transitions)}
+            .buttonStyle(.plain).accessibilityElement(children:.ignore)
+            .accessibilityLabel(Text(verbatim:p.name)).accessibilityHint("打开组件详情").accessibilityAddTraits(.isButton)
     }
     private func grid(_ packages:[ComponentPackage])->some View {
         LazyVGrid(columns:[GridItem(.flexible(),spacing:14),GridItem(.flexible(),spacing:14)],spacing:18) {
             ForEach(packages){p in
-                NavigationLink {destination(p)} label:{LibraryCard(store:store,package:p,wide:false).matchedTransitionSource(id:p.id,in:transitions)}.buttonStyle(.plain)
+                NavigationLink {destination(p)} label:{LibraryCard(store:store,package:p,wide:false).matchedTransitionSource(id:p.id,in:transitions)}
+                    .buttonStyle(.plain).accessibilityElement(children:.ignore)
+                    .accessibilityLabel(Text(verbatim:p.name)).accessibilityHint("打开组件详情").accessibilityAddTraits(.isButton)
             }
         }
     }
@@ -409,17 +422,18 @@ private struct LibraryCard: View {
     private var instances: [InstanceRecord] { store.instances.filter { $0.packageID == package.id } }
     var body: some View {
         VStack(alignment:.leading,spacing:9) {
+            Group {
             if let instance = instances.first, let plan = store.renderPlan(for:instance.id) {
                 if plan.kind == .composition {
                     HostCompositionSample(plan:plan,logicalSize:hostSampleSize(wide:wide))
                         .frame(maxWidth:.infinity)
-                        .accessibilityLabel(package.name + "，桌面尺寸示意")
+
                 } else {
                 NativeRenderView(plan:plan,mode:.appPreview)
                     .aspectRatio(wide ? 2.0 : 1.0,contentMode:.fit)
                     .frame(maxWidth:.infinity)
                     .clipShape(RoundedRectangle(cornerRadius:24))
-                    .accessibilityLabel(package.name + "，应用内预览")
+
                 }
             } else {
                 RoundedRectangle(cornerRadius:24).fill(Color(uiColor:.secondarySystemGroupedBackground))
@@ -427,6 +441,7 @@ private struct LibraryCard: View {
                     .frame(maxWidth:.infinity)
                     .overlay { VStack(spacing:7) { Image(systemName:"square.dashed").font(.title2);Text(instances.isEmpty ? "组件待初始化" : "渲染配置待修正").font(.caption) }.foregroundStyle(.secondary) }
             }
+            }.accessibilityHidden(true)
             HStack(alignment:.firstTextBaseline) {
                 Text(package.name).font(.headline).lineLimit(1)
                 Spacer(minLength:2)
@@ -434,7 +449,7 @@ private struct LibraryCard: View {
             }
             Text("\(package.template.kind == .composition ? "模块组合" : (package.template.kind == .rainWindow && package.poster == nil ? "动画预览" : "静态组件"))")
                 .font(.caption).foregroundStyle(.secondary).lineLimit(2)
-        }
+        }.contentShape(Rectangle())
     }
 }
 

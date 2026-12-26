@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Keychain 数据桥实验</string>
+	<key>ProbeKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)com.example.glassdescriptorlab.device20261226.keybridgeprobe</string>
+</dict>
+</plist>

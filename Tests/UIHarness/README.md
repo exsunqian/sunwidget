@@ -73,3 +73,7 @@ Copy MinimalLibraryUITests.swift into the temporary isolated target as UIRegress
 ### Build28 真实连续交互复测
 
 沿用 Build27 独立 synthetic com.example.sunwidget.minimalqa 临时工程与 CoverFlowFixture。将 ContinuousFlowIndependentUITests.swift 与 MinimalIndependentUITests.swift 合并到该临时工程的 UIRegression.swift（只需一次 import XCTest）；运行 -only-testing:IndependentUIQA/ContinuousFlowIndependentUITests/testActualClickAndDragMotion 及 -only-testing:IndependentUIQA/MinimalIndependentUITests/testUnifiedAllEighteenPhysicalPages。前者真实邻卡点按、慢/快拖曳、最终正确编辑返回及实际普通色改为合成值后预览更新；后者真实横拖18/18。仅隔离模拟器可录制真实屏幕，不将录屏、签名证书或用户配置入库。系统减弱动态效果验证另由独立 MotionDeckUITests 复核。
+
+### Build29 common real widget scale and isolated caption
+
+Run CommonScaleIndependentUITests/testCommonWidgetScaleAndTitleTransition in the temporary simulator-only com.example.sunwidget.minimalqa target (copy just the test to UIRegression.swift; clean synthetic host state so the first three cards are the fixed built-ins). It uses actual visible side taps and native dragging, asserts equal small/medium height and 338/158 width ratio, the 84–91% viewport cap for medium, physical focus and the exact edit identity. In the separate com.example.sunwidget.uiqa.20261226 temporary target run TrueSizeDeckUITests/testActualScaleAndStableTitles with only three fixed components for slow/fast square–wide transitions and the actual reverse-caption scenario. Capture the real screen during the latter; neither recording nor personal data belongs in the repository. See docs/COMMON-SCALE-COVER-FLOW-QA.md.

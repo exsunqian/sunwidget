@@ -452,7 +452,7 @@ private struct LibraryPage:View{
             LazyVGrid(columns:[GridItem(.adaptive(minimum:145),spacing:14,alignment:.top)],spacing:17){
                 ForEach(packages){p in
                     Button{centeredID=p.id;open(p)}label:{
-                        LibraryBareCard(store:store,package:p,width:156,height:192,selected:false,focused:true,compact:true)
+                        LibraryBareCard(store:store,package:p,width:156,height:148,selected:false,focused:true,compact:true)
                             .matchedTransitionSource(id:p.id,in:transitions)
                             .accessibilityHidden(true)
                     }.buttonStyle(.plain)
@@ -514,6 +514,7 @@ private struct LibraryCoverFlow:View{
     @State private var nearestID:UUID?
     @State private var requestedID:UUID?
     @State private var scrolling=false
+    @State private var revealedTitleID:UUID?
 
     private struct Center:Equatable{
         let nearest:UUID?
@@ -527,6 +528,21 @@ private struct LibraryCoverFlow:View{
     }
     private var alignment:Alignment{.init(selected:selection,physical:physicalID,requested:requestedID,scrolling:scrolling)}
     private var ready:Bool{!scrolling && requestedID==nil && selection != nil && physicalID==selection}
+    // Names belong to the physically settled card only. The common
+    // real-widget preview scale makes the stage height identical for both
+    // families, so no title ever has to follow a family-dependent resize.
+    private struct TitleGate:Equatable{
+        let target:UUID?
+        let reduce:Bool
+    }
+    private var titleGate:TitleGate{
+        .init(target:ready && !moving ? physicalID:nil,reduce:reducedMotion)
+    }
+    private func hideTitle(){
+        guard revealedTitleID != nil else{return}
+        var tx=Transaction(animation:nil);tx.disablesAnimations=true
+        withTransaction(tx){revealedTitleID=nil}
+    }
     private var shownID:UUID?{
         if let nearestID,packages.contains(where:{$0.id==nearestID}){return nearestID}
         return selection
@@ -536,24 +552,26 @@ private struct LibraryCoverFlow:View{
     private func updateInteraction(){
         if !scrolling,requestedID != nil,requestedID==physicalID{requestedID=nil}
         moving = !ready
+        if !ready{hideTitle()}
     }
 
-    // Larger real art, not an enlarged exterior card. Cap square artwork on
-    // compact/landscape screens while retaining full, undistorted wide ratios.
-    private var slotWidth:CGFloat{max(166,min(380,viewport.width*0.76))}
-    private var squareWidth:CGFloat{max(154,min(slotWidth-10,viewport.height*0.53))}
-    private var wideWidth:CGFloat{slotWidth-6}
+    // One true magnification for both native WidgetKit representative sizes.
+    // Small = 158x158, medium = 338x158, not two unrelated card widths.
+    // The medium is deliberately the limiting size (88% of an iPhone viewport).
+    private var previewScale:CGFloat{
+        let m=hostSampleSize(wide:true)
+        return max(0.40,min(viewport.width*0.88/m.width,500/m.width,viewport.height*0.48/m.height))
+    }
+    private var squareWidth:CGFloat{hostSampleSize(wide:false).width*previewScale}
+    private var wideWidth:CGFloat{hostSampleSize(wide:true).width*previewScale}
+    private var artHeight:CGFloat{hostSampleSize(wide:false).height*previewScale}
+    // The invisible native slots retain a common stride for exact alignment;
+    // the actual button and artwork use the genuine family size. Side cards
+    // have continuous spatial compression so even a small neighbor is visible.
+    private var slotWidth:CGFloat{max(150,min(420,viewport.width*0.76))}
     private var slotSpacing:CGFloat{8}
     private var stride:CGFloat{slotWidth+slotSpacing}
-    private var displayedWide:Bool{selectedPackage.map(isWidePackage) ?? false}
-    private var geometryHeight:CGFloat{
-        let wideLogical=hostSampleSize(wide:true)
-        let wideHeight=wideWidth*wideLogical.height/wideLogical.width
-        // A square neighbor is still visibly intact beside a wide center.
-        let compactHeight=max(wideHeight+44,squareWidth*0.77+26)
-        let squareHeight=squareWidth+44
-        return displayedWide ? compactHeight:squareHeight
-    }
+    private var geometryHeight:CGFloat{artHeight+66}
     private var stageTint:Color{
         guard let index,let row=store.instances.first(where:{$0.packageID==packages[index].id}) else{return hostAccent}
         if let saved=store.appearance(for:row.id).background{return ThemeColor.color(saved)}
@@ -563,6 +581,8 @@ private struct LibraryCoverFlow:View{
     }
     private func navigate(_ id:UUID,with proxy:ScrollViewProxy){
         guard ready,!moving,packages.contains(where:{$0.id==id}),id != physicalID else{return}
+        // Remove the old name before the first programmatic movement frame.
+        hideTitle()
         onBeginNavigation()
         requestedID=id
         // Reserve the action lock before beginning the actual continuous
@@ -583,6 +603,7 @@ private struct LibraryCoverFlow:View{
         let ids=packages.map(\.id)
         let width=slotWidth,stepWidth=stride,viewWidth=viewport.width
         let reduce=reducedMotion
+        let widths=packages.map{isWidePackage($0) ? wideWidth:squareWidth}
         ScrollViewReader{scroll in
             VStack(spacing:9){
                 GeometryReader{stage in
@@ -593,47 +614,54 @@ private struct LibraryCoverFlow:View{
                     let actualInset=max(0,(stage.size.width-width)/2)
                     ScrollView(.horizontal){
                         LazyHStack(spacing:slotSpacing){
-                            ForEach(packages){p in
+                            ForEach(Array(packages.enumerated()),id:\.element.id){i,p in
                                 let centered=shownID==p.id
-                                Button{
-                                    if centered && ready && !moving{onOpen(p)}
-                                    else{navigate(p.id,with:scroll)}
-                                }label:{
-                                    LibraryFlowArtwork(store:store,package:p,squareWidth:squareWidth,wideWidth:wideWidth)
-                                        .equatable()
-                                        .matchedTransitionSource(id:p.id,in:transitions)
-                                        .accessibilityHidden(true)
+                                let artWidth=widths[i]
+                                let leftArtWidth=i>0 ? widths[i-1]:artWidth
+                                let rightArtWidth=i+1<widths.count ? widths[i+1]:artWidth
+                                ZStack{
+                                    Button{
+                                        if centered && ready && !moving{onOpen(p)}
+                                        else{navigate(p.id,with:scroll)}
+                                    }label:{
+                                        LibraryFlowArtwork(store:store,package:p,squareWidth:squareWidth,wideWidth:wideWidth)
+                                            .equatable()
+                                            .matchedTransitionSource(id:p.id,in:transitions)
+                                            .accessibilityHidden(true)
+                                    }
+                                    .buttonStyle(.plain)
+                                    // Hit/accessibility bounds match the actual
+                                    // family art rather than an invisible wide slot.
+                                    .frame(width:artWidth,height:artHeight)
+                                    .contentShape(Rectangle())
+                                    .accessibilityElement(children:.ignore)
+                                    .accessibilityLabel(p.name)
+                                    .accessibilityValue(libraryIdentityDescription(store:store,package:p))
+                                    .accessibilityHint(centered ? "打开组件详情":"移到中心")
+                                    .accessibilityAddTraits(centered ? [.isSelected,.isButton]:.isButton)
+                                    .visualEffect{content,geometry in
+                                        let center=geometry.frame(in:.global).midX
+                                        let raw=(center-stageMidX)/stepWidth
+                                        let d:CGFloat=max(-1.25,min(1.25,raw))
+                                        let t=reduce ? 0:min(1,abs(d))
+                                        // Keep adjacent true small cards in
+                                        // reach despite the medium-width
+                                        // scroll stride. Compress centers by
+                                        // the *actual* neighboring widths,
+                                        // not the selected discrete index.
+                                        let adjacent=d<0 ? rightArtWidth:leftArtWidth
+                                        let projected=artWidth*(reduce ? 1:0.56)
+                                        let desired=adjacent/2+projected*0.40+8
+                                        let inward=max(0,stepWidth-desired)
+                                        return content
+                                            .scaleEffect(1-0.24*t)
+                                            .rotation3DEffect(.degrees(reduce ? 0:-Double(d)*43),axis:(x:0,y:1,z:0),perspective:0.55)
+                                            .offset(x:-d*inward,y:t*21)
+                                            .brightness(-0.04*Double(t))
+                                            .saturation(1-0.06*Double(t))
+                                    }
                                 }
-                                .buttonStyle(.plain)
                                 .frame(width:width,height:geometryHeight)
-                                .accessibilityElement(children:.ignore)
-                                .accessibilityLabel(p.name)
-                                .accessibilityValue(libraryIdentityDescription(store:store,package:p))
-                                .accessibilityHint(centered ? "打开组件详情":"移到中心")
-                                .accessibilityAddTraits(centered ? [.isSelected,.isButton]:.isButton)
-                                .visualEffect{content,geometry in
-                                    // Use the *actual*, continuously changing
-                                    // scroll-viewport geometry, not index or
-                                    // visibility transitions. Distances in
-                                    // units of one full card step are useful
-                                    // for both real dragging and spring taps.
-                                    let center=geometry.frame(in:.global).midX
-                                    let raw=(center-stageMidX)/stepWidth
-                                    let d:CGFloat=reduce ? 0 : max(-1.25,min(1.25,raw))
-                                    let t=min(1,abs(d))
-                                    let nearEdge:UnitPoint=d<0 ? .trailing:.leading
-                                    let scale=1-0.24*t
-                                    return content
-                                        .scaleEffect(scale,anchor:nearEdge)
-                                        .rotation3DEffect(.degrees(-Double(d)*43),axis:(x:0,y:1,z:0),
-                                                          anchor:nearEdge,perspective:0.55)
-                                        .offset(x:-d*40,y:t*21)
-                                        // Keep original artwork alpha: whole-card
-                                        // opacity caused overlapping text to
-                                        // show through the card in front.
-                                        .brightness(-0.04*Double(t))
-                                        .saturation(1-0.06*Double(t))
-                                }
                                 .zIndex(centered ? 2:0)
                                 .id(p.id)
                             }
@@ -673,26 +701,51 @@ private struct LibraryCoverFlow:View{
                     .accessibilityIdentifier("library.deck")
                 }
                 .frame(height:geometryHeight)
-                .animation(reduce ? nil:.smooth(duration:0.34),value:displayedWide)
 
-                // The metadata has one consistent central position, detached
-                // from a clipped side card. Only the real nearest art changes.
+                // Reserve exactly one metadata slot regardless of whether a
+                // title is currently visible. No outgoing title snapshot is
+                // allowed to travel through the new, expanding artwork.
                 VStack(spacing:3){
-                    Text(selectedPackage?.name ?? "")
+                    Text(" ")
                         .font(.custom("PingFangSC-Regular",size:22,relativeTo:.title3))
-                        .foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.7)
-                        .contentTransition(.opacity)
-                        .frame(maxWidth:.infinity)
-                    Group{
-                        if let p=selectedPackage,store.isCurrentlyPlaced(packageID:p.id){
-                            Label("当前使用",systemImage:"checkmark.circle.fill")
-                                .font(.caption2.weight(.medium)).foregroundStyle(.teal)
-                        }else{Color.clear.accessibilityHidden(true)}
-                    }.frame(height:15)
+                        .lineLimit(1).frame(maxWidth:.infinity).hidden()
+                    Color.clear.frame(height:15)
                 }
+                .overlay{
+                    if let p=selectedPackage,let target=titleGate.target,
+                       target==p.id,revealedTitleID==target {
+                        VStack(spacing:3){
+                            Text(p.name)
+                                .font(.custom("PingFangSC-Regular",size:22,relativeTo:.title3))
+                                .foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.7)
+                                .frame(maxWidth:.infinity)
+                            Group{
+                                if store.isCurrentlyPlaced(packageID:p.id){
+                                    Label("当前使用",systemImage:"checkmark.circle.fill")
+                                        .font(.caption2.weight(.medium)).foregroundStyle(.teal)
+                                }else{Color.clear}
+                            }.frame(height:15)
+                        }
+                        // No retained outgoing text. Only the new, already
+                        // settled title may fade in, inside this clipped slot.
+                        .transition(.asymmetric(insertion:reduce ? .identity:.opacity,removal:.identity))
+                    }
+                }
+                .clipped()
                 .padding(.horizontal,28)
                 .accessibilityHidden(true)
-                .animation(reduce ? nil:.easeInOut(duration:0.23),value:shownID)
+                .task(id:titleGate){
+                    guard let target=titleGate.target else{hideTitle();return}
+                    if revealedTitleID==target{return}
+                    // Fixed stage height means no delayed wide/square
+                    // resize. Wait one short rendering beat before revealing
+                    // a single title, never an outgoing snapshot.
+                    if !reduce{
+                        do{try await Task.sleep(nanoseconds:60_000_000)}catch{return}
+                    }
+                    guard !Task.isCancelled,titleGate.target==target else{return}
+                    withAnimation(reduce ? nil:.easeIn(duration:0.18)){revealedTitleID=target}
+                }
 
                 Text(index.map{"\($0+1)/\(packages.count)"} ?? "–/\(packages.count)")
                     .font(.caption.monospacedDigit().weight(.medium)).foregroundStyle(.secondary)
@@ -715,7 +768,7 @@ private struct LibraryCoverFlow:View{
             // Distribute the remaining height between the header and
             // bottom tab bar instead of leaving one large blank block
             // underneath the editor, especially with a wide component.
-            .padding(.top,max(12,min(68,(viewport.height-geometryHeight-310)*0.44)))
+            .padding(.top,max(12,min(118,(viewport.height-geometryHeight-290)*0.46)))
             // The glow is behind the entire content group, not a clipped
             // rectangular strip beneath the artwork. Its final stop is clear.
             .background{
@@ -771,8 +824,11 @@ private struct LibraryBareCard:View{
     var body:some View{
         let wide=isWidePackage(package)
         let logical=hostSampleSize(wide:wide)
-        let artWidth=wide ? width-4:min(width-6,compact ? 136:232)
-        let artSize=CGSize(width:artWidth,height:artWidth*logical.height/logical.width)
+        // The optional grid also must not repeat the old near-equal-width
+        // family mistake. Limit its medium thumbnail and use the same scale
+        // for both native representative sizes.
+        let scale=(width-4)/hostSampleSize(wide:true).width
+        let artSize=CGSize(width:logical.width*scale,height:logical.height*scale)
         VStack(spacing:compact ? 7:13){
             LibraryBareArtwork(plan:row.flatMap{store.renderPlan(for:$0.id)},wide:wide,box:artSize,
                                featured:store.isFeatured(packageID:package.id),selected:selected,compact:compact)

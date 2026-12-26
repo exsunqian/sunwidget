@@ -1,0 +1,8 @@
+# Build29: common real preview scale and caption integrity
+
+Isolated iOS 27.3 simulator tests; no actual user data or private recordings are in the repository.
+
+- 390-point viewport: CommonScaleIndependentUITests actual run 37.850 s, zero failures. Pig center 160.333 × 160.333 pt, second small 160.325 × 160.332 pt, otter medium 343.279 × 160.330 pt. Same center and top baseline, ratio 2.141 (representative logical ratio 338/158). Medium occupies 88%; small 41.1%. The adjacent square next to medium has a measured 18.20 pt visible target and actually centers when tapped. Actual slow drag, fast drag, neighboring taps, correct detail and return tested.
+- Independent 420-point viewport: TrueSizeDeckUITests actual 44.992 s, zero failures. Actual flat background pixels in stable screenshots measured square 518 × 518, wide 1108 × 518, ratio 2.1390. Both have precisely y=999–1516 inclusive; same scale and vertical edges. Adjacent square receives a real visible tap.
+- True medium-to-small recording: 73 sampled frames at 30 Hz from a segment with 88 captured media samples, old caption at 23.20 s, caption slot contains zero dark character pixels during 61 samples from 23.23–25.23 s; after settling, the new penguin name appears alone, ultimately at the same y=395–408 region. Actual frames were visually reviewed for overlapping captions. No claim of guaranteed frame rate.
+- This patch does not change desktop widget sizes, genuine material kinds, assets, identity, data bridge, work/weather logic or fixed component persistence. Verification of UI geometry is separate from real-device approval. Public SDK and the opt-in isolated candidate use the same library source.

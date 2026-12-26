@@ -1,5 +1,9 @@
 # SunWidget 最新架构设计
 
+### 独立真机观察实验（2026-12-26）
+
+`Prototypes/DescriptorGlassDeviceLab` 仅独立 Debug 真机使用，默认且强制观察，不改变描述符参数。与正式宿主及模拟器工程隔离。编译、签名、独立安装、信任后启动已通过；运行时和桌面材质尚待验证。详见[实验记录](../Prototypes/DescriptorGlassDeviceLab/DEVICE-EXPERIMENT.md)。
+
 ### 独立材质实验室（仅模拟器，2026-12-25）
 
 `Prototypes/DescriptorGlassLab` 是与生产 App 分离的模拟器工程；不被宿主或普通 Widget Extension 链接。以严格运行系统/Bundle/类/方法签名/实验 kind 检查的私有描述符 setter 观察方式进行有限实验，默认不赋新值。Style 1、Style 2 均已在 iOS 27.3 模拟器普通图标外观下显示独立材质；后者有更明显折射。当前证明的是按 widget kind，而非同 kind 的任意实例独立材质。动态计时可访问性信息推进但可见帧缓存导致动画未验收；移动、换壁纸和物理设备未验证。禁止将其作为生产私有接口方案，不得未经用户另外确认安装到实际手机。详见[独立实验报告](../Prototypes/DescriptorGlassLab/EXPERIMENT-NOTES.md)。

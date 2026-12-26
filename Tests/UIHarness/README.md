@@ -90,3 +90,6 @@ Use the single standalone IntegratedExperience31UITests.swift as the temporary U
 在独立模拟器临时项目中使用 `LibraryDragDeleteUITests.swift`（复制为 UIRegression.swift），并将 `DragDeleteFixture.swift` 的定义仅追加到临时 App/WidgetHostApp.swift，HostUI(store:store) 添加 `.task{seedDragFixture(store)}`；产品目标不含样本或XCTest。专用 bundle `com.example.sunwidget.dragqa32`，匹配 kind/UTI，清除仅该 synthetic QA app，先构建后运行 `-only-testing:IndependentUIQA/LibraryDragDeleteUITests`。配合实际屏幕录制核对手势过程。验证普通短拖横滑及方宽比例、预览拖到无效区还原、拖到靶区弹出正确组件名、取消保留、中心点击进退及网格长按菜单/内置只可重置；确认删除调用正式仓储，如无真实共享Keychain授权必须显示失败且保留；有授权时只删除选择的组件。测试不能代替当前实际用户桌面墓碑回执。
 
 Build32 最终测试先运行 `testShelfAndGridDeletionSafety`（真实72.363秒），再在同一合成两自建数据的测试 App 运行 `testZOriginalPartnerNavigationAndCreatedNotice`（76.738秒）。第二用例会创建名为“存钱小屋”的额外合成组件；重跑两条前只清除专用 QA bundle，避免重复名称。两个最终用例零失败；内置长按释放可沿原生按钮进入详情，禁止的只是拖拽删除。截图和录屏不进入公开代码。验收边界详见 `docs/DRAG-DELETION32-QA.md`。
+
+### Build33 实际固定槽焦点回归
+在同一专用合成模拟器项目里将 `LibraryDragDeleteUITests.swift` 和 `FocusRepair33UITests.swift` 拼接为唯一的临时 `UIRegression.swift`，保留上一节专用 `DragDeleteFixture.swift` 的临时入口注入（真实产品目标不得含它）。使用Xcode 27.3，-jobs 2与arm64先构建一次；分别在清理过同一个合成QA bundle的状态下执行 `FocusRepair33UITests/testInventoryReplacementAndPhysicalIdentity` 与 `LibraryDragDeleteUITests/testShelfAndGridDeletionSafety`（真实157.791秒、69.526秒，零失败）。第一项经实际向导新建额外合成组件，二者不共享残余测试数据。详见 `docs/LIBRARY-FOCUS33-QA.md`。

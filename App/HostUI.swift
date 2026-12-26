@@ -288,6 +288,10 @@ private struct LibraryHoldDrag:UIViewRepresentable{
         }
     }
 }
+private struct LibraryDeckMount:Equatable{
+    let epoch:UUID
+    let order:[UUID]
+}
 private struct LibraryDeleteDrag {
     let id:UUID
     let name:String
@@ -312,6 +316,9 @@ private struct LibraryPage:View{
     @State private var grid=false
     @State private var centeredID:UUID?
     @State private var deckMoving=true
+    // Only the currently mounted, actually measured carousel may publish
+    // focus or interaction state back into this owner.
+    @State private var activeDeckMount:LibraryDeckMount?
     @State private var openedPackageID:UUID?
     @FocusState private var searching:Bool
     @State private var showAdd=["import","curated","themeGallery"].contains(SimulatorPreviewSelection.page)
@@ -366,6 +373,7 @@ private struct LibraryPage:View{
         }
     }
     private var visibleIDs:[UUID]{visiblePackages.map(\.id)}
+    private var deckMounted:Bool{activeDeckMount?.order==visibleIDs}
     private var transitionAnimation:Animation?{reducedMotion ? nil:.smooth(duration:0.30)}
     private func normalizeFocus(){
         let ids=visibleIDs
@@ -389,7 +397,7 @@ private struct LibraryPage:View{
     }
     private func open(_ p:ComponentPackage){
         guard dragging==nil,libraryDialogIdle,visibleIDs.contains(p.id),
-              store.package(for:p.id) != nil,grid || (!deckMoving && centeredID==p.id) else{return}
+              store.package(for:p.id) != nil,grid || (deckMounted && !deckMoving && centeredID==p.id) else{return}
         searching=false
         openedPackageID=p.id
     }
@@ -415,7 +423,7 @@ private struct LibraryPage:View{
         // Carousel callers also verify the actual physical center in the
         // child; grid callers carry the explicit named row's UUID.
         guard dragging==nil,libraryDialogIdle,visibleIDs.contains(p.id),
-              grid || (!deckMoving && centeredID==p.id),
+              grid || (deckMounted && !deckMoving && centeredID==p.id),
               store.isFeatured(packageID:p.id)==featured,
               let live=store.package(for:p.id) else{return nil}
         return live
@@ -453,7 +461,7 @@ private struct LibraryPage:View{
     private func validDrag(_ drag:LibraryDeleteDrag)->Bool{
         // Re-check on every event so a data refresh or a second touch
         // cannot race a delayed SwiftUI onChange cancellation callback.
-        libraryDialogIdle && !grid && !deckMoving && centeredID==drag.id &&
+        libraryDialogIdle && !grid && deckMounted && !deckMoving && centeredID==drag.id &&
         visibleIDs==drag.order && filter==drag.filter && sort==drag.sort && search==drag.search &&
         !store.isFeatured(packageID:drag.id) && store.package(for:drag.id)?.name==drag.name
     }
@@ -461,7 +469,7 @@ private struct LibraryPage:View{
         let target=deleteTarget(viewport)
         switch event{
         case .began(let point):
-            guard dragging==nil,libraryDialogIdle,!grid,!deckMoving,centeredID==p.id,
+            guard dragging==nil,libraryDialogIdle,!grid,deckMounted,!deckMoving,centeredID==p.id,
                   visibleIDs.contains(p.id),!store.isFeatured(packageID:p.id),
                   let live=store.package(for:p.id) else{return}
             searching=false
@@ -570,11 +578,17 @@ private struct LibraryPage:View{
         .onChange(of:store.packages.map(\.id)){_,ids in
             if let id=noticeCreatedID,!ids.contains(id){notice=nil;noticeCreatedID=nil}
         }
-        .onChange(of:visibleIDs){_,_ in
+        .onChange(of:visibleIDs){_,ids in
             if dragging != nil{dismissDrag()}
+            // Ignore the old mounting if the new view has not installed
+            // its matching epoch yet. Don't invalidate an already new mount.
+            if let mount=activeDeckMount,mount.order != ids{
+                activeDeckMount=nil;deckMoving = !grid && !ids.isEmpty
+            }
         }
         .onChange(of:centeredID){_,_ in if dragging != nil{dismissDrag()}}
         .onChange(of:deckMoving){_,moving in if moving,dragging != nil{dismissDrag()}}
+        .onChange(of:activeDeckMount){_,_ in if dragging != nil{dismissDrag()}}
         .onChange(of:grid){_,_ in if dragging != nil{dismissDrag()}}
         .onChange(of:libraryDialogIdle){_,idle in if !idle,dragging != nil{dismissDrag()}}
         .confirmationDialog("删除组件？",isPresented:$deletionPresented,titleVisibility:.visible,presenting:pendingDeletion){p in
@@ -728,9 +742,26 @@ private struct LibraryPage:View{
                 }
             }.padding(.top,10).transition(reducedMotion ? .identity:.opacity)
         }else{
-            LibraryCoverFlow(store:store,packages:packages,selection:$centeredID,moving:$deckMoving,
-                             viewport:viewport.size,draggingID:dragging?.id,onBeginNavigation:prepareFlowNavigation,onOpen:open,
+            let order=packages.map(\.id)
+            LibraryCoverFlow(store:store,packages:packages,
+                             selection:Binding(get:{centeredID},set:{id in
+                                guard visibleIDs==order,activeDeckMount?.order==order else{return}
+                                centeredID=id
+                             }),
+                             moving:Binding(get:{deckMoving},set:{value in
+                                guard visibleIDs==order else{return}
+                                deckMoving=value
+                             }),
+                             activeMount:Binding(get:{activeDeckMount},set:{next in
+                                guard visibleIDs==order else{return}
+                                if let next, next.order != order{return}
+                                if next==nil,activeDeckMount?.order != order{return}
+                                activeDeckMount=next
+                             }),
+                             viewport:viewport.size,draggingID:dragging?.id,
+                             onBeginNavigation:prepareFlowNavigation,onOpen:open,
                              onDrag:{p,event in handleDrag(p,event:event,viewport:viewport)},onDelete:askDelete,onReset:askReset)
+                .id(order)
                 .padding(.horizontal,-18)
         }
     }
@@ -862,6 +893,23 @@ private func libraryIdentityDescription(store:HostStore,package:ComponentPackage
      store.isCurrentlyPlaced(packageID:package.id) ? "当前使用":nil].compactMap{$0}.joined(separator:"，")
 }
 
+/// A fixed outer slot, before any 3D transform, reports its real center
+/// relative to the same global stage center. The ordered inventory and the
+/// mounted epoch make stale preference deliveries unusable as identity proof.
+private struct LibrarySlotSample:Equatable,Sendable{
+    let id:UUID
+    let index:Int
+    let order:[UUID]
+    let epoch:UUID
+    let distance:CGFloat
+}
+private struct LibrarySlotCenterPreference:PreferenceKey{
+    static let defaultValue:[LibrarySlotSample]=[]
+    static func reduce(value:inout [LibrarySlotSample],nextValue:()->[LibrarySlotSample]){
+        value.append(contentsOf:nextValue())
+    }
+}
+
 /// The artwork follows the real scroll displacement instead of the old
 /// scrollTransition visibility phase (a wholly visible neighbor could have an
 /// identity phase). The editor is still guarded by an independent physical
@@ -872,6 +920,7 @@ private struct LibraryCoverFlow:View{
     let packages:[ComponentPackage]
     @Binding var selection:UUID?
     @Binding var moving:Bool
+    @Binding var activeMount:LibraryDeckMount?
     let viewport:CGSize
     let draggingID:UUID?
     let onBeginNavigation:()->Void
@@ -881,24 +930,43 @@ private struct LibraryCoverFlow:View{
     let onReset:(ComponentPackage)->Void
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.colorScheme) private var colorScheme
+    // Native scroll-position writes are deliberately local. On iPhone the
+    // old ScrollView can re-emit a position while being rebuilt or reordered;
+    // it must never directly change the parent's confirmed selection.
+    @State private var scrollID:UUID?
+    @State private var layoutEpoch=UUID()
     @State private var physicalID:UUID?
     @State private var nearestID:UUID?
     @State private var requestedID:UUID?
     @State private var scrolling=false
     @State private var revealedTitleID:UUID?
 
-    private struct Center:Equatable{
-        let nearest:UUID?
-        let aligned:UUID?
-    }
     private struct Alignment:Equatable{
+        let epoch:UUID
         let selected:UUID?
         let physical:UUID?
         let requested:UUID?
         let scrolling:Bool
     }
-    private var alignment:Alignment{.init(selected:selection,physical:physicalID,requested:requestedID,scrolling:scrolling)}
-    private var ready:Bool{!scrolling && requestedID==nil && selection != nil && physicalID==selection}
+    private struct RecoveryGate:Equatable{
+        let epoch:UUID
+        let requested:UUID?
+        let scrolling:Bool
+    }
+    private struct SnapGate:Equatable{
+        let epoch:UUID
+        let nearest:UUID?
+        let physical:UUID?
+        let requested:UUID?
+        let scrolling:Bool
+    }
+    private var mounted:Bool{
+        activeMount?.epoch==layoutEpoch && activeMount?.order==packages.map(\.id)
+    }
+    private var alignment:Alignment{.init(epoch:layoutEpoch,selected:selection,physical:physicalID,requested:requestedID,scrolling:scrolling)}
+    private var recoveryGate:RecoveryGate{.init(epoch:layoutEpoch,requested:requestedID,scrolling:scrolling)}
+    private var snapGate:SnapGate{.init(epoch:layoutEpoch,nearest:nearestID,physical:physicalID,requested:requestedID,scrolling:scrolling)}
+    private var ready:Bool{mounted && !scrolling && requestedID==nil && selection != nil && physicalID==selection && nearestID==selection}
     private func confirmedCenter(_ p:ComponentPackage)->Bool{
         ready && !moving && physicalID==p.id && selection==p.id
     }
@@ -909,6 +977,48 @@ private struct LibraryCoverFlow:View{
             onDrag(p,event)
         case .cancelled:onDrag(p,.cancelled)
         }
+    }
+    private func receiveSlotSamples(_ samples:[LibrarySlotSample],order:[UUID]){
+        guard mounted else{return}
+        // Both the ordered IDs and measured index must agree. A reorder or
+        // a previous view's callback cannot resurrect an old slot.
+        let valid=samples.filter{sample in
+            sample.epoch==layoutEpoch && sample.order==order && order.indices.contains(sample.index) &&
+            order[sample.index]==sample.id && sample.distance.isFinite
+        }
+        let closest=valid.min{
+            let a=abs($0.distance),b=abs($1.distance)
+            return a==b ? $0.index<$1.index:a<b
+        }
+        let nearest=closest?.id
+        let centered=closest.flatMap{abs($0.distance)<=3 ? $0.id:nil}
+        // Geometry is emitted throughout the scroll; update SwiftUI state
+        // only when the actual nearest/aligned identities change.
+        guard nearestID != nearest || physicalID != centered else{return}
+        nearestID=nearest;physicalID=centered;updateInteraction()
+    }
+    private func restoreFocus(order:[UUID]){
+        let target=selection.flatMap{order.contains($0) ? $0:nil} ?? order.first
+        let epoch=UUID()
+        var tx=Transaction(animation:nil);tx.disablesAnimations=true
+        withTransaction(tx){
+            layoutEpoch=epoch;activeMount=LibraryDeckMount(epoch:epoch,order:order)
+            nearestID=nil;physicalID=nil;revealedTitleID=nil
+            scrolling=false;requestedID=target;scrollID=target
+            if selection != target{selection=target}
+            moving=target != nil
+        }
+        // A new epoch forces even geometrically unchanged slots to report
+        // actual measurements, including one matching result and detail pop.
+    }
+    private func detachFocus(){
+        guard mounted else{return}
+        activeMount=nil
+        moving=true
+    }
+    private func scrollWithoutAnimation(_ target:UUID,with proxy:ScrollViewProxy){
+        var tx=Transaction(animation:nil);tx.disablesAnimations=true
+        withTransaction(tx){proxy.scrollTo(target,anchor:.center)}
     }
     // Names belong to the physically settled card only. The common
     // real-widget preview scale makes the stage height identical for both
@@ -926,15 +1036,17 @@ private struct LibraryCoverFlow:View{
         withTransaction(tx){revealedTitleID=nil}
     }
     private var shownID:UUID?{
-        if let nearestID,packages.contains(where:{$0.id==nearestID}){return nearestID}
-        return selection
+        guard mounted,let nearestID,packages.contains(where:{$0.id==nearestID}) else{return nil}
+        return nearestID
     }
     private var index:Int?{shownID.flatMap{id in packages.firstIndex{$0.id==id}}}
     private var selectedPackage:ComponentPackage?{index.map{packages[$0]}}
     private func updateInteraction(){
+        guard mounted else{return}
         if !scrolling,requestedID != nil,requestedID==physicalID{requestedID=nil}
-        moving = !ready
-        if !ready{hideTitle()}
+        let locked = !ready
+        if moving != locked{moving=locked}
+        if locked{hideTitle()}
     }
 
     // One true magnification for both native WidgetKit representative sizes.
@@ -1068,6 +1180,13 @@ private struct LibraryCoverFlow:View{
                                     }
                                 }
                                 .frame(width:width,height:geometryHeight)
+                                .background{
+                                    GeometryReader{slot in
+                                        Color.clear.preference(key:LibrarySlotCenterPreference.self,
+                                            value:[LibrarySlotSample(id:p.id,index:i,order:ids,epoch:layoutEpoch,
+                                                distance:slot.frame(in:.global).midX-stageMidX)])
+                                    }.allowsHitTesting(false).accessibilityHidden(true)
+                                }
                                 .zIndex(centered ? 2:0)
                                 .id(p.id)
                             }
@@ -1077,31 +1196,75 @@ private struct LibraryCoverFlow:View{
                     .scrollIndicators(.hidden)
                     .scrollClipDisabled()
                     .scrollTargetBehavior(.viewAligned(limitBehavior:.alwaysByOne,anchor:.center))
-                    .scrollPosition(id:$selection,anchor:.center)
-                    .onScrollGeometryChange(for:Center.self){g in
-                        let offset=g.contentOffset.x+g.contentInsets.leading
-                        let position=offset/stepWidth
-                        guard position.isFinite,position>=(-1),position<=CGFloat(ids.count) else{return Center(nearest:nil,aligned:nil)}
-                        let i=max(0,min(ids.count-1,Int(position.rounded())))
-                        guard ids.indices.contains(i) else{return Center(nearest:nil,aligned:nil)}
-                        let id=ids[i]
-                        return Center(nearest:id,aligned:abs(offset-CGFloat(i)*stepWidth)<=3 ? id:nil)
-                    }action:{_,center in
-                        nearestID=center.nearest;physicalID=center.aligned;updateInteraction()
+                    .scrollPosition(id:$scrollID,anchor:.center)
+                    .onPreferenceChange(LibrarySlotCenterPreference.self){samples in
+                        receiveSlotSamples(samples,order:ids)
                     }
-                    .onScrollPhaseChange{_,phase in scrolling=phase.isScrolling;updateInteraction()}
+                    .onScrollPhaseChange{_,phase in
+                        guard mounted else{return}
+                        // An intentional user swipe supersedes an in-flight
+                        // programmatic target, not the physical proof gate.
+                        if phase == .interacting{requestedID=nil}
+                        scrolling=phase.isScrolling;updateInteraction()
+                    }
                     .onChange(of:selection){_,_ in updateInteraction()}
-                    .onAppear{updateInteraction()}
+                    .onAppear{restoreFocus(order:ids)}
+                    .onDisappear{detachFocus()}
+                    .onChange(of:stage.size.width){before,after in
+                        if mounted,abs(after-before)>1{restoreFocus(order:ids)}
+                    }
+                    .task(id:layoutEpoch){
+                        // Set the local native binding during restore, then
+                        // make one explicit no-animation request after the
+                        // new layout has had a rendering beat.
+                        let epoch=layoutEpoch
+                        guard mounted,let target=requestedID,ids.contains(target) else{return}
+                        await Task.yield()
+                        guard !Task.isCancelled,mounted,layoutEpoch==epoch,requestedID==target,!scrolling else{return}
+                        scrollWithoutAnimation(target,with:scroll)
+                    }
+                    .task(id:recoveryGate){
+                        // A real iPhone can rebuild scroll targets after
+                        // insertion/filtering/return. Retry once from idle
+                        // instead of leaving a stale target permanently set.
+                        let gate=recoveryGate
+                        guard mounted,!gate.scrolling,let target=gate.requested,ids.contains(target) else{return}
+                        do{try await Task.sleep(nanoseconds:850_000_000)}catch{return}
+                        guard !Task.isCancelled,mounted,recoveryGate==gate,physicalID != target else{return}
+                        scrollWithoutAnimation(target,with:scroll)
+                        do{try await Task.sleep(nanoseconds:550_000_000)}catch{return}
+                        guard !Task.isCancelled,mounted,recoveryGate==gate else{return}
+                        // If the system chose a different physically aligned
+                        // slot despite the explicit request, use that measured
+                        // identity. Never infer alignment from one item or
+                        // the requested/selected flag, nor loosen tolerance.
+                        if let actual=physicalID,ids.contains(actual),nearestID==actual{
+                            requestedID=nil;updateInteraction()
+                        }
+                    }
+                    .task(id:snapGate){
+                        let proof=snapGate
+                        // A measured nearest slot can still stop just
+                        // outside alignment tolerance; ask the native
+                        // scroll to finish the actual snap while idle.
+                        guard mounted,!proof.scrolling,proof.requested==nil,proof.physical==nil,
+                              let nearest=proof.nearest,ids.contains(nearest) else{return}
+                        do{try await Task.sleep(nanoseconds:120_000_000)}catch{return}
+                        guard !Task.isCancelled,mounted,snapGate==proof else{return}
+                        requestedID=nearest;updateInteraction()
+                        scrollWithoutAnimation(nearest,with:scroll)
+                    }
                     .task(id:alignment){
-                        // The system can rebuild a scroll view after a filter,
-                        // grid or navigation change. Reconcile only when idle,
-                        // and do not discard a spring target mid-animation.
-                        guard !scrolling,let actual=physicalID,
-                              actual != selection || requestedID != nil else{return}
-                        do{try await Task.sleep(nanoseconds:requestedID == nil ? 400_000_000:900_000_000)}catch{return}
-                        guard !Task.isCancelled,!scrolling,physicalID==actual else{return}
+                        // Native scroll writes only scrollID. Publish focus
+                        // to the parent from stable, idle physical evidence,
+                        // including after a user swipe or programmatic settle.
+                        let proof=alignment
+                        guard mounted,!proof.scrolling,proof.requested==nil,let actual=proof.physical,
+                              actual != proof.selected,ids.contains(actual) else{return}
+                        do{try await Task.sleep(nanoseconds:100_000_000)}catch{return}
+                        guard !Task.isCancelled,mounted,alignment==proof,nearestID==actual else{return}
                         var tx=Transaction(animation:nil);tx.disablesAnimations=true
-                        withTransaction(tx){selection=actual;requestedID=nil;nearestID=actual}
+                        withTransaction(tx){selection=actual}
                         updateInteraction()
                     }
                     .accessibilityIdentifier("library.deck")

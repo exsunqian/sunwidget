@@ -1,5 +1,9 @@
 # SunWidget 最新架构设计
 
+### 真机 Style 2 候选（2026-12-26）
+
+与强制原值观察工程并列，`Prototypes/DescriptorGlassDeviceStyle2` 仅在设备实验中可编译，严格限定私有描述符的实际类型、kind 和原值；未改正式宿主。真机外观尚待验收。[详情](../Prototypes/DescriptorGlassDeviceStyle2/DEVICE-EXPERIMENT.md)。
+
 ### 独立真机观察实验（2026-12-26）
 
 `Prototypes/DescriptorGlassDeviceLab` 仅独立 Debug 真机使用，默认且强制观察，不改变描述符参数。与正式宿主及模拟器工程隔离。编译、签名、独立安装、信任后启动已通过；运行时和桌面材质尚待验证。详见[实验记录](../Prototypes/DescriptorGlassDeviceLab/DEVICE-EXPERIMENT.md)。

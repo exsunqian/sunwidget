@@ -30,6 +30,31 @@ def png(raw):
     dec=zlib.decompressobj();rows=dec.decompress(data,160*(1+160*4)+1)
     require(len(rows)==160*(1+160*4) and dec.eof and not dec.unused_data and not dec.unconsumed_tail,'PNG scanline bounds')
     return digest(raw)
+def alpha_bounds(raw):
+    at=8;data=b''
+    while at<len(raw):
+        n=unpack('I',raw,at)[0]
+        if raw[at+4:at+8]==b'IDAT':data+=raw[at+8:at+8+n]
+        at+=12+n
+    plain=zlib.decompress(data);prev=bytearray(640);xs=[];ys=[]
+    for y in range(160):
+        f=plain[y*641];row=bytearray(plain[y*641+1:(y+1)*641])
+        for j in range(640):
+            l=row[j-4] if j>=4 else 0
+            u=prev[j];ul=prev[j-4] if j>=4 else 0
+            if f==1:v=l
+            elif f==2:v=u
+            elif f==3:v=(l+u)//2
+            elif f==4:
+                t=l+u-ul;d1,d2,d3=abs(t-l),abs(t-u),abs(t-ul)
+                v=l if d1<=d2 and d1<=d3 else u if d2<=d3 else ul
+            else:require(f==0,'PNG filter');v=0
+            row[j]=(row[j]+v)&255
+        for x in range(160):
+            if row[4*x+3]:xs.append(x);ys.append(y)
+        prev=row
+    require(xs and ys,'empty pose')
+    return min(xs),min(ys),max(xs)+1,max(ys)+1
 def tables(data):
     require(sum32(data)==0xB1B0AFBA,'sfnt checksum')
     t={}
@@ -98,10 +123,21 @@ def main():
                 require(rebuild(t,frames)==raw,'lossless deterministic recomposition '+name)
                 species=name[len('PetPose'):].split('-')[0]
                 require((ASSETS/('PetStill'+species+'.png')).read_bytes()==frames[0],'fallback uses exact first pose '+species)
+                # The geometry source and verified image payload must agree:
+                # no foreground, even alpha=1 antialiasing, can be cropped.
+                import re
+                part=(R/'Shared/WidgetModels.swift').read_text().split('var fullBounds:NativePoseBounds',1)[1].split('var bodyBounds:NativePoseBounds',1)[0]
+                key={"Pig":"pig","Penguin":"penguinStep","PenguinRest":"penguinRest","Otter":"otter"}[species]
+                pattern=r'case \.'+key+r':return \.init\(left:(\d+),top:(\d+),right:(\d+),bottom:(\d+)\)'
+                want=tuple(map(int,re.search(pattern,part).groups()))
+                boxes=[alpha_bounds(p) for p in frames.values()]
+                actual=tuple(min(b[i] for b in boxes) if i<2 else max(b[i] for b in boxes) for i in range(4))
+                require(actual==want,'runtime geometry alpha envelope '+species+' '+str(actual)+' != '+str(want))
+                print('PASS all nonzero alpha within exact runtime bbox',species,actual)
                 if args.extract_approved_frames:
                     for i,image in frames.items():
                         (args.extract_approved_frames/f'{species.lower()}-{i:02}.png').write_bytes(image)
                 print(name,16,'source poses, 20 time slots, 100ms slots; sfnt/PNG/repack PASS')
             else:require(b'glyf' in t and b'sbix' not in t,'native monochrome rain mask')
-    print('PASS: 8 bounded, checksum-verified original-derived resources and all 60 pose slots')
+    print('PASS: 10 bounded, checksum-verified original-derived resources and all 80 pose slots')
 if __name__=='__main__':main()

@@ -1,7 +1,7 @@
 import Foundation
 import CoreText
 let directory=URL(fileURLWithPath:CommandLine.arguments[1])
-for name in ["PetPosePig","PetPosePenguin","PetPoseOtter"]{
+for name in ["PetPosePig","PetPosePenguin","PetPosePenguinRest","PetPoseOtter"]{
     let ps=name+"-Regular"
     let url=directory.appendingPathComponent(ps+".ttf")
     guard CTFontManagerRegisterFontsForURL(url as CFURL,.process,nil) else{fatalError("font registration")}

@@ -248,23 +248,116 @@ enum NativePetSpecies:String,CaseIterable {
         // feed. Never put a rain scene behind an explicit non-rain condition.
         self != .otter || (text.contains("雨") && !["无雨","未下雨","不下雨","非雨"].contains(where:text.contains))
     }
-    func legacyMotion(title:String,metric:String,subtitle:String)->Bool{
+    func legacyAction(title:String,metric:String,subtitle:String)->NativePetAction?{
         let status=title+" "+metric+" "+subtitle
         switch self {
         case .pig:
             return !["已下班","下班啦","睡觉","休息日","休息中"].contains(where:status.contains)
-                && ["工作","上班","累计","工资","预估","估算"].contains(where:status.contains)
+                && ["工作","上班","累计","工资","预估","估算"].contains(where:status.contains) ? .pig:nil
         case .penguin:
-            if ["已下班","下班啦","放松时间","游戏","睡觉"].contains(where:status.contains){return false}
-            return ["距下班","距离下班","工作中","上班中","快下班"].contains(where:status.contains)
-        case .otter:return weatherIsRain(subtitle)
+            if ["睡觉","睡眠","已睡"].contains(where:status.contains){return nil}
+            if ["已下班","下班啦","放松","游戏","休息","周末","午休"].contains(where:status.contains){return .penguinRest}
+            return ["距下班","距离下班","工作中","上班中","快下班"].contains(where:status.contains) ? .penguinStep:nil
+        case .otter:return weatherIsRain(subtitle) ? .otter:nil
+        }
+    }
+    func legacyMotion(title:String,metric:String,subtitle:String)->Bool{
+        legacyAction(title:title,metric:metric,subtitle:subtitle) != nil
+    }
+    func workAction(kind:ModuleKind,phase:WorkPhase?)->NativePetAction?{
+        switch (self,kind,phase){
+        case (.pig,.earnedToday,.working):return .pig
+        case (.penguin,.offDutyCountdown,.working):return .penguinStep
+        case (.penguin,.offDutyCountdown,.onBreak),(.penguin,.offDutyCountdown,.beforeWork),
+             (.penguin,.offDutyCountdown,.afterWork),(.penguin,.offDutyCountdown,.dayOff):return .penguinRest
+        default:return nil
         }
     }
     func workMotion(kind:ModuleKind,working:Bool,resting:Bool)->Bool{
-        (self == .pig && kind == .earnedToday && working) ||
-        (self == .penguin && kind == .offDutyCountdown && (working || resting))
+        workAction(kind:kind,phase:working ? .working : resting ? .onBreak : nil) != nil
+    }
+    var defaultAction:NativePetAction{
+        switch self{case .pig:return .pig;case .penguin:return .penguinRest;case .otter:return .otter}
+    }
+
+}
+// Geometry uses measured 160×160 source alpha union, not the opaque
+// allocation rectangle. The highest coin and lowest hoof are included.
+struct NativePoseBounds:Equatable {
+    let left:Double,top:Double,right:Double,bottom:Double
+    var width:Double{right-left}
+    var height:Double{bottom-top}
+    var centerX:Double{(left+right)/2}
+}
+enum NativePetAction:String,CaseIterable {
+    case pig,penguinStep,penguinRest,otter
+    var species:NativePetSpecies {
+        switch self{case .pig:return .pig;case .penguinStep,.penguinRest:return .penguin;case .otter:return .otter}
+    }
+    var font:String{self == .penguinRest ? "PetPosePenguinRest-Regular":species.font}
+    var still:String{self == .penguinRest ? "PetStillPenguinRest":"PetStill"+species.rawValue.capitalized}
+    var drawsRain:Bool{self == .otter}
+    var fullBounds:NativePoseBounds {
+        switch self{
+        case .pig:return .init(left:30,top:19,right:130,bottom:158)
+        case .penguinStep:return .init(left:34,top:12,right:132,bottom:148)
+        case .penguinRest:return .init(left:3,top:36,right:158,bottom:158)
+        case .otter:return .init(left:17,top:11,right:143,bottom:156)
+        }
+    }
+    var bodyBounds:NativePoseBounds {
+        switch self{
+        case .pig:return .init(left:33,top:41,right:127,bottom:155)
+        case .penguinStep:return .init(left:37,top:15,right:129,bottom:146)
+        case .penguinRest:return .init(left:44,top:37,right:130,bottom:133)
+        case .otter:return .init(left:20,top:13,right:141,bottom:154)
+        }
     }
 }
+// Pre-plan a small number of valid cached shift boundaries for the
+// recognized penguin countdown only. No extra reads of the user's calendar
+// and no changes to financial update cadence.
+enum NativePetTimeline {
+    static func upcoming(_ readout:WorkReadout,after date:Date)->[Date] {
+        var cursor=date,result:[Date]=[]
+        let horizon=date.addingTimeInterval(36*3600)
+        for _ in 0..<8 {
+            guard let boundary=readout.reading(at:cursor)?.nextBoundary,
+                  boundary>cursor,boundary<=horizon else{break}
+            result.append(boundary);cursor=boundary
+        }
+        return result
+    }
+}
+enum NativePetChrome {
+    static func footerInset(wide:Bool,hasControls:Bool,hasIssue:Bool)->Double {
+        // The medium controls are confined to the left data column.
+        if wide{return 12}
+        if hasIssue{return hasControls ? 38:25}
+        return hasControls ? 26:12
+    }
+}
+struct NativePetStagePlacement:Equatable {
+    let stage:Double,centerX:Double,centerY:Double,baseline:Double,visible:NativePoseBounds
+    // Regions exclude text: same full alpha geometry per size regardless of
+    // material or phase. Only transparent outer allocation can be clipped.
+    static func fit(_ action:NativePetAction,canvasW:Double,canvasH:Double,regionW:Double,regionH:Double,bottomInset:Double)->Self?{
+        guard [canvasW,canvasH,regionW,regionH,bottomInset].allSatisfy(\.isFinite),
+              min(canvasW,canvasH,regionW,regionH)>25,bottomInset>=0,bottomInset<regionH-10 else{return nil}
+        let bounds=action.fullBounds,body=action.bodyBounds
+        let baseline=regionH-bottomInset
+        let target=min(178,min(canvasW,canvasH)*0.60)
+        let scale=min(1.5,target/max(body.width,body.height),(regionW-8)/bounds.width,
+                      (baseline-3)/(bounds.bottom-bounds.top))
+        guard scale>0 else{return nil}
+        let cx=regionW/2-(bounds.centerX-80)*scale
+        let cy=baseline-(bounds.bottom-80)*scale
+        let mapped=NativePoseBounds(left:cx+(bounds.left-80)*scale,top:cy+(bounds.top-80)*scale,
+                                    right:cx+(bounds.right-80)*scale,bottom:cy+(bounds.bottom-80)*scale)
+        return .init(stage:160*scale,centerX:cx,centerY:cy,baseline:baseline,visible:mapped)
+    }
+}
+
 enum DesktopPetMotion:String,CaseIterable,Sendable {
     /// Known legacy scenes follow their existing text; actual curated work
     /// scenes honor work schedule. Incompatible scenes remain stationary.
@@ -611,7 +704,7 @@ enum CompositionValidator {
 struct PetSceneGeometry:Equatable {
     struct Slot:Equatable{let x:Double,y:Double,width:Double,height:Double}
     let wide:Bool,data:Slot,illustration:Slot
-    static func fit(width w:Double,height h:Double)->Self?{
+    static func fit(width w:Double,height h:Double,nativeMotion:Bool=false)->Self?{
         guard w.isFinite,h.isFinite,(82...10_000).contains(w),(75...10_000).contains(h) else{return nil}
         let wide=w>=h*1.38
         let inset=min(21,max(6,min(w,h)*0.077))
@@ -620,7 +713,7 @@ struct PetSceneGeometry:Equatable {
             return .init(wide:true,data:.init(x:inset,y:inset,width:split-1.35*inset,height:h-2*inset),
                          illustration:.init(x:split,y:0,width:w-split,height:h))
         }
-        let split=min(h*0.47,max(47,min(h*0.40,106)))
+        let split=nativeMotion ? min(h*0.40,max(44,min(h*0.30,76))):min(h*0.47,max(47,min(h*0.40,106)))
         return .init(wide:false,data:.init(x:inset,y:inset*0.76,width:w-2*inset,height:split-inset*0.76),
                      illustration:.init(x:0,y:split,width:w,height:h-split))
     }

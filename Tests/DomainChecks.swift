@@ -69,7 +69,36 @@ import Foundation
         check("salary pet follows actual work state",NativePetSpecies.pig.workMotion(kind:.earnedToday,working:true,resting:false) && !NativePetSpecies.pig.workMotion(kind:.earnedToday,working:false,resting:true))
         check("countdown pet can animate during break",NativePetSpecies.penguin.workMotion(kind:.offDutyCountdown,working:false,resting:true))
         check("no work-rain false interpretation",!NativePetSpecies.otter.workMotion(kind:.earnedToday,working:true,resting:false))
-        check("legacy penguin resting is stationary",!NativePetSpecies.penguin.legacyMotion(title:"放松时间",metric:"下班啦",subtitle:"游戏和休息"))
+        check("legacy penguin resting uses real game action",NativePetSpecies.penguin.legacyAction(title:"放松时间",metric:"下班啦",subtitle:"游戏和休息") == .penguinRest)
+        check("legacy penguin sleeping is not gaming",NativePetSpecies.penguin.legacyAction(title:"睡觉",metric:"已下班",subtitle:"休息")==nil)
+        check("legacy penguin work uses stepping, not gaming",NativePetSpecies.penguin.legacyAction(title:"距离下班",metric:"01:25:00",subtitle:"工作中")==NativePetAction.penguinStep)
+        for phase in [WorkPhase.beforeWork,.onBreak,.afterWork,.dayOff] {
+            check("real rest game phase "+phase.rawValue,NativePetSpecies.penguin.workAction(kind:.offDutyCountdown,phase:phase)==NativePetAction.penguinRest)
+        }
+        check("real working penguin steps",NativePetSpecies.penguin.workAction(kind:.offDutyCountdown,phase:.working)==NativePetAction.penguinStep)
+        let monday=try CivilDay(2026,12,28)
+        let readout=WorkReadout(start:monday.description,days:[.init(date:monday.description,
+            shifts:[.init(start:510,end:690),.init(start:810,end:1020)],dailyEstimate:nil)],salaryEnabled:false)
+        let boundaryDates=NativePetTimeline.upcoming(readout,after:monday.midnight.addingTimeInterval(9*3600))
+        check("penguin plans actual lunch and end boundary",Array(boundaryDates.prefix(3))==[11.5,13.5,17.0].map{monday.midnight.addingTimeInterval($0*3600)})
+        check("scheduled lunch and afterwork use rest, noon return steps",Array(boundaryDates.prefix(3)).map{
+            NativePetSpecies.penguin.workAction(kind:.offDutyCountdown,phase:readout.reading(at:$0)?.phase)}==[.penguinRest,.penguinStep,.penguinRest])
+        check("unknown work profile not fabricated",NativePetSpecies.penguin.workAction(kind:.offDutyCountdown,phase:nil)==nil && NativePetSpecies.penguin.workAction(kind:.offDutyCountdown,phase:.unknown)==nil)
+        check("read-only known card uses twelve point safe footer",NativePetChrome.footerInset(wide:false,hasControls:false,hasIssue:false)==12)
+        check("small sync button gets 26 point safe footer",NativePetChrome.footerInset(wide:false,hasControls:true,hasIssue:false)==26)
+        check("small sync with message reserves 38 points",NativePetChrome.footerInset(wide:false,hasControls:true,hasIssue:true)==38)
+        check("wide footer stays in data column",NativePetChrome.footerInset(wide:true,hasControls:true,hasIssue:true)==12)
+        for (cw,ch,rw,rh,footer) in [(169.0,169.0,169.0,130.0,12.0),(344.0,169.0,185.0,169.0,12.0),(169.0,169.0,169.0,126.0,26.0),(169.0,169.0,169.0,126.0,38.0),(153.0,153.0,153.0,117.0,12.0)] {
+            for action in NativePetAction.allCases {
+                let fit=NativePetStagePlacement.fit(action,canvasW:cw,canvasH:ch,regionW:rw,regionH:rh,bottomInset:footer)!
+                check("all source pixels safe "+action.rawValue+" "+String(cw)+" "+String(footer),
+                      fit.visible.left>=3 && fit.visible.right<=rw-3 && fit.visible.top>=2.99 && fit.visible.bottom<=rh-footer+0.001)
+                check("shared absolute bottom "+action.rawValue+" "+String(cw),abs(fit.baseline-(rh-footer))<0.001)
+                check("stage never stretched "+action.rawValue+" "+String(cw),fit.stage>20 && fit.stage<=240)
+            }
+        }
+        check("unknown composition geometry unchanged",PetSceneGeometry.fit(width:169,height:143)==PetSceneGeometry.fit(width:169,height:143,nativeMotion:false))
+        check("native geometry reserves larger actor area",PetSceneGeometry.fit(width:169,height:143,nativeMotion:true)!.illustration.height>PetSceneGeometry.fit(width:169,height:143)!.illustration.height)
         check("legacy penguin explicit countdown compatible",NativePetSpecies.penguin.legacyMotion(title:"距离下班",metric:"01:25:00",subtitle:"工作中"))
         check("legacy pig no fake accumulation during rest",!NativePetSpecies.pig.legacyMotion(title:"今日工资",metric:"¥ 100",subtitle:"休息日"))
         check("weather respects explicit condition",NativePetSpecies.otter.weatherIsRain("小雨 · 体感5°") && !NativePetSpecies.otter.weatherIsRain("晴 · 无雨"))

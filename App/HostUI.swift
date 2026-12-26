@@ -661,7 +661,7 @@ private struct CuratedPetWizard:View{
             Text("桌面长按 → 编辑小组件，可以为这个位置选预设色或输入 #RRGGBB。主题与其他位置不受影响。")
                 .font(.caption).foregroundStyle(.secondary)
             Label("动物动画",systemImage:"pawprint.fill").font(.subheadline.weight(.medium))
-            Text("原小猪、企鹅、水獭使用已验证的原色逐姿态动画；精品工作主题的对应毛绒伙伴按班表自动播放。其他画风保持原图；桌面编辑中可选静态或原示例的动作预览（不代表真实状态）。低电量/减少动态效果下优先完整静态。水獭天气示例的雨为本地动效，不是实时天气。")
+            Text("原小猪、企鹅、水獭使用已验证的原色逐姿态动画；精品工作主题的对应毛绒伙伴按班表自动播放：企鹅工作时踏步，下班、午休和休息日自然打游戏。其他画风保持原图；桌面编辑中可选静态或原示例的动作预览（不代表真实状态）。低电量/减少动态效果下优先完整静态。水獭天气示例的雨为本地动效，不是实时天气。")
                 .font(.caption).foregroundStyle(.secondary)
             #if DEBUG && SUNWIDGET_GLASS_CANDIDATE
             Text("透明玻璃、折射玻璃是独立的桌面组件；从系统组件库添加对应材质，再选择组件和实例。不必改变桌面图标。")

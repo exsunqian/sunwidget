@@ -7,6 +7,10 @@
     "bytes": 631328,
     "sha256": "8fe529d945ffaad392087d08b4c6df2273ab57f21f00cbb05868403f51e5b223"
   },
+  "PetPosePenguinRest-Regular.ttf": {
+    "bytes": 1001848,
+    "sha256": "d5545808b5be67165cf48f571c8de49920f1f67cfa80d0e7a3a48a34131128b9"
+  },
   "PetPosePig-Regular.ttf": {
     "bytes": 523444,
     "sha256": "7eaf231af8049d38547e2457498f56775abfd7a251965b836290a833588bb381"
@@ -26,6 +30,10 @@
   "PetStillPenguin.png": {
     "bytes": 21034,
     "sha256": "e4afa666be2d353675dd0a8134083de08a632d7fe463ad208bab497102345a7d"
+  },
+  "PetStillPenguinRest.png": {
+    "bytes": 33330,
+    "sha256": "7335d55d62e1177f3a111d25695a34229e1b52181006efabd5db4ef276ef72e3"
   },
   "PetStillPig.png": {
     "bytes": 17736,

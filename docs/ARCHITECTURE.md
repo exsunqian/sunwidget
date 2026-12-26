@@ -1,5 +1,9 @@
 # SunWidget 最新架构设计
 
+### 原生玻璃连续动画真机通过
+
+Style 0/1/2 均通过雨景、透明圆点连续动画对照；Style 2 原生壁纸折射确认，但直接 Text 数字计时冻结。`Prototypes/DescriptorGlassDeviceMaskedTimer` 对照普通计时文本和数字遮罩，待验证。见[统计及边界](../Prototypes/DescriptorGlassDeviceMaskedTimer/DEVICE-EXPERIMENT.md)。
+
 ### Style 1 真机实时数据路线
 
 独立 Style 1 更通透且用户已确认实时计时与进度条更新；Style 2 深色玻璃仅低频时间线推进。`Prototypes/DescriptorGlassDeviceMotion` 复用公共定时字体遮罩机制验证连续动画和透明前景。仍为独立研究，不是生产验收。见[说明](../Prototypes/DescriptorGlassDeviceMotion/DEVICE-EXPERIMENT.md)。

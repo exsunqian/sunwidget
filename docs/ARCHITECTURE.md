@@ -1,5 +1,9 @@
 # SunWidget 最新架构设计
 
+### 真机玻璃视觉成功，动态限制待查
+
+真机独立 Style 2 显示原生玻璃外观，对照与图标未变；用户观察计时不动，尚不能作为动态小组件生产方案。`Prototypes/DescriptorGlassDeviceTimer` 检查两类系统计时、进度条及时间线，另备 Style 1 对照。详见[诊断](../Prototypes/DescriptorGlassDeviceTimer/DEVICE-EXPERIMENT.md)。
+
 ### 真机 Style 2 候选（2026-12-26）
 
 与强制原值观察工程并列，`Prototypes/DescriptorGlassDeviceStyle2` 仅在设备实验中可编译，严格限定私有描述符的实际类型、kind 和原值；未改正式宿主。真机外观尚待验收。[详情](../Prototypes/DescriptorGlassDeviceStyle2/DEVICE-EXPERIMENT.md)。

@@ -288,7 +288,7 @@ extension HostStore {
             .confirmationDialog("保存到当前组件？",isPresented:$confirm,titleVisibility:.visible){
                 if cleanupMessage != nil{Button("清除相关私有设置并保存",role:.destructive){commit()}}else{Button("保存修改"){commit()}}
                 Button("取消",role:.cancel){}
-            }message:{Text(cleanupMessage ?? "保留同一组件及其所有实例。实例自己的参数设置仍然优先。")}
+            }message:{Text(cleanupMessage ?? "保存后仍保留当前组件及其独立设置。组件已经设置的参数优先使用。")}
             .sheet(isPresented:$library){assets}
             .sheet(isPresented:$moduleLibrary,onDismiss:{if let pendingRecipe{recipeSelection=pendingRecipe;self.pendingRecipe=nil}}){moduleCatalog}
             .sheet(item:$moduleEdit){m in
@@ -306,7 +306,7 @@ extension HostStore {
                     Button("替换当前布局"){applyRecipe(recipe);recipeSelection=nil}
                 }
                 Button("取消",role:.cancel){recipeSelection=nil}
-            }message:{Text("这会替换布局与图形。组件、实例标识及原参数数据会保留，但新布局可能不再引用原绑定。可以撤销。模板先使用示例值，之后可手填或绑定现有参数。照片模板是内置示例图，点图像模块即可更换本地图片。")}
+            }message:{Text("这会替换布局与图形。当前组件及其原有参数设置会保留，但新布局可能不再引用原绑定。可以撤销。模板先使用示例值，之后可手填或绑定现有参数。照片模板是内置示例图，点图像模块即可更换本地图片。")}
             .sheet(item:$field){s in fieldEditor(s)}
             .alert("修改组件名称",isPresented:$editName){
                 TextField("名称",text:$newName)
@@ -314,7 +314,7 @@ extension HostStore {
                 Button("取消",role:.cancel){}
             }message:{Text("这是组件库及桌面选择器中的名称，不会更改组件画面中的文字。点击保存后才生效。")}
             .alert("跳到第几行？",isPresented:$lineBox){TextField("行号",text:$lineInput).keyboardType(.numberPad);Button("定位"){jump=max(1,Int(lineInput) ?? 1);jumpID+=1};Button("取消",role:.cancel){}}
-            .alert("已保存到组件",isPresented:$saved){Button("完成"){dismiss()};Button("继续编辑",role:.cancel){}}message:{Text(cleanupMessage == nil ? "原来的实例和独立设置均已保留。此提示不代表桌面已完成刷新。":"组件已保存，相关私有设置已按确认清除。请对已同步的实例重新同步；系统可能暂时显示旧画面。")}
+            .alert("已保存到组件",isPresented:$saved){Button("完成"){dismiss()};Button("继续编辑",role:.cancel){}}message:{Text(cleanupMessage == nil ? "当前组件及其独立设置均已保留。桌面将随系统自动更新，此提示不代表刷新已完成。":"组件已保存，相关私有设置已按保存确认处理。桌面将随系统自动更新，暂时可能仍显示旧画面。")}
         }
     }
     @ViewBuilder private var preview:some View{
@@ -333,7 +333,7 @@ extension HostStore {
                     Label("当前尺寸容纳不了这些模块；可减少内容、调整间距或选择更大尺寸。",systemImage:"exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
                 }
             }else{Text("代码通过校验后显示预览").frame(maxWidth:.infinity,minHeight:100).foregroundStyle(.secondary)}
-            Text(problem==nil ? "按代表性桌面尺寸预览，实际设备会有少量差异；实例覆盖以桌面选择为准。" : "草稿有误；预览保留上次有效版本。").font(.caption2).foregroundStyle(.secondary)
+            Text(problem==nil ? "按代表性桌面尺寸预览，实际设备会有少量差异；组件独立设置以实际选择为准。" : "草稿有误；预览保留上次有效版本。").font(.caption2).foregroundStyle(.secondary)
         }
     }
     private func assembly(_ p:ComponentPackage)->some View {
@@ -519,7 +519,7 @@ extension HostStore {
     }
     private func moduleSummary(_ module:ModuleSpec)->String{
         if module.kind == .offDutyCountdown{return "本机班表 · 北京时间"}
-        if module.kind == .earnedToday{return "实例月薪 · 本机估算"}
+        if module.kind == .earnedToday{return "组件月薪 · 本机估算"}
         if let samples=module.samples{return "手填 · \(samples.count) 个数据点"}
         if [.monthGrid,.weekStrip,.monthDots].contains(module.kind){return "系统日期 · 不读取日程"}
         return module.value?.fallback.display ?? (module.image != nil ? "本地图片":module.kind.label)
@@ -683,7 +683,7 @@ private func moduleDescription(_ kind:ModuleKind)->String{
     case .sparkline:return "趋势折线 · 1–31 个手填数字"
     case .barChart:return "正负柱图 · 1–31 个手填数字，含零基线"
     case .offDutyCountdown:return "本机班表 · 今日上下班与休息；无需日历权限"
-    case .earnedToday:return "当日工资估算 · 实例月薪和当月实际工作日；不读取银行"
+    case .earnedToday:return "当日工资估算 · 组件月薪和当月实际工作日；不读取银行"
     case .countdown:return "设定目标日期 · 系统倒计时"
     }
 }
@@ -955,9 +955,9 @@ private struct WorkshopModuleEditor:View{
         case .offDutyCountdown,.earnedToday:
             Section("数据来源"){
                 Label("班表与时间使用北京时间",systemImage:"calendar")
-                Text(module.kind == .earnedToday ? "在参数中心 → 按实例设置工资。未填写时显示未设置；金额为估算，不是实际入账。" : "先在参数中心 → 通用设置班表，也可为单个实例覆盖。节假日与调班按已收录年份计算。")
+                Text(module.kind == .earnedToday ? "在参数中心设置该组件的工资。未填写时显示未设置；金额为估算，不是实际入账。" : "先在参数中心 → 通用设置班表，也可为单个组件设置不同班表。节假日与调班按已收录年份计算。")
                     .font(.footnote).foregroundStyle(.secondary)
-                Text("工作台预览不读取实例私有数据；保存后在实例详情查看。").font(.footnote).foregroundStyle(.secondary)
+                Text("工作台预览不读取组件私有数据；保存后在组件详情查看。").font(.footnote).foregroundStyle(.secondary)
             }
         case .monthGrid,.weekStrip,.monthDots:
             Section("日期来源"){

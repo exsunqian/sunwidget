@@ -1,5 +1,9 @@
 # SunWidget 最新架构设计
 
+### Style 1 真机实时数据路线
+
+独立 Style 1 更通透且用户已确认实时计时与进度条更新；Style 2 深色玻璃仅低频时间线推进。`Prototypes/DescriptorGlassDeviceMotion` 复用公共定时字体遮罩机制验证连续动画和透明前景。仍为独立研究，不是生产验收。见[说明](../Prototypes/DescriptorGlassDeviceMotion/DEVICE-EXPERIMENT.md)。
+
 ### 真机玻璃视觉成功，动态限制待查
 
 真机独立 Style 2 显示原生玻璃外观，对照与图标未变；用户观察计时不动，尚不能作为动态小组件生产方案。`Prototypes/DescriptorGlassDeviceTimer` 检查两类系统计时、进度条及时间线，另备 Style 1 对照。详见[诊断](../Prototypes/DescriptorGlassDeviceTimer/DEVICE-EXPERIMENT.md)。

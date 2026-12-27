@@ -120,6 +120,24 @@ import Darwin
         correct=false
         do{_=try PackageImport.read(fifo)}catch PackageImportError.notFile{correct=true}
         try require("FIFO real URL import refused without blocking",correct)
+        // UI completion order may differ from the serial worker order.
+        let session=UUID(),other=UUID()
+        var gate=HostResultGate()
+        try require("initial store gate has no session",gate.session==nil && gate.stateSequence==0)
+        let first=gate.acceptState(session:session,sequence:1)
+        try require("first load accepted",first.state && first.status && gate.session==session)
+        try require("newer failed command accepted",gate.acceptFailure(session:session,sequence:3))
+        let late=gate.acceptState(session:session,sequence:2)
+        try require("late durable success accepted after newer failure",late.state && !late.status)
+        try require("failure status remains newer than successful state",gate.stateSequence==2 && gate.statusSequence==3)
+        try require("older state never overwrites newer record",!gate.acceptState(session:session,sequence:1).state)
+        try require("duplicate result ignored",!gate.acceptState(session:session,sequence:2).state)
+        try require("older failure never erases newer status",!gate.acceptFailure(session:session,sequence:2))
+        try require("other session cannot replace owner",!gate.acceptState(session:other,sequence:99).state && !gate.acceptFailure(session:other,sequence:100))
+        let current=gate.acceptState(session:session,sequence:4)
+        try require("latest refresh applies state and status",current.state && current.status && gate.stateSequence==4 && gate.statusSequence==4)
+        var freshGate=HostResultGate()
+        try require("rebuilt UI binds new session explicitly",freshGate.acceptState(session:other,sequence:1).state && freshGate.session==other)
         print("PASS \(checks) workbench authority, effective render boundary, desktop geometry/material checks")
     }
 }

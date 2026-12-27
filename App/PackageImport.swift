@@ -102,6 +102,15 @@ private struct JSONGate {
     }
 }
 
+struct PackageReadFileCommand:HostFileCommand {
+    let url:URL
+    func execute()throws->ComponentPackage{try PackageImport.read(url)}
+}
+struct PackageEncodeCommand:HostFileCommand {
+    let package:ComponentPackage
+    func execute()throws->Data{try PackageImport.encoded(package)}
+}
+
 enum PackageImport {
     static let limit = HostLimits.packageBytes
 
@@ -545,56 +554,28 @@ struct WorkExceptionDraft:Identifiable{
     }
 }
 
-/// The owner and base revision are captured from the component that opened
-/// the editor; JSON can never grant authority to write another component.
-struct WorkshopSaveAuthority: Equatable {
-    let componentID: UUID
-    let instanceID: UUID
-    let baseVersion: Int
-    let baseDeclarationSHA:String
-
-    init(package:ComponentPackage,instanceID:UUID)throws{
-        self.init(componentID:package.id,instanceID:instanceID,baseVersion:package.version,
-            baseDeclarationSHA:WidgetCodec.sha256(try WidgetCodec.encodePackage(package)))
+/// Only apply newer durable snapshots from one repository process session.
+/// Failure events are ordered independently of successful state: a late
+/// success may still carry a valid newer state after a rejected command, but
+/// cannot erase the message from that later failure.
+struct HostResultGate:Sendable {
+    private(set) var session:UUID?
+    private(set) var stateSequence:UInt64=0
+    private(set) var statusSequence:UInt64=0
+    private mutating func belongs(_ incoming:UUID)->Bool{
+        if session==nil{session=incoming}
+        return session==incoming
     }
-    init(componentID:UUID,instanceID:UUID,baseVersion:Int,baseDeclarationSHA:String){
-        self.componentID=componentID;self.instanceID=instanceID;self.baseVersion=baseVersion
-        self.baseDeclarationSHA=baseDeclarationSHA
+    mutating func acceptState(session incoming:UUID,sequence:UInt64)->(state:Bool,status:Bool){
+        guard belongs(incoming),sequence>stateSequence else{return(false,false)}
+        stateSequence=sequence
+        let newest=sequence>=statusSequence
+        if newest{statusSequence=sequence}
+        return(true,newest)
     }
-    func checkDeclaration(_ proposed: ComponentPackage) throws {
-        guard proposed.id == componentID, proposed.version == baseVersion else {
-            throw HostError.conflict("编辑时不能更改组件 ID 或版本；草稿仍保留。")
-        }
-    }
-
-    // Pure candidate. Call inside HostRepository.update on its freshly
-    // loaded state, not on the preview snapshot. The instance ID also
-    // prevents a deleted package re-imported with the same UUID and V1
-    // from accepting an earlier editor's draft (ABA).
-    func applying(_ proposed: ComponentPackage, to current: HostState) throws -> HostState {
-        try checkDeclaration(proposed)
-        try SchemaValidator.package(proposed)
-        guard let j = current.packages.firstIndex(where: { $0.id == componentID }),
-              current.packages[j].version == baseVersion, baseVersion < 999_999,
-              let i = current.instances.firstIndex(where: { $0.id == instanceID && $0.packageID == componentID })
-        else { throw HostError.conflict("组件已删除、重新导入或版本已变化；请重开工作台，草稿仍保留。") }
-        guard WidgetCodec.validSHA(baseDeclarationSHA),
-              WidgetCodec.sha256(try WidgetCodec.encodePackage(current.packages[j])) == baseDeclarationSHA
-        else{throw HostError.conflict("原始声明已变化，请重新打开工作台；草稿仍保留。")}
-        if current.packages[j] == proposed { return current }
-        guard current.availableName(proposed.name, except: componentID) == proposed.name else {
-            throw HostError.conflict("组件名称重复")
-        }
-        var candidate = current
-        var next = proposed
-        next.version = baseVersion + 1
-        candidate.packages[j] = next
-        candidate.instances[i].name = next.name
-        candidate.pending = nil
-        // Keep existing work/privacy semantics: a declaration that would
-        // orphan local settings is rejected rather than deleting data.
-        try candidate.validate()
-        return candidate
+    mutating func acceptFailure(session incoming:UUID,sequence:UInt64)->Bool{
+        guard belongs(incoming),sequence>statusSequence else{return false}
+        statusSequence=sequence;return true
     }
 }
 

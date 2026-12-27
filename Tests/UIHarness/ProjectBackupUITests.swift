@@ -26,6 +26,16 @@ final class ProjectBackupUITests:XCTestCase{
         // Scrolling is allowed to select a backup, never to find modal actions.
         reveal(local)
     }
+    private func waitLabel(_ e:XCUIElement,_ label:String){
+        let predicate=NSPredicate(format:"label == %@",label)
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:predicate,object:e)],timeout:10),.completed)
+        XCTAssertEqual(e.label,label)
+    }
+    private func waitEnabled(_ e:XCUIElement){
+        let pred=NSPredicate(format:"enabled == true")
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:pred,object:e)],timeout:10),.completed)
+        XCTAssertTrue(e.isEnabled)
+    }
     private func attachment(_ marker:String){
         let shot=XCTAttachment(screenshot:app.screenshot());shot.name=marker;shot.lifetime = .keepAlways;add(shot)
         let ax=XCTAttachment(string:app.debugDescription);ax.name=marker+"-ax";ax.lifetime = .keepAlways;add(ax)
@@ -84,14 +94,14 @@ final class ProjectBackupUITests:XCTestCase{
         let row=app.buttons["practical.create.counter"];XCTAssertTrue(row.waitForExistence(timeout:5));reveal(row);row.tap()
         let increment=app.buttons["加一次"],total=app.staticTexts["practical.total"]
         XCTAssertTrue(increment.waitForExistence(timeout:10));reveal(increment);increment.tap()
-        XCTAssertEqual(total.label,"1")
+        waitLabel(total,"1")
         openBackup()
         let scope=app.descendants(matching:.any).matching(identifier:"backup.scope").firstMatch
         XCTAssertTrue(scope.waitForExistence(timeout:6));reveal(scope);scope.tap()
         let choice=app.buttons["随手计数"]
         if choice.exists{choice.tap()}else{app.staticTexts["随手计数"].tap()}
         createBackup()
-        counter();reveal(increment);increment.tap();increment.tap();XCTAssertEqual(total.label,"3")
+        counter();reveal(increment);waitEnabled(increment);increment.tap();waitLabel(total,"2");waitEnabled(increment);increment.tap();waitLabel(total,"3")
         openBackup();openPreview(expected:"新增 0 个 · 已有 1 个",scope:"单个组件")
         XCTAssertEqual(app.staticTexts["backup.preview.component"].label,"随手计数")
         askApply()
@@ -99,10 +109,10 @@ final class ProjectBackupUITests:XCTestCase{
         XCTAssertTrue(app.buttons["backup.review"].isHittable)
         app.buttons["backup.preview.cancel"].tap()
         XCTAssertTrue(app.navigationBars["恢复预览"].waitForNonExistence(timeout:5))
-        counter();XCTAssertEqual(total.label,"3","cancelling both levels must not restore")
+        counter();waitLabel(total,"3") // cancelling both levels must not restore
         openBackup();openPreview(expected:"新增 0 个 · 已有 1 个",scope:"单个组件")
         askApply();apply()
-        counter();XCTAssertEqual(total.label,"1","confirmed backup restores the actual counter value")
+        counter();waitLabel(total,"1") // confirmed backup restores the actual counter value
         attachment("backup36-counter-restored-1")
     }
 }

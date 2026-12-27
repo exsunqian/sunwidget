@@ -1,5 +1,16 @@
 # SunWidget 最新架构设计
 
+### Build42 · Background host transaction execution (isolated Stage A)
+
+Keep all Build41 model, preflight, schema 1, Keychain transport, actual receiver and native material/renderer rules. Move the existing operations, rather than introducing a new transaction protocol:
+
+- A process-local serial repository engine accepts immutable, typed domain commands. It re-reads the latest durable state, verifies the command's exact component/owner, version/name and relevant parameter definition, compiles/encodes affected actual render plans, and performs the original atomic persistence and publication actions. Actual receipts/read status travel with the commit result, not with speculative UI state. There is no separate write queue per view; host AppIntent preparation and backup/restore/file operations share this executor. A canceled job before admission does not execute; after admission the actual committed or failed result is returned. The UI cannot falsely roll back a committed command.
+- MainActor owns the visible state, loading/busy/error context, current editor drafts and immutable captured confirmation. Two ordered completion gates separate repository-state advancement from newest user operation status; ignore duplicate/older or wrong-session completions, while accepting an eligible older actual success without erasing a newer failure. Preview computation on a copied render state is not durable mutation. Data reload and receipt lookup use actual returned snapshots. Save completion is local; desktop acceptance remains system-scheduled and receipt-dependent.
+- Workbench-owned I/O has a distinct typed save, not the generic file operation. Under the same executor, before any draft write, load only an existing valid durable state without initialization/migration/publication, compare component UUID, current owner record UUID, editor base version and canonical declaration SHA, then write. Delete/reimport (same component UUID/version but different owner), updated declaration (including same-version hash mismatch), missing/corrupt state and obsolete drafts cannot authorize a late write. Both autosave and close flush use this path. Save failure retains edited text and actual error; explicit discard after outstanding draft I/O is the only dirty abandonment path.
+- This is a same-process execution/response improvement, not a cross-process transaction redesign, batch writer, new schema or reauthorization protocol. Preserve 4/8/12 MiB existing plan/envelope/queue limits, bounded old-state recovery and 512-terminal deletion fail-closed behavior. P1 membership/incarnation protocol and Stage B durable batching require separate migration and physical-device validation. No additional static or animated animal resources are in this candidate.
+
+[Build42 integration QA](BUILD42-INTEGRATION-QA.md), [repository proof](BUILD42-ASYNC-REPOSITORY.md), [App transaction and draft proof](changes/HOST-TRANSACTIONS42-APP.md).
+
 ### Build41 · Review hardening (isolated candidate)
 
 Preserve the public/isolated material boundary, actual package/instance identities, and the validated native RenderPlan renderer. No new art, desktop pose algorithms, kind identities, entitlements or main-branch migration. The review is applied in four layers:

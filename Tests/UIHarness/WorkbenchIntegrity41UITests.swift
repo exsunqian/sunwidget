@@ -42,17 +42,20 @@ final class WorkbenchIntegrity41UITests:XCTestCase {
         return editor
     }
     private func replaceText(_ field:XCUIElement,_ value:String){
-        field.tap();field.press(forDuration:0.9)
-        let names=NSPredicate(format:"label IN %@",["Select All","全选","全選"])
-        let menu=app.menuItems.matching(names).firstMatch
-        let button=app.buttons.matching(names).firstMatch
-        if menu.exists && menu.isHittable {menu.tap()}
-        else if button.exists && button.isHittable {button.tap()}
-        else {shot("actual-native-parameter-menu");XCTFail("Native parameter field did not expose Select All");return}
-        field.typeText(XCUIKeyboardKey.delete.rawValue)
-        let old=(field.value as? String) ?? ""
-        XCTAssertTrue(old.isEmpty || old==field.placeholderValue,"must clear saved text using the real editor")
+        // The short, real saved fixture text may fit on one line; UIKit's
+        // long-press selection menu is not reliably presented on reopening.
+        // Tap beyond its trailing characters, delete the measured text, and
+        // verify actual clearance before typing. Do not weaken the value or
+        // render-boundary assertions.
+        let original=(field.value as? String) ?? ""
+        XCTAssertEqual(original,"saved")
+        field.coordinate(withNormalizedOffset:CGVector(dx:0.94,dy:0.45)).tap()
+        field.typeText(String(repeating:XCUIKeyboardKey.delete.rawValue,count:original.count+1))
+        let remaining=(field.value as? String) ?? ""
+        if !(remaining.isEmpty || remaining==field.placeholderValue){shot("actual-native-parameter-clear-failed")}
+        XCTAssertTrue(remaining.isEmpty || remaining==field.placeholderValue,"must clear saved text using the real editor")
         field.typeText(value)
+        XCTAssertEqual(field.value as? String,value)
     }
     func testFooter101RejectedAndCancelPreservesSavedValue()throws{
         launch();open(a)

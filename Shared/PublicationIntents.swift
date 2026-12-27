@@ -23,6 +23,11 @@ private enum ConfigurationCatalog {
         }
         return BuiltinCatalog.featuredRecords
     }
+    // A configuration query remains immutable and independent of the
+    // mutation queue; a large same-inode catalog read never blocks MainActor.
+    static func recordsAsync()async throws->[CatalogRecord]{
+        try await Task.detached(priority:.userInitiated){try records()}.value
+    }
     static func components(_ records:[CatalogRecord])->[HostComponentEntity] {
         var seen=Set<UUID>()
         return records.filter{seen.insert($0.packageID).inserted}.map{
@@ -40,10 +45,10 @@ struct HostComponentEntity:AppEntity {
 struct HostComponentQuery:EntityQuery {
     static var allowedExecutionTargets:IntentExecutionTargets{.main}
     func suggestedEntities() async throws->[HostComponentEntity] {
-        ConfigurationCatalog.components(try ConfigurationCatalog.records())
+        ConfigurationCatalog.components(try await ConfigurationCatalog.recordsAsync())
     }
     func entities(for identifiers:[String]) async throws->[HostComponentEntity] {
-        let available=ConfigurationCatalog.components((try? ConfigurationCatalog.records()) ?? [])
+        let available=ConfigurationCatalog.components((try? await ConfigurationCatalog.recordsAsync()) ?? [])
         return identifiers.compactMap{s in
             guard let id=UUID(uuidString:s) else{return nil}
             return available.first{$0.id==id.uuidString} ?? .init(id:id.uuidString,title:"未同步组件")
@@ -64,12 +69,12 @@ struct HostInstanceQuery:EntityQuery {
     func suggestedEntities() async throws->[HostInstanceEntity] {
         // No flat list when the upstream component has not been chosen.
         guard let parent=configuration?.component.id,let packageID=UUID(uuidString:parent) else{return []}
-        return try ConfigurationCatalog.records().filter{$0.packageID==packageID}.map{
+        return try await ConfigurationCatalog.recordsAsync().filter{$0.packageID==packageID}.map{
             .init(id:$0.instanceID.uuidString,title:$0.instanceName)
         }
     }
     func entities(for identifiers:[String]) async throws->[HostInstanceEntity] {
-        let available=(try? ConfigurationCatalog.records()) ?? []
+        let available=(try? await ConfigurationCatalog.recordsAsync()) ?? []
         return identifiers.compactMap{s in
             guard let id=UUID(uuidString:s) else{return nil}
             // Keep old configured UUIDs even if their host data has not been
@@ -92,7 +97,7 @@ struct SingleComponentEntity:AppEntity{
 struct SingleComponentQuery:EntityQuery{
     static var allowedExecutionTargets:IntentExecutionTargets{.main}
     func suggestedEntities() async throws->[SingleComponentEntity]{
-        let entries=try ConfigurationCatalog.records().map(WidgetEntityRecovery.entry)
+        let entries=try await ConfigurationCatalog.recordsAsync().map(WidgetEntityRecovery.entry)
         ConfigurationCatalog.log.notice("query suggestions available")
         return entries.map{.init(id:$0.id,title:$0.title)}
     }
@@ -100,14 +105,16 @@ struct SingleComponentQuery:EntityQuery{
         // Rehydrate by an exact identifier, even if a concurrent migration,
         // missing catalog or read failure temporarily hides the title.
         // Prefer the small mirrored catalog for known UUIDs; no queue writes.
-        let lookup=WidgetEntityRecovery.resolve(identifiers){
-            let ids=identifiers.compactMap(WidgetSelectionIdentity.uuid)
-            if let shared=try? LocalSnapshotBridge.catalog(){
-                let records=BuiltinCatalog.selectableRecords(shared)
-                if ids.allSatisfy({id in records.contains{$0.instanceID==id}}){return records}
+        let lookup=await Task.detached(priority:.userInitiated){
+            WidgetEntityRecovery.resolve(identifiers){
+                let ids=identifiers.compactMap(WidgetSelectionIdentity.uuid)
+                if let shared=try? LocalSnapshotBridge.catalog(){
+                    let records=BuiltinCatalog.selectableRecords(shared)
+                    if ids.allSatisfy({id in records.contains{$0.instanceID==id}}){return records}
+                }
+                return try ConfigurationCatalog.records()
             }
-            return try ConfigurationCatalog.records()
-        }
+        }.value
         ConfigurationCatalog.log.notice("query rehydrate requested=\(!identifiers.isEmpty,privacy:.public) valid=\(!lookup.entries.isEmpty,privacy:.public) catalog=\(lookup.catalogAvailable,privacy:.public) fallback=\(lookup.usedFallback,privacy:.public)")
         return lookup.entries.map{.init(id:$0.id,title:$0.title)}
     }
@@ -221,7 +228,7 @@ struct PublishPendingIntent:AppIntent {
     init(instanceID:UUID){self.instanceID=instanceID.uuidString}
     func perform() async throws->some IntentResult & OpensIntent{
         guard ProcessIdentity.isHost,let id=UUID(uuidString:instanceID) else{throw HostError.unavailable("主应用身份或实例")}
-        let pending=try HostRepository.requestPublication(instanceID:id)
+        let pending=try await HostRepository.requestPublicationAsync(instanceID:id)
         guard pending.data.count<=HostLimits.publicationBytes,
               WidgetCodec.sha256(pending.data)==pending.request.sha256 else{throw HostError.invalid("宿主暂存快照")}
         let file=IntentFile(data:pending.data,filename:"widgethost-renderplan.json",type:.data)
@@ -259,7 +266,7 @@ struct StageAndPublishIntent:AppIntent {
                 guard let parsed=UUID(uuidString:componentID) else{throw HostError.invalid("组件ID")}
                 expected=parsed
             }else{expected=nil}
-            let pending=try HostRepository.stageAndRequest(instanceID:id,expectedPackageID:expected)
+            let pending=try await HostRepository.stageAndRequestAsync(instanceID:id,expectedPackageID:expected)
             guard pending.data.count<=HostLimits.publicationBytes,WidgetCodec.sha256(pending.data)==pending.request.sha256 else{throw HostError.invalid("宿主暂存快照")}
             let file=IntentFile(data:pending.data,filename:"widgethost-renderplan.json",type:.data)
             HostPublicationDiagnostics.record(.init(attemptID:attemptID,instanceID:id,startedAt:startedAt,updatedAt:Date(),phase:.relayRequested,revision:pending.request.revision))

@@ -96,6 +96,8 @@ private struct BackupPreviewPresentation:Identifiable {
     @State private var preview:BackupPreviewPresentation?
     @State private var status=""
     @State private var ids:[UUID]=[]
+    @State private var backupDates:[UUID:Date]=[:]
+    @State private var listRequest=UUID()
     @State private var removing:UUID?
     @State private var asCopy=false
     var body:some View{
@@ -117,7 +119,7 @@ private struct BackupPreviewPresentation:Identifiable {
                         Button{loadLocal(id)}label:{
                             VStack(alignment:.leading){
                                 Text("本机私密备份")
-                                if let date=try? BackupVault.device().created(id){Text(date.formatted(date:.abbreviated,time:.standard)).font(.caption)}
+                                if let date=backupDates[id]{Text(date.formatted(date:.abbreviated,time:.standard)).font(.caption)}
                             }
                         }.accessibilityIdentifier("backup.local")
                         Spacer()
@@ -147,17 +149,15 @@ private struct BackupPreviewPresentation:Identifiable {
             },onRestore:{restore(session)})
         }
         .confirmationDialog("删除这份本机备份？",isPresented:$confirmDelete,titleVisibility:.visible){
-            Button("删除备份",role:.destructive){guard let removing else{return};do{try BackupVault.device().remove(removing);reloadList();preview=nil;status="备份已删除，组件未改动"}catch{status=error.localizedDescription}}
+            Button("删除备份",role:.destructive){guard let removing else{return};run{try await HostRepository.performFile(BackupDeleteInput(id:removing))}then:{_ in reloadList();preview=nil;status="备份已删除，组件未改动"}}
             Button("取消",role:.cancel){}
         }
         .fileImporter(isPresented:$importing,allowedContentTypes:[.sunBackup]){result in
             if case .success(let url)=result {
                 let copy=asCopy
                 run {
-                    let granted=url.startAccessingSecurityScopedResource();defer{if granted{url.stopAccessingSecurityScopedResource()}}
-                    let data=try AtomicFiles.read(url,maxBytes:ProjectArchive.limit)
-                    let state=try HostRepository.backupSnapshot(),archive=try ProjectArchive.read(data,localPrivate:false)
-                    return try (copy ? archive.asNewComponent(in:state):archive).preview(state)
+                    let state=try await HostRepository.backupSnapshotAsync()
+                    return try await HostRepository.performFile(BackupPreviewInput(state:state,source:.external(url),asCopy:copy))
                 }then:{preview=BackupPreviewPresentation(value:$0);status="预览完成，尚未写入"}
             }else if case .failure(let e)=result {status=e.localizedDescription}
         }
@@ -167,20 +167,67 @@ private struct BackupPreviewPresentation:Identifiable {
             doc=nil
         }
     }
-    private func run<T>(_ work:@escaping @Sendable ()throws->T,then:@escaping (T)->Void){
+    private func run<T:Sendable>(_ work:@escaping @Sendable ()async throws->T,then:@escaping (T)->Void){
         guard !busy else{return};busy=true;status=""
-        Task{defer{busy=false};do{let value=try await Task.detached(priority:.userInitiated,operation:work).value;then(value)}catch{status=error.localizedDescription}}
+        Task{defer{busy=false};do{let value=try await work();then(value)}catch{status=error.localizedDescription}}
     }
-    private func reloadList(){do{ids=try BackupVault.device().entries()}catch{status=error.localizedDescription}}
-    private func exportDesign(){let id=selection;run{try ProjectArchive.capture(HostRepository.backupSnapshot(),only:id,privacy:.designs).data()}then:{doc=BackupDocument($0);type = .sunBackup;fileName="SunWidget-设计";exporting=true}}
-    private func exportDiagnostic(){run{try WidgetCodec.encoder().encode(BackupDiagnostic(HostRepository.backupSnapshot()))}then:{doc=BackupDocument($0);type = .json;fileName="SunWidget-诊断";exporting=true}}
-    private func savePrivate(){let id=selection;run{try BackupVault.device().save(ProjectArchive.capture(HostRepository.backupSnapshot(),only:id,privacy:.privateLocal).data())}then:{_ in reloadList();status="私密备份已保存到本机"}}
-    private func loadLocal(_ id:UUID){preview=nil;let copy=asCopy;run{let state=try HostRepository.backupSnapshot(),archive=try ProjectArchive.read(BackupVault.device().read(id),localPrivate:true);return try (copy ? archive.asNewComponent(in:state):archive).preview(state)}then:{preview=BackupPreviewPresentation(value:$0);status="预览完成，尚未写入"}}
+    private func reloadList(){
+        let token=UUID();listRequest=token
+        Task{do{let list=try await HostRepository.performFile(BackupListInput());guard token==listRequest else{return};ids=list.ids;backupDates=list.dates}
+        catch{if token==listRequest{status=error.localizedDescription}}}
+    }
+    private func exportDesign(){let id=selection;run{let state=try await HostRepository.backupSnapshotAsync();return try await HostRepository.performFile(BackupExportInput(state:state,scope:id,kind:.design))}then:{doc=BackupDocument($0);type = .sunBackup;fileName="SunWidget-设计";exporting=true}}
+    private func exportDiagnostic(){run{let state=try await HostRepository.backupSnapshotAsync();return try await HostRepository.performFile(BackupExportInput(state:state,scope:nil,kind:.diagnostic))}then:{doc=BackupDocument($0);type = .json;fileName="SunWidget-诊断";exporting=true}}
+    private func savePrivate(){let id=selection;run{let state=try await HostRepository.backupSnapshotAsync();return try await HostRepository.performFile(BackupPrivateInput(state:state,scope:id))}then:{_ in reloadList();status="私密备份已保存到本机"}}
+    private func loadLocal(_ id:UUID){preview=nil;let copy=asCopy;run{let state=try await HostRepository.backupSnapshotAsync();return try await HostRepository.performFile(BackupPreviewInput(state:state,source:.local(id),asCopy:copy))}then:{preview=BackupPreviewPresentation(value:$0);status="预览完成，尚未写入"}}
     private func restore(_ session:BackupPreviewPresentation){
         guard !busy,preview?.id==session.id else{return}
         let candidate=session.value
-        run{try HostRepository.update{state in state=try candidate.apply(to:state)}}then:{_ in
-            store.refresh();status="已恢复，未删除其他组件";preview=nil
+        busy=true;status=""
+        Task{defer{busy=false};do{try await store.restoreArchive(candidate);status="已恢复，未删除其他组件";preview=nil}
+        catch{status=error.localizedDescription}}
+    }
+}
+
+// Explicit immutable local file jobs. No callback captures main-actor state on
+// the repository worker; actual backup restore still rechecks its baseline in
+// the same transaction as before. Export snapshots do not imply delivery.
+private struct BackupPreviewInput:HostFileCommand {
+    enum Source:Sendable{case external(URL),local(UUID)}
+    let state:HostState;let source:Source;let asCopy:Bool
+    func execute()throws->ProjectArchive.Preview{
+        let archive:ProjectArchive
+        switch source{
+        case .external(let url):
+            let granted=url.startAccessingSecurityScopedResource();defer{if granted{url.stopAccessingSecurityScopedResource()}}
+            archive=try ProjectArchive.read(AtomicFiles.read(url,maxBytes:ProjectArchive.limit),localPrivate:false)
+        case .local(let id):archive=try ProjectArchive.read(BackupVault.device().read(id),localPrivate:true)
         }
+        return try (asCopy ? archive.asNewComponent(in:state):archive).preview(state)
+    }
+}
+private struct BackupExportInput:HostFileCommand {
+    enum Kind:Sendable{case design,diagnostic}
+    let state:HostState;let scope:UUID?;let kind:Kind
+    func execute()throws->Data{
+        switch kind{
+        case .design:return try ProjectArchive.capture(state,only:scope,privacy:.designs).data()
+        case .diagnostic:return try WidgetCodec.encoder().encode(BackupDiagnostic(state))
+        }
+    }
+}
+private struct BackupPrivateInput:HostFileCommand {
+    let state:HostState;let scope:UUID?
+    func execute()throws->UUID{try BackupVault.device().save(ProjectArchive.capture(state,only:scope,privacy:.privateLocal).data())}
+}
+private struct BackupDeleteInput:HostFileCommand {
+    let id:UUID
+    func execute()throws->Bool{try BackupVault.device().remove(id);return true}
+}
+private struct BackupListInput:HostFileCommand {
+    struct Result:Sendable {let ids:[UUID];let dates:[UUID:Date]}
+    func execute()throws->Result{
+        let vault=try BackupVault.device(),ids=try vault.entries()
+        return .init(ids:ids,dates:Dictionary(uniqueKeysWithValues:ids.compactMap{id in vault.created(id).map{(id,$0)}}))
     }
 }

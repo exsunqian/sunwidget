@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// A folded poster is an editing convenience, not an external URL or an executable reference.
 enum WorkshopCodec {
     static let marker = "@attached/local-poster"
-    struct Snapshot: Codable, Equatable { var text:String; var attachment:Data?; var moduleImages:[String:Data]?=nil }
+    struct Snapshot: Codable, Equatable, Sendable { var text:String; var attachment:Data?; var moduleImages:[String:Data]?=nil }
     static func encode(_ package:ComponentPackage)throws->Snapshot {
         var p=package
         let image=p.poster; p.poster=nil
@@ -135,7 +135,7 @@ enum WorkshopCodec {
     }
 }
 
-struct WorkshopDraft: Codable {
+struct WorkshopDraft: Codable, Sendable {
     var baseVersion:Int
     var ownerInstanceID:UUID? // nil is legacy/unverified; never auto-restored
     var baseDeclarationSHA:String?
@@ -219,6 +219,72 @@ enum WorkshopFile {
     }
 }
 
+// Every production draft/file action goes through the same serial owner as
+// repository commits. No user data or UIKit objects cross this boundary.
+enum WorkshopDraftCleanup:HostCommitFollowup {
+    case refresh, imported(UUID), deleted(UUID), saved(WorkshopSaveAuthority)
+    func afterCommit(_ state:HostState)->String?{
+        do{
+            switch self{
+            case .refresh:
+                try WorkshopFile.purgeKnownDeleted(active:Set(state.packages.map(\.id)),deletedOwners:Set((state.deletedComponents ?? [:]).keys))
+            case .imported(let id),.deleted(let id):try WorkshopFile.purge(id)
+            case .saved(let authority):
+                if WorkshopFile.retrieve(authority.componentID)?.matches(authority)==true{try WorkshopFile.purge(authority.componentID)}
+            }
+            return nil
+        }catch{
+            if case .refresh=self{return "本机孤立草稿清理失败；不会自动加载旧身份草稿。"}
+            return "组件状态已保存，但本机草稿清理失败；旧身份草稿不会自动恢复。"
+        }
+    }
+}
+struct WorkshopDraftInspection:Sendable {
+    let draft:WorkshopDraft?
+    let exists:Bool
+    let fingerprint:String?
+    static func inspect(_ id:UUID)->Self{
+        guard let url=try? WorkshopFile.url(id),WorkshopFile.hasFile(id) else{return .init(draft:nil,exists:false,fingerprint:nil)}
+        guard let data=try? AtomicFiles.read(url,maxBytes:2*HostLimits.packageBytes) else{return .init(draft:nil,exists:true,fingerprint:nil)}
+        return .init(draft:try? JSONDecoder().decode(WorkshopDraft.self,from:data),exists:true,fingerprint:WidgetCodec.sha256(data))
+    }
+}
+struct WorkshopDraftInspect:HostFileCommand {
+    let componentID:UUID
+    func execute()throws->WorkshopDraftInspection{
+        WorkshopDraftInspection.inspect(componentID)
+    }
+}
+// A real draft save is a different command type from ordinary file jobs.
+// Only the owned repository queue may run it, after checking the latest
+// durable row and canonical base declaration; an old UI snapshot cannot
+// create an orphaned file after deletion/reimport.
+struct WorkshopDraftSave:HostOwnedFileCommand {
+    let snapshot:WorkshopCodec.Snapshot
+    let authority:WorkshopSaveAuthority
+    var root:URL?=nil // synthetic proof can isolate its files
+    func execute()throws->Bool{
+        try WorkshopFile.save(snapshot,authority:authority,root:root)
+        return true
+    }
+}
+enum WorkshopDraftWrite:HostFileCommand {
+    case clear(WorkshopSaveAuthority), purge(UUID,expectedSHA:String)
+    func execute()throws->Bool{
+        switch self{
+        case .clear(let authority):WorkshopFile.clear(authority)
+        case .purge(let id,let expectedSHA):
+            let current=WorkshopDraftInspection.inspect(id)
+            if current.exists{
+                guard current.fingerprint==expectedSHA else{throw HostError.conflict("旧草稿在确认后已变化，请重开工作台")}
+                try WorkshopFile.purge(id)
+            }
+        }
+        return true
+    }
+}
+
+
 @MainActor private enum WorkshopThumbnails {
     // Bounded built-in choices only. Never inspect or cache user photos.
     private static let cache:NSCache<NSString,UIImage> = {let c=NSCache<NSString,UIImage>();c.countLimit=8;return c}()
@@ -289,6 +355,15 @@ enum WorkshopFile {
         var icon:String{switch self{case .title:return "textformat";case .metric:return "number";case .subtitle:return "text.alignleft";case .footer:return "text.below.photo"}}
     }
     @State private var cleanupMessage:String?
+    @State private var oldDraftFingerprint:String?
+    @State private var fileBusy=false
+    @State private var committing=false
+    @State private var draftWriteBlocked=false
+    @State private var draftAttempt=UUID()
+    @State private var draftSavesInFlight=0
+    @State private var confirmAbandon=false
+    @State private var abandoning=false
+    private var busy:Bool{fileBusy || committing || store.isCommitting}
     var dirty:Bool{initial != doc}
     var body:some View{
         NavigationStack{
@@ -317,11 +392,10 @@ enum WorkshopFile {
                                 VStack(alignment:.leading,spacing:8){
                                     Text(unverifiedDraft ? "另有无法核验归属的旧草稿，未自动载入，文件仍保留。" : "另有基于旧版本的本机草稿，并未覆盖现有内容。").font(.caption)
                                     if !unverifiedDraft{
-                                        Button("查看旧草稿"){if let draft=WorkshopFile.retrieve(componentID),let authority,draft.belongs(to:authority){doc=draft.snapshot;mode=1;staleDraft=false;check()}}
+                                        Button("查看旧草稿"){readOldDraft()}
                                     }
                                     Button("以当前版本为准，清除旧草稿",role:.destructive){
-                                        do{try WorkshopFile.purge(componentID);staleDraft=false;unverifiedDraft=false}
-                                        catch{action="旧草稿未清除："+error.localizedDescription}
+                                        discardOldDraft()
                                     }
                                 }
                             }
@@ -338,6 +412,9 @@ enum WorkshopFile {
                                 }else{sourceEditor}
                             }
                             if !action.isEmpty{Text(action).foregroundStyle(.secondary).font(.footnote)}
+                            if draftWriteBlocked && dirty{
+                                Button("放弃本次未保存修改",role:.destructive){confirmAbandon=true}.font(.footnote).disabled(draftSavesInFlight>0)
+                            }
                         }.padding(18).frame(maxWidth:680)
                     }.scrollDismissesKeyboard(.interactively)
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -351,9 +428,18 @@ enum WorkshopFile {
                         .disabled(problem != nil || !dirty || staleDraft).buttonStyle(.glassProminent)
                 }
             }
-            .onAppear{boot()}
-            .onDisappear{persist()}
-            .task(id:doc){guard base>0 else{return};try? await Task.sleep(nanoseconds:380_000_000);guard !Task.isCancelled else{return};check();persist()}
+            .disabled(busy)
+            .overlay(alignment:.topTrailing){if busy{ProgressView().padding(10).accessibilityLabel("正在处理本机组件")}}
+            .task{await boot()}
+            .onDisappear{if !busy && !abandoning{Task{await persist()}}}
+            .task(id:doc){guard base>0 else{return};do{try await Task.sleep(nanoseconds:380_000_000)}catch{return};guard !Task.isCancelled,!busy else{return};check();await persist()}
+            .confirmationDialog("放弃本次未保存修改？",isPresented:$confirmAbandon,titleVisibility:.visible){
+                Button("放弃并关闭",role:.destructive){
+                    guard draftSavesInFlight==0 else{action="请等待刚才的本机草稿保存操作结束。";return}
+                    draftAttempt=UUID();abandoning=true;dismiss()
+                }
+                Button("继续编辑",role:.cancel){}
+            }message:{Text("只放弃当前工作台未能保存的修改。不会改动组件，也不会删除已有草稿。")}
             .confirmationDialog("保存到当前组件？",isPresented:$confirm,titleVisibility:.visible){
                 Button("保存修改"){commit()}
                 Button("取消",role:.cancel){approvedSnapshot=nil}
@@ -384,7 +470,7 @@ enum WorkshopFile {
             }message:{Text("这是组件库及桌面选择器中的名称，不会更改组件画面中的文字。点击保存后才生效。")}
             .alert("跳到第几行？",isPresented:$lineBox){TextField("行号",text:$lineInput).keyboardType(.numberPad);Button("定位"){jump=max(1,Int(lineInput) ?? 1);jumpID+=1};Button("取消",role:.cancel){}}
             .alert("已保存到组件",isPresented:$saved){Button("完成"){dismiss()};Button("继续编辑",role:.cancel){}}message:{Text("当前组件及其独立设置均已保留。桌面将随系统自动更新，此提示不代表刷新已完成。")}
-        }
+        }.interactiveDismissDisabled(busy || (dirty && !abandoning))
     }
     private func preview(availableWidth:CGFloat,height:CGFloat)->some View{
         VStack(alignment:.leading,spacing:6){
@@ -676,33 +762,81 @@ enum WorkshopFile {
         }
     }
     func rain(_ level:String){change{p in p.poster=nil;p.template.kind = .rainWindow;p.template.composition=nil;WorkshopCodec.set(&p,\.intensity,.choice(level));WorkshopCodec.set(&p,\.animated,.flag(true))};library=false}
-    func boot(){
-        guard base==0,let p=store.package(for:componentID),
+    func boot()async{
+        guard base==0,!fileBusy,let p=store.package(for:componentID),
               let row=store.instances.first(where:{$0.packageID==componentID}) else{return}
+        fileBusy=true;defer{fileBusy=false}
         do{
             let captured=try WorkshopSaveAuthority(package:p,instanceID:row.id)
+            let draft=try await HostRepository.performFile(WorkshopDraftInspect(componentID:componentID))
+            guard !Task.isCancelled,store.package(for:componentID)==p,
+                  store.instances.contains(where:{$0.id==row.id && $0.packageID==componentID}) else{throw HostError.conflict("组件已变化，请重新打开工作台")}
             initial=try WorkshopCodec.encode(p);base=p.version;ownerInstanceID=row.id;baseDeclarationSHA=captured.baseDeclarationSHA;doc=initial
-            if let draft=WorkshopFile.retrieve(componentID),let authority{
-                if draft.matches(authority){doc=draft.snapshot;action="已恢复本机草稿。"}
-                else{staleDraft=true;unverifiedDraft = !draft.belongs(to:authority) || !draft.hasVerifiedBase}
-            }else if WorkshopFile.hasFile(componentID){staleDraft=true;unverifiedDraft=true}
+            oldDraftFingerprint=draft.fingerprint
+            if let existing=draft.draft,let authority{
+                if existing.matches(authority){doc=existing.snapshot;action="已恢复本机草稿。"}
+                else{staleDraft=true;unverifiedDraft = !existing.belongs(to:authority) || !existing.hasVerifiedBase}
+            }else if draft.exists{staleDraft=true;unverifiedDraft=true}
             check()
         }catch{problem=WorkshopCodec.issue(error,doc.text)}
     }
     private func ownerStillPresent(_ authority:WorkshopSaveAuthority)->Bool{
         store.instances.contains(where:{$0.id==authority.instanceID && $0.packageID==authority.componentID})
     }
-    func persist(){
-        guard let authority,base>0,!staleDraft,ownerStillPresent(authority) else{return}
-        if !dirty{WorkshopFile.clear(authority);return}
-        do{try WorkshopFile.save(doc,authority:authority)}
-        catch{action="草稿未保存："+error.localizedDescription}
+    private func draftFailed(_ reason:String){
+        draftWriteBlocked=true
+        action="草稿未保存，当前编辑仍留在工作台："+reason
+    }
+    private func didSaveDraft(_ snapshot:WorkshopCodec.Snapshot){
+        guard doc==snapshot else{return}
+        if draftWriteBlocked{action="本机草稿已保存；尚未应用到组件。"}
+        draftWriteBlocked=false
+    }
+    func persist()async{
+        guard let authority,base>0,!staleDraft,!busy,!abandoning,!confirmAbandon else{return}
+        let original=doc,token=UUID();draftAttempt=token
+        if dirty && !ownerStillPresent(authority){draftFailed("原组件已删除或重新导入，请保留当前修改。");return}
+        do{
+            if dirty{
+                draftSavesInFlight+=1;defer{draftSavesInFlight-=1}
+                // Even when the MainActor's owner check succeeded, a prior
+                // command can change persisted ownership before this job
+                // reaches the queue. Only the fresh, owned file path saves.
+                _=try await HostRepository.performOwnedFile(WorkshopDraftSave(snapshot:original,authority:authority))
+                if token==draftAttempt{didSaveDraft(original)}
+            }else{_=try await HostRepository.performFile(WorkshopDraftWrite.clear(authority))}
+        }catch is CancellationError{}catch{if token==draftAttempt && doc==original{draftFailed(error.localizedDescription)}}
     }
     func close(){
-        if dirty && !staleDraft,let authority,ownerStillPresent(authority){
-            do{try WorkshopFile.save(doc,authority:authority)}catch{action="草稿未保存："+error.localizedDescription;return}
+        guard !busy else{return}
+        guard dirty else{dismiss();return}
+        draftAttempt=UUID() // an older autosave's late completion cannot hide a close failure.
+        guard !staleDraft,let authority,ownerStillPresent(authority) else{
+            draftFailed("原组件或声明已变化，不能安全保存此草稿。可继续查看或明确放弃当前修改。")
+            return
         }
-        dismiss()
+        let original=doc;fileBusy=true
+        Task{defer{fileBusy=false}
+            do{
+                _=try await HostRepository.performOwnedFile(WorkshopDraftSave(snapshot:original,authority:authority))
+                didSaveDraft(original);dismiss()
+            }catch{draftFailed(error.localizedDescription)}
+        }
+    }
+    private func readOldDraft(){
+        guard !busy,let authority else{return};fileBusy=true
+        Task{defer{fileBusy=false};do{
+            let inspect=try await HostRepository.performFile(WorkshopDraftInspect(componentID:componentID))
+            guard inspect.fingerprint==oldDraftFingerprint else{throw HostError.conflict("旧草稿已变化，请重开工作台")}
+            if ownerStillPresent(authority),let draft=inspect.draft,draft.belongs(to:authority){doc=draft.snapshot;mode=1;staleDraft=false;check()}
+        }catch{action=error.localizedDescription}}
+    }
+    private func discardOldDraft(){
+        guard !busy,let authority,ownerStillPresent(authority) else{return}
+        guard let fingerprint=oldDraftFingerprint else{action="无法核验旧草稿的文件内容，暂不清除；请重开工作台再试。";return}
+        fileBusy=true
+        Task{defer{fileBusy=false};do{_=try await HostRepository.performFile(WorkshopDraftWrite.purge(componentID,expectedSHA:fingerprint));staleDraft=false;unverifiedDraft=false;oldDraftFingerprint=nil}
+        catch{action="旧草稿未清除："+error.localizedDescription}}
     }
     private func validated(_ snap:WorkshopCodec.Snapshot)throws->(ComponentPackage,RenderPlan){
         guard let authority else{throw HostError.unavailable("组件不存在，请重开工作台")}
@@ -739,32 +873,37 @@ enum WorkshopFile {
             cleanupMessage=store.package(for:componentID).flatMap{WorkshopWorkPrivacy.warning(before:$0,after:next)}
             approvedSnapshot=doc;confirm=true
         }catch{
-            problem=WorkshopCodec.issue(error,doc.text);action=error.localizedDescription;persist()
+            problem=WorkshopCodec.issue(error,doc.text);action=error.localizedDescription;Task{await persist()}
             AppEditorFeedback.failure(reduce)
         }
     }
     func commit(){
-        defer{approvedSnapshot=nil}
-        do{
-            guard let snapshot=approvedSnapshot,snapshot==doc,let authority else{
-                throw HostError.conflict("草稿已变化，请重新校验及确认保存")
-            }
-            // A pending debounce is presentation only; validate the exact
-            // confirmed bytes again synchronously, then repository owner,
-            // base version and renderability under its serialized update.
-            let (p,_)=try validated(snapshot)
-            try store.replaceWorkshopPackage(p,authority:authority)
-            guard let updated=store.package(for:componentID),ownerStillPresent(authority) else{throw HostError.unavailable("保存后未找到组件")}
-            WorkshopFile.clear(authority)
-            let updatedAuthority=try WorkshopSaveAuthority(package:updated,instanceID:authority.instanceID)
-            base=updated.version;baseDeclarationSHA=updatedAuthority.baseDeclarationSHA
-            initial=try WorkshopCodec.encode(updated);doc=initial;undo=[];check()
-            AppEditorFeedback.success(reduce);saved=true
-        }catch{
-            action=error.localizedDescription;problem=WorkshopCodec.issue(error,doc.text);persist()
-            AppEditorFeedback.failure(reduce)
+        guard !busy else{return}
+        // Validate and capture the exact confirmed bytes before suspension.
+        guard let snapshot=approvedSnapshot,snapshot==doc,let authority else{
+            approvedSnapshot=nil;action="草稿已变化，请重新校验及确认保存";AppEditorFeedback.failure(reduce);return
         }
+        approvedSnapshot=nil
+        do{
+            let (p,_)=try validated(snapshot)
+            draftAttempt=UUID();committing=true
+            Task{
+                defer{committing=false}
+                do{
+                    try await store.replaceWorkshopPackage(p,authority:authority,clearDraft:true)
+                    guard let updated=store.package(for:componentID),ownerStillPresent(authority) else{throw HostError.unavailable("保存后未找到组件")}
+                    let updatedAuthority=try WorkshopSaveAuthority(package:updated,instanceID:authority.instanceID)
+                    base=updated.version;baseDeclarationSHA=updatedAuthority.baseDeclarationSHA
+                    initial=try WorkshopCodec.encode(updated);doc=initial;undo=[];draftWriteBlocked=false;check()
+                    AppEditorFeedback.success(reduce);saved=true
+                }catch{
+                    action=error.localizedDescription;problem=WorkshopCodec.issue(error,doc.text)
+                    committing=false;await persist();AppEditorFeedback.failure(reduce)
+                }
+            }
+        }catch{action=error.localizedDescription;problem=WorkshopCodec.issue(error,doc.text);Task{await persist()};AppEditorFeedback.failure(reduce)}
     }
+
 }
 
 

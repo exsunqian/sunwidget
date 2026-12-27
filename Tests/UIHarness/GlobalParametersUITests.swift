@@ -21,7 +21,7 @@ final class GlobalParametersUITests:XCTestCase{
         row.tap()
         XCTAssertFalse(field.isEnabled)
         name.tap();name.typeText(" V2");save.tap()
-        XCTAssertTrue(row.waitForExistence(timeout:5));XCTAssertTrue(row.label.contains("Demo V2"))
+        XCTAssertTrue(row.waitForExistence(timeout:5)); let saved=NSPredicate(format:"label CONTAINS %@","Demo V2");XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:saved,object:row)],timeout:8),.completed);XCTAssertTrue(row.label.contains("Demo V2"))
         app.terminate();app.launch();openTab()
         XCTAssertTrue(row.waitForExistence(timeout:8));XCTAssertTrue(row.label.contains("Demo V2"))
         row.tap()

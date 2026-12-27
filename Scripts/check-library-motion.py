@@ -112,7 +112,7 @@ print("Library family + continuous geometry + delete identity: \(checks) passed"
 # destructive drag without the real confirmation, and existing accessibility.
 lib=source[:source.index('private struct ErrorBanner: View')]
 for required in ['library.deck','library.pageIndicator','library.viewMode','library.deleteTarget',
-                 'library.previewSize.','libraryDialogIdle','confirmDeletion','store.deletePackage(live.id)',
+                 'library.previewSize.','libraryDialogIdle','confirmDeletion','try await store.deletePackage(live.id,expectedOwner:target.owner)',
                  'store.isFeatured','confirmationDialog("删除组件？"','LibraryDeckIdentity',
                  'activeDeckMount?.preview==previewFamily','zoomNamespace:zoomNamespace',
                  'art.matchedTransitionSource(id:zoomID,in:zoomNamespace)',
@@ -120,6 +120,11 @@ for required in ['library.deck','library.pageIndicator','library.viewMode','libr
                  'tabBarMinimizeBehavior(.never)','forceStill:true,refreshWeather:refreshWeather']:
     assert required in lib,required
 assert lib.count('accessibilityIdentifier("library.pageIndicator")')==1
+# Async confirmation must still freeze the actual owner/version and update focus only after successful await.
+confirmation=lib[lib.index('private func confirmDeletion('):lib.index('private func askReset(')]
+assert 'live.version==p.version' in confirmation and 'target.owner.instanceID' in confirmation
+assert confirmation.index('try await store.deletePackage(live.id,expectedOwner:target.owner)') < confirmation.index('LibraryMotionGeometry.focusAfterDeletion(')
+assert 'catch{store.error=error.localizedDescription}' in confirmation
 assert 'outcome=LibraryMotionGeometry.recoveryAfterTimeout(' in lib
 assert 'requestedID=outcome.requested\n                        updateInteraction()' in lib
 assert 'exhausted:proof.exhausted' in lib and 'accessibilityIdentifier("library.realign")' in lib

@@ -119,7 +119,7 @@ enum AtomicFiles {
         try data.write(to:url,options:.atomic)
     }
 }
-struct StagedPublication:Codable,Equatable {
+struct StagedPublication:Codable,Equatable,Sendable {
     let request:PublicationRequest
     let data:Data
 }
@@ -214,7 +214,7 @@ struct LocalBridgeEnvelope:Codable,Equatable{
         }
     }
 }
-struct LocalBridgeReceipt:Codable,Equatable{
+struct LocalBridgeReceipt:Codable,Equatable,Sendable {
     let instanceID:UUID
     let revision:Int
     let sha256:String
@@ -471,8 +471,8 @@ struct WidgetSelectionIdentity:Equatable {
 // A valid requested UUID survives a failed or not-yet-populated catalog.
 // Only its own title may be used. Malformed identifiers are never substituted.
 struct WidgetEntityRecovery {
-    struct Entry:Equatable {let id:String;let title:String}
-    struct Lookup {let entries:[Entry];let catalogAvailable:Bool;let usedFallback:Bool}
+    struct Entry:Equatable,Sendable {let id:String;let title:String}
+    struct Lookup:Sendable {let entries:[Entry];let catalogAvailable:Bool;let usedFallback:Bool}
     static func entry(_ r:CatalogRecord)->Entry{
         .init(id:r.instanceID.uuidString,title:r.packageName==r.instanceName ? r.packageName:r.packageName+" · "+r.instanceName)
     }
@@ -558,18 +558,18 @@ struct ConfiguredDesktopComponent {
     }
 }
 
-struct LegacyComponentIdentity:Codable,Equatable{
+struct LegacyComponentIdentity:Codable,Equatable,Sendable {
     let packageID:UUID
     let packageName:String
     let instanceName:String
 }
-struct ComponentVersionRecord:Codable,Equatable,Identifiable{
+struct ComponentVersionRecord:Codable,Equatable,Identifiable,Sendable {
     let savedAt:Date
     let package:ComponentPackage
     var id:Int{package.version}
 }
 // Local-only registry; it is not part of a package, render plan, bridge catalog or backup export.
-struct UserGlobalParameter: Codable, Equatable, Identifiable {
+struct UserGlobalParameter: Codable, Equatable, Identifiable,Sendable {
     var key:String
     var label:String
     var value:ParameterValue
@@ -599,7 +599,7 @@ struct GlobalParameterUsage:Equatable {
     }
 }
 
-struct HostState:Codable,Equatable {
+struct HostState:Codable,Equatable,Sendable {
     var schemaVersion:Int=1
     var packages:[ComponentPackage]=[]
     var instances:[InstanceRecord]=[]
@@ -1022,7 +1022,7 @@ struct HostState:Codable,Equatable {
     }
 }
 
-struct HostDiskStore {
+struct HostDiskStore:Sendable {
     // Save and the ordinary loading path share the exact same node/byte
     // budget. A bounded legacy read admits previously persisted valid
     // states that exceeded the old read gate; it never authorizes new writes.
@@ -1059,6 +1059,18 @@ struct HostDiskStore {
             }
             return .init(packageID:r.packageID,packageName:name,instanceID:r.id,instanceName:r.name)
         }
+    }
+    // Draft authority must read a real, already-committed state. In
+    // particular, a missing file is not permission to seed a repository,
+    // migrate identity, or accept a dangling editor. No writes/publication.
+    func readExistingForOwnedFile()throws->HostState{
+        try AtomicFiles.directory(root,create:false)
+        let bytes=try AtomicFiles.read(file,maxBytes:HostLimits.maxHostStateBytes)
+        try WidgetCodec.inspectJSON(bytes,maxNodes:Self.recoveryNodeLimit)
+        let state=try WidgetCodec.decoder().decode(HostState.self,from:bytes)
+        try state.validate()
+        guard state.singleComponentModel==true else{throw HostError.conflict("本机组件尚未完成身份迁移，请重新打开工作台")}
+        return state
     }
     func load()throws->HostState{try loadWithStatus().state}
     func loadWithStatus()throws->Loaded {
@@ -1119,40 +1131,343 @@ struct HostDiskStore {
     }
 
 }
-enum HostRepository {
-    private static let q=DispatchQueue(label:"WidgetHostMVP.host.transactions")
-    private static let recoveryLock=NSLock()
-    private static var recoveringLargeState=false
-    static var storageNeedsReduction:Bool{
+
+// Value-only commands execute against the current persisted state INSIDE the
+// same serial repository transaction; a UI closure or stale state is never a command.
+struct HostCommandOwner:Sendable {
+    let packageID:UUID
+    let instanceID:UUID
+    let packageVersion:Int?
+    let packageName:String?
+    init(packageID:UUID,instanceID:UUID,packageVersion:Int?=nil,packageName:String?=nil){
+        self.packageID=packageID;self.instanceID=instanceID
+        self.packageVersion=packageVersion;self.packageName=packageName
+    }
+    func validate(_ state:HostState)throws{
+        guard let package=state.package(packageID),state.instance(instanceID)?.packageID==packageID else{
+            throw HostError.conflict("组件已删除或重新导入，请重新打开编辑")
+        }
+        guard (packageVersion==nil || package.version==packageVersion),
+              (packageName==nil || package.name==packageName) else{
+            throw HostError.conflict("组件名称或版本已变化，请重新确认")
+        }
+    }
+}
+enum HostCommand:Sendable {
+    case load
+    case setSharedWorkProfile(LocalWorkProfile?)
+    case setInstanceWorkSettings(UUID,profile:LocalWorkProfile?,monthlyPay:String?)
+    case resetFeatured(UUID)
+    case setWeatherStation(UUID,WeatherStation?)
+    case setAppearance(UUID,ComponentAppearance)
+    case restoreVersion(UUID,Int)
+    case replaceWorkshopPackage(ComponentPackage,WorkshopSaveAuthority)
+    case importPackage(ComponentPackage,instanceID:UUID)
+    case applyPractical(UUID,PracticalTheme.Action,Date)
+    case duplicatePackage(UUID,includeSensitivePay:Bool,name:String?,instanceID:UUID,newPackageID:UUID)
+    case renamePackage(UUID,String)
+    case renameInstance(UUID,String)
+    case deletePackage(UUID)
+    case deleteInstance(UUID)
+    case retryAutomatic(UUID)
+    case saveUserGlobal(UserGlobalParameter,editing:String?)
+    case removeUserGlobal(String)
+    case setGlobal(String,ParameterValue?,expectedDefinition:ParameterDefinition?=nil)
+    case setInstance(UUID,String,ParameterValue?,expectedDefinition:ParameterDefinition?=nil)
+    case setComponent(packageID:UUID,id:String,value:ParameterValue?,expectedDefinition:ParameterDefinition?=nil)
+    case addCustomParameter(UUID,ParameterDefinition)
+    case removeCustomParameter(UUID,ParameterDefinition)
+    case stagePublication(UUID)
+
+    // The optional sheet authority must protect THIS target, not just
+    // prove some unrelated component still exists.
+    func validateTarget(_ owner:HostCommandOwner?)throws{
+        guard let owner else{return}
+        let packageID:UUID?,instanceID:UUID?
+        switch self{
+        case .resetFeatured(let id),.restoreVersion(let id,_),.duplicatePackage(let id,_,_,_,_),
+             .renamePackage(let id,_),.deletePackage(let id),.setComponent(let id,_,_,_):
+            packageID=id;instanceID=nil
+        case .setInstanceWorkSettings(let id,_,_),.setWeatherStation(let id,_),.setAppearance(let id,_),
+             .applyPractical(let id,_,_),.renameInstance(let id,_),.deleteInstance(let id),.retryAutomatic(let id),
+             .setInstance(let id,_,_,_),.addCustomParameter(let id,_),.removeCustomParameter(let id,_),.stagePublication(let id):
+            packageID=nil;instanceID=id
+        case .replaceWorkshopPackage(_,let authority):
+            packageID=authority.componentID;instanceID=authority.instanceID
+        case .load,.setSharedWorkProfile,.importPackage,.saveUserGlobal,.removeUserGlobal,.setGlobal:
+            // Global operations have no single target package. A supplied
+            // owner may still be checked by the ordinary latest-state gate.
+            return
+        }
+        guard (packageID==nil || packageID==owner.packageID),
+              (instanceID==nil || instanceID==owner.instanceID) else{throw HostError.conflict("编辑授权与命令目标不一致，请重新打开组件")}
+    }
+    private func rename(_ id:UUID,name:String,in s:inout HostState)throws{
+        guard SchemaValidator.cleanName(name,max:48),let index=s.packages.firstIndex(where:{$0.id==id}),
+              let row=s.instances.firstIndex(where:{$0.packageID==id}),s.packages[index].version<999_999 else{throw HostError.invalid("组件名称或版本")}
+        guard s.availableName(name,except:id)==name else{throw HostError.conflict("已有同名组件")}
+        if s.packages[index].name != name{s.packages[index].name=name;s.instances[row].name=name;s.packages[index].version+=1}
+    }
+    private func setInstance(_ instanceID:UUID,id:String,value:ParameterValue?,expectedDefinition:ParameterDefinition?,in s:inout HostState)throws{
+        guard let j=s.instances.firstIndex(where:{$0.id==instanceID}),let p=s.package(s.instances[j].packageID),
+              let d=(p.parameters+s.instances[j].customDefinitions).first(where:{$0.id==id}) else{throw HostError.invalid("实例参数未定义")}
+        if let expectedDefinition,expectedDefinition != d{throw HostError.conflict("参数定义已变化，请重新打开编辑")}
+        if let value{try SchemaValidator.value(value,definition:d);s.instances[j].overrides[id]=value}
+        else{s.instances[j].overrides.removeValue(forKey:id)}
+    }
+    func apply(to s:inout HostState)throws{
+        // Old HostStore.edited invalidated the explicit fallback relay; these
+        // scoped operations preserve precisely their original behavior.
+        switch self {
+        case .load,.deletePackage,.deleteInstance,.retryAutomatic:
+            throw HostError.invalid("此命令不是普通编辑")
+        case .resetFeatured(let packageID):
+            guard let item=FeaturedComponent.allCases.first(where:{BuiltinCatalog.featuredPackageID($0)==packageID})
+            else{throw HostError.invalid("此组件不是内置精选")}
+            try s.resetFeatured(BuiltinCatalog.editableDefault(item));return
+        case let .replaceWorkshopPackage(proposed,authority):
+            s=try authority.applying(proposed,to:s);return
+        case let .saveUserGlobal(entry,key):
+            let previous=s
+            try s.saveUserGlobal(entry,editing:key)
+            if let id=s.pending?.request.instanceID,let i=s.instance(id),let p=s.package(i.packageID),
+               previous.effectiveGlobals(for:p) != s.effectiveGlobals(for:p){s.pending=nil}
+            return
+        case .removeUserGlobal(let key):
+            let previous=s
+            try s.removeUserGlobal(key)
+            if let id=s.pending?.request.instanceID,let i=s.instance(id),let p=s.package(i.packageID),
+               previous.effectiveGlobals(for:p) != s.effectiveGlobals(for:p){s.pending=nil}
+            return
+        case .stagePublication(let id):
+            let staged=try s.prepareBridge(id,now:Date())
+            s.pending=staged;s.selected=id;return
+        case .setSharedWorkProfile(let profile):
+            if let profile{_=try profile.engine()}
+            s.sharedWorkProfile=profile
+        case let .setInstanceWorkSettings(id,profile,monthlyPay):
+            if let profile{_=try profile.engine()}
+            if let monthlyPay{_=try MonthlyPay(cny:monthlyPay)}
+            guard let instance=s.instance(id),let p=s.package(instance.packageID) else{throw HostError.invalid("找不到实例")}
+            if profile != nil && p.template.composition?.modules.contains(where:{$0.kind.isWork}) != true {
+                throw HostError.invalid("未添加工作模块，不能保存实例班表")
+            }
+            if monthlyPay != nil && p.template.composition?.modules.contains(where:{$0.kind == .earnedToday}) != true{
+                throw HostError.invalid("未添加今日工资估算，不能保存其金额")
+            }
+            var local=s.instanceWorkProfiles ?? [:],pay=s.privateMonthlyPay ?? [:]
+            local[id]=profile;pay[id]=monthlyPay
+            s.instanceWorkProfiles=local.isEmpty ? nil:local;s.privateMonthlyPay=pay.isEmpty ? nil:pay
+        case let .setWeatherStation(id,station):
+            if let station,!station.isValid{throw HostError.invalid("天气站")}
+            guard s.instance(id) != nil else{throw HostError.unavailable("组件不存在")}
+            s.weatherStations=s.weatherStations ?? [:];s.weatherStations?[id]=station
+        case let .setAppearance(id,appearance):
+            try appearance.validate()
+            guard s.instance(id) != nil else{throw HostError.unavailable("组件不存在")}
+            s.appearances=s.appearances ?? [:];s.appearances?[id]=appearance
+        case let .restoreVersion(id,version):
+            try s.restoreDeclaration(id,oldVersion:version)
+        case let .importPackage(p,iid):
+            try SchemaValidator.package(p)
+            guard !BuiltinCatalog.isReservedPackage(p.id) else{throw HostError.conflict("内置组件身份不可导入覆盖，请复制为独立组件")}
+            guard s.package(p.id)==nil else{throw HostError.conflict("已有同一组件ID，请导入新的副本")}
+            guard s.packages.count<HostLimits.maxPackages,s.instances.count<HostLimits.maxInstances else{throw HostError.invalid("组件或实例数量已满")}
+            guard s.instance(iid)==nil,s.deletedComponents?[iid]==nil,!BuiltinCatalog.isReservedInstance(iid)
+            else{throw HostError.conflict("新组件身份已占用")}
+            var copy=p;copy.name=s.availableName(p.name)
+            s.packages.append(copy)
+            s.instances.append(.init(id:iid,packageID:copy.id,name:copy.name,overrides:[:],customDefinitions:[],revision:0))
+            s.selected=iid
+        case let .applyPractical(id,action,at):
+            guard let n=s.instances.firstIndex(where:{$0.id==id}),let p=s.package(s.instances[n].packageID),let theme=PracticalTheme.match(p) else{throw HostError.unavailable("组件不支持此操作")}
+            let fields=WidgetCompiler.resolve(package:p,instance:s.instances[n],globals:s.effectiveGlobals(for:p),component:s.componentValues[p.id] ?? [:])
+            let values=Dictionary(uniqueKeysWithValues:fields.map{($0.id,$0.value)})
+            let edits=try theme.delta(action,values:values,at:at)
+            for (key,value) in edits{
+                guard let d=p.parameters.first(where:{$0.id==key}) else{throw HostError.invalid("未声明的参数")}
+                try SchemaValidator.value(value,definition:d);s.instances[n].overrides[key]=value
+            }
+        case let .duplicatePackage(packageID,includeSensitivePay,name,iid,newPackageID):
+            guard var p=s.package(packageID),let old=s.instances.first(where:{$0.packageID==packageID}),
+                  s.instances.count<HostLimits.maxInstances,s.packages.count<HostLimits.maxPackages else{throw HostError.unavailable("组件不存在或数量已满")}
+            guard s.package(newPackageID)==nil,!BuiltinCatalog.isReservedPackage(newPackageID),
+                  s.instance(iid)==nil,s.deletedComponents?[iid]==nil,!BuiltinCatalog.isReservedInstance(iid)
+            else{throw HostError.conflict("新组件身份已占用")}
+            p.id=newPackageID;p.name=s.availableName(name ?? p.name+" 副本");p.version=1
+            var i=old;i.id=iid;i.packageID=p.id;i.name=p.name;i.revision=0
+            s.packages.append(p);s.instances.append(i);s.selected=iid
+            if let own=s.instanceWorkProfiles?[old.id]{s.instanceWorkProfiles=s.instanceWorkProfiles ?? [:];s.instanceWorkProfiles?[iid]=own}
+            if let appearance=s.appearances?[old.id]{s.appearances=s.appearances ?? [:];s.appearances?[iid]=appearance}
+            if let station=s.weatherStations?[old.id]{s.weatherStations=s.weatherStations ?? [:];s.weatherStations?[iid]=station}
+            if includeSensitivePay,let pay=s.privateMonthlyPay?[old.id]{s.privateMonthlyPay=s.privateMonthlyPay ?? [:];s.privateMonthlyPay?[iid]=pay}
+        case let .renamePackage(id,name):
+            try rename(id,name:name,in:&s)
+        case let .renameInstance(id,name):
+            guard let p=s.instance(id)?.packageID else{throw HostError.unavailable("组件已删除")}
+            try rename(p,name:name,in:&s)
+        case let .setGlobal(id,value,expectedDefinition):
+            let defs=s.packages.flatMap(\.parameters).filter{$0.id==id && $0.allowsGlobal}
+            guard !defs.isEmpty else{throw HostError.invalid("字段未声明全局共享")}
+            if let expectedDefinition,!defs.contains(expectedDefinition){throw HostError.conflict("共享参数定义已变化，请重新打开编辑")}
+            if let value {for d in defs{try SchemaValidator.value(value,definition:d)};s.globalValues[id]=value}
+            else{s.globalValues.removeValue(forKey:id)}
+        case let .setInstance(instanceID,id,value,expectedDefinition):
+            try setInstance(instanceID,id:id,value:value,expectedDefinition:expectedDefinition,in:&s)
+        case let .setComponent(packageID,id,value,expectedDefinition):
+            guard let i=s.instances.first(where:{$0.packageID==packageID}) else{throw HostError.unavailable("组件不存在")}
+            try setInstance(i.id,id:id,value:value,expectedDefinition:expectedDefinition,in:&s)
+        case let .addCustomParameter(instanceID,definition):
+            try SchemaValidator.definition(definition,custom:true)
+            guard let j=s.instances.firstIndex(where:{$0.id==instanceID}),let p=s.package(s.instances[j].packageID) else{throw HostError.unavailable("实例不存在")}
+            guard s.instances[j].customDefinitions.count<HostLimits.maxCustom,
+                  !(p.parameters+s.instances[j].customDefinitions).contains(where:{$0.id==definition.id || $0.key==definition.key}) else{throw HostError.conflict("重复参数或自定义数量上限")}
+            s.instances[j].customDefinitions.append(definition)
+        case let .removeCustomParameter(instanceID,expectedDefinition):
+            let id=expectedDefinition.id
+            guard let j=s.instances.firstIndex(where:{$0.id==instanceID}),
+                  s.instances[j].customDefinitions.contains(expectedDefinition)
+            else{throw HostError.conflict("自定义字段已变化，请重新确认删除")}
+            s.instances[j].customDefinitions.removeAll{$0.id==id};s.instances[j].overrides.removeValue(forKey:id)
+        }
+        s.pending=nil
+    }
+}
+
+// App-only restore and draft/file operations can be typed values without
+// leaking an escaping UI closure into the shared repository. Implementations
+// MUST NOT re-enter the repository from inside a queued command/followup.
+protocol HostStateEdit:Sendable {func applying(to state:HostState)throws->HostState}
+protocol HostFileCommand:Sendable {
+    associatedtype Output:Sendable
+    func execute()throws->Output
+}
+// A write that belongs to a live editor is deliberately NOT a generic
+// HostFileCommand: the queue must authorize its current durable owner.
+protocol HostOwnedFileCommand:Sendable {
+    associatedtype Output:Sendable
+    var authority:WorkshopSaveAuthority{get}
+    func execute()throws->Output
+}
+protocol HostCommitFollowup:Sendable {func afterCommit(_ state:HostState)->String?}
+struct HostCommit:Sendable {
+    let state:HostState
+    let session:UUID
+    let sequence:UInt64
+    let storageNeedsReduction:Bool
+    // Actual Keychain receipts, captured off-main. Sent != delivered.
+    let receipts:[UUID:LocalBridgeReceipt]
+    let catalogSendFailed:Bool
+    let fileWarning:String?
+}
+struct HostCommandFailure:LocalizedError,Sendable {
+    let session:UUID
+    let sequence:UInt64
+    let message:String
+    var errorDescription:String?{message}
+}
+
+// Only this reference type needs unchecked Sendable, since the compiler
+// cannot infer a DispatchQueue's confinement. All domain snapshots and
+// commands above are checked value Sendable; q exclusively owns state,
+// sequence, provider calls, and every bridge publication. No disk schema change.
+final class HostRepositoryEngine:@unchecked Sendable {
+    private let q=DispatchQueue(label:"WidgetHostMVP.host.transactions",qos:.userInitiated)
+    private let recoveryLock=NSLock()
+    private var recoveringLargeState=false
+    private var lastAutoPass=Date.distantPast
+    private let session=UUID()
+    private var sequence:UInt64=0
+    private let storeProvider:@Sendable ()throws->HostDiskStore
+    init(store:@escaping @Sendable ()throws->HostDiskStore){storeProvider=store}
+    private func store()throws->HostDiskStore{try storeProvider()}
+    var storageNeedsReduction:Bool{
         recoveryLock.lock();defer{recoveryLock.unlock()};return recoveringLargeState
     }
-    private static func recordReduction(_ value:Bool){
+    private func recordReduction(_ value:Bool){
         recoveryLock.lock();defer{recoveryLock.unlock()};recoveringLargeState=value
     }
-    private static let builtinDefaults=Result{try BuiltinCatalog.editableDefaults()}
-    private static func store()throws->HostDiskStore {
-        guard ProcessIdentity.isHost else{throw HostError.unavailable("仅主应用可读取宿主数据")}
-        guard let base=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first else{throw HostError.io("主应用目录")}
-        return HostDiskStore(root:base.appendingPathComponent("WidgetHostMVP",isDirectory:true),featuredDefaults:try builtinDefaults.get())
-    }
-    // The immutable read is outside the mutation queue. Atomic file replacement
-    // guarantees either the old or the new snapshot; never save/sync in a query.
-    static func configurationCatalog()throws->[CatalogRecord]{
-        guard ProcessIdentity.isHost,let base=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first else{
-            throw HostError.unavailable("仅主应用可读取宿主目录")
+    // Cancellation prior to admission prevents any work. Once admitted,
+    // waiting cancellation never rolls back a real commit or drops its result.
+    private func enqueue<T:Sendable>(_ operation:@escaping @Sendable (HostRepositoryEngine)throws->T)async throws->T{
+        try Task.checkCancellation()
+        return try await withCheckedThrowingContinuation{continuation in
+            q.async{
+                do{continuation.resume(returning:try operation(self))}
+                catch{continuation.resume(throwing:error)}
+            }
         }
-        return try HostDiskStore(root:base.appendingPathComponent("WidgetHostMVP",isDirectory:true)).readConfigurationCatalog()
     }
-    // Reading for backup must not publish or consume a desktop snapshot.
-    static func backupSnapshot()throws->HostState{try q.sync{try store().load()}}
-    private static var lastAutoPass=Date.distantPast
-    static func load()throws->HostState { try q.sync{
+    private func tagged(_ work:()throws->HostState,followup:(any HostCommitFollowup)?=nil)throws->HostCommit{
+        guard sequence<UInt64.max else{throw HostError.unavailable("本次仓储会话序号已达上限，请重新打开 App")}
+        sequence+=1
+        let order=sequence
+        do{
+            let s=try work()
+            let warning=followup?.afterCommit(s)
+            var receipts:[UUID:LocalBridgeReceipt]=[:]
+            if LocalSnapshotBridge.canAttempt{
+                for i in s.instances{receipts[i.id]=LocalSnapshotBridge.receipt(i.id)}
+            }
+            return .init(state:s,session:session,sequence:order,storageNeedsReduction:storageNeedsReduction,
+                         receipts:receipts,catalogSendFailed:LocalSnapshotBridge.catalogSendFailed,fileWarning:warning)
+        }catch{
+            throw HostCommandFailure(session:session,sequence:order,message:error.localizedDescription)
+        }
+    }
+    func perform(_ command:HostCommand,expectedOwner:HostCommandOwner?=nil,followup:(any HostCommitFollowup)?=nil)async throws->HostCommit{
+        try await enqueue{engine in
+            try engine.tagged({
+                try command.validateTarget(expectedOwner)
+                switch command{
+                case .load:return try engine.loadLocked()
+                case .deletePackage(let id):
+                    if let expectedOwner,expectedOwner.packageID != id{throw HostError.conflict("组件身份不匹配")}
+                    return try engine.deleteComponentLocked(id,expectedOwner:expectedOwner)
+                case .deleteInstance(let id):
+                    let disk=try engine.store(),state=try disk.load()
+                    try expectedOwner?.validate(state)
+                    if let expectedOwner,expectedOwner.instanceID != id{throw HostError.conflict("组件身份不匹配")}
+                    guard let p=state.instance(id)?.packageID else{throw HostError.unavailable("组件已删除")}
+                    return try engine.deleteComponentLocked(p,expectedOwner:expectedOwner ?? .init(packageID:p,instanceID:id))
+                case .retryAutomatic(let id):return try engine.retryBridgeLocked(id,expectedOwner:expectedOwner)
+                default:return try engine.updateLocked{s in try expectedOwner?.validate(s);try command.apply(to:&s)}
+                }
+            },followup:followup)
+        }
+    }
+    func performEdit<E:HostStateEdit>(_ edit:E)async throws->HostCommit{
+        try await enqueue{engine in try engine.tagged({try engine.updateLocked{s in s=try edit.applying(to:s)}})}
+    }
+    func performFile<C:HostFileCommand>(_ command:C)async throws->C.Output{
+        try await enqueue{_ in try command.execute()}
+    }
+    func performOwnedFile<C:HostOwnedFileCommand>(_ command:C)async throws->C.Output{
+        try await enqueue{engine in
+            let current=try engine.store().readExistingForOwnedFile()
+            try command.authority.validateDraftBase(in:current)
+            return try command.execute()
+        }
+    }
+    func backupSnapshotAsync()async throws->HostState{
+        try await enqueue{engine in try engine.store().load()}
+    }
+    func stageAndRequestAsync(instanceID:UUID,expectedPackageID:UUID?=nil)async throws->StagedPublication{
+        try await enqueue{engine in try engine.stageAndRequestLocked(instanceID:instanceID,expectedPackageID:expectedPackageID)}
+    }
+    func requestPublicationAsync(instanceID:UUID)async throws->StagedPublication{
+        try await enqueue{engine in try engine.requestPublicationLocked(instanceID:instanceID)}
+    }
+
+    // Original durability and bridge transaction order. Stage A does not
+    // batch writes, compact tombstones, change Keychain, or migrate schema.
+    private func loadLocked()throws->HostState{
         let disk=try store();let loaded=try disk.loadWithStatus();var s=loaded.state
         recordReduction(loaded.requiresReduction)
         if !loaded.requiresReduction,Date().timeIntervalSince(lastAutoPass)>30{syncBridge(&s,disk:disk)}
         return s
-    } }
-    private static func syncBridge(_ s:inout HostState,disk:HostDiskStore,priority:UUID?=nil){
+    }
+    private func syncBridge(_ s:inout HostState,disk:HostDiskStore,priority:UUID?=nil){
         lastAutoPass=Date()
         guard LocalSnapshotBridge.canAttempt else{return}
         for i in s.instances{
@@ -1208,84 +1523,110 @@ enum HostRepository {
         _=try? disk.save(s)
         if changed{LocalSnapshotBridge.requestReloads()}
     }
-    static func retryBridge(_ id:UUID)throws->HostState{
-        try q.sync{
-            let disk=try store();var s=try disk.load()
-            guard s.instance(id) != nil else{throw HostError.unavailable("组件不存在")}
-            s.bridgeOutbox=s.bridgeOutbox ?? [];s.bridgeOutbox?.insert(id)
-            try disk.save(s);syncBridge(&s,disk:disk,priority:id);return s
-        }
+    private func retryBridgeLocked(_ id:UUID,expectedOwner:HostCommandOwner?=nil)throws->HostState {
+        let disk=try store();var s=try disk.load()
+        try expectedOwner?.validate(s)
+        guard s.instance(id) != nil else{throw HostError.unavailable("组件不存在")}
+        s.bridgeOutbox=s.bridgeOutbox ?? [];s.bridgeOutbox?.insert(id)
+        try disk.save(s);syncBridge(&s,disk:disk,priority:id);return s
     }
-    static func deleteComponent(_ componentID:UUID)throws->HostState{
-        try q.sync{
-            let disk=try store();var s=try disk.load()
-            guard !BuiltinCatalog.isFeaturedPackage(componentID) else{throw HostError.conflict("内置组件不可删除，可恢复默认设计")}
-            guard let row=s.instances.first(where:{$0.packageID==componentID}),row.revision<999_999 else{throw HostError.unavailable("组件不存在")}
-            // Refuse to remove host data if we cannot create a signed
-            // tombstone. The previous private snapshot remains visible until
-            // extension has truly acknowledged its removal.
-            let next=max(1,row.revision+1)
-            let deletion=LocalBridgeEnvelope(instanceID:row.id,revision:next,sha256:WidgetCodec.sha256(Data()),data:nil,publicationID:nil)
-            // Preflight the *complete* new state before any shared side effect.
-            // If the eventual atomic disk write fails, the same revision/digest
-            // can be retried safely; do not claim the host record was removed.
-            var updated=s
-            try updated.removeComponent(componentID)
-            _=try disk.preflight(updated,allowLegacyReduction:true)
-            try LocalSnapshotBridge.publish(deletion)
-            let reduction:Bool
-            do{reduction=try disk.save(updated,allowLegacyReduction:true)}
-            catch{
-                LocalSnapshotBridge.requestReloads()
-                throw HostError.io("桌面删除已请求，但本机记录未保存。请重试删除；不会恢复旧桌面数据")
-            }
-            s=updated;recordReduction(reduction)
-            if !reduction{syncBridge(&s,disk:disk)}
-            else{_=try? LocalSnapshotBridge.publishPendingDeletions(s.deletedComponents ?? [:])}
-            LocalSnapshotBridge.requestReloads();return s
+    private func deleteComponentLocked(_ componentID:UUID,expectedOwner:HostCommandOwner?=nil)throws->HostState {
+        let disk=try store();var s=try disk.load()
+        try expectedOwner?.validate(s)
+        guard !BuiltinCatalog.isFeaturedPackage(componentID) else{throw HostError.conflict("内置组件不可删除，可恢复默认设计")}
+        guard let row=s.instances.first(where:{$0.packageID==componentID}),row.revision<999_999 else{throw HostError.unavailable("组件不存在")}
+        // Refuse to remove host data if we cannot create a signed
+        // tombstone. The previous private snapshot remains visible until
+        // extension has truly acknowledged its removal.
+        let next=max(1,row.revision+1)
+        let deletion=LocalBridgeEnvelope(instanceID:row.id,revision:next,sha256:WidgetCodec.sha256(Data()),data:nil,publicationID:nil)
+        // Preflight the *complete* new state before any shared side effect.
+        // If the eventual atomic disk write fails, the same revision/digest
+        // can be retried safely; do not claim the host record was removed.
+        var updated=s
+        try updated.removeComponent(componentID)
+        _=try disk.preflight(updated,allowLegacyReduction:true)
+        try LocalSnapshotBridge.publish(deletion)
+        let reduction:Bool
+        do{reduction=try disk.save(updated,allowLegacyReduction:true)}
+        catch{
+            LocalSnapshotBridge.requestReloads()
+            throw HostError.io("桌面删除已请求，但本机记录未保存。请重试删除；不会恢复旧桌面数据")
         }
+        s=updated;recordReduction(reduction)
+        if !reduction{syncBridge(&s,disk:disk)}
+        else{_=try? LocalSnapshotBridge.publishPendingDeletions(s.deletedComponents ?? [:])}
+        LocalSnapshotBridge.requestReloads();return s
     }
-    @discardableResult static func update(_ mutate:(inout HostState)throws->Void)throws->HostState {
-        try q.sync {
-            let disk=try store()
-            var s=try disk.load();let previous=s
-            try mutate(&s)
-            try s.validateRenderableChanges(from:previous)
-            try s.recordVersions(from:previous)
-            s.markBridgeChanges(from:previous)
-            let reduction=try disk.save(s,allowLegacyReduction:true)
-            recordReduction(reduction)
-            if !reduction{syncBridge(&s,disk:disk)}
-            return s
+    private func updateLocked(_ mutate:(inout HostState)throws->Void)throws->HostState {
+        let disk=try store()
+        var s=try disk.load();let previous=s
+        try mutate(&s)
+        try s.validateRenderableChanges(from:previous)
+        try s.recordVersions(from:previous)
+        s.markBridgeChanges(from:previous)
+        let reduction=try disk.save(s,allowLegacyReduction:true)
+        recordReduction(reduction)
+        if !reduction{syncBridge(&s,disk:disk)}
+        return s
+    }
+    private func stageAndRequestLocked(instanceID:UUID,expectedPackageID:UUID?=nil)throws->StagedPublication {
+        let disk=try store()
+        var state=try disk.load()
+        guard let instance=state.instance(instanceID),expectedPackageID==nil || instance.packageID==expectedPackageID || state.legacyIdentity?[instanceID]?.packageID==expectedPackageID else{throw HostError.invalid("所选实例不属于该组件，请重新选择")}
+        let pending=try state.stageAndRequest(instanceID:instanceID)
+        try disk.save(state)
+        return pending
+    }
+    private func requestPublicationLocked(instanceID:UUID)throws->StagedPublication {
+        let disk=try store()
+        var s=try disk.load()
+        guard let pending=s.pending,pending.request.instanceID==instanceID else {
+            throw HostError.unavailable("没有该实例的待发布版本，请先在主应用暂存")
         }
+        let r=pending.request
+        s.lastRequest=PublicationReceipt(instanceID:r.instanceID,revision:r.revision,publicationID:r.publicationID,
+                                        byteCount:r.byteCount,sha256:r.sha256,requestedAt:Date())
+        try disk.save(s)
+        return pending
     }
-    // User-triggered direct sync avoids the separate prepare step. The
-    // caller still uses a real system AppIntent continuation.
-    static func stageAndRequest(instanceID:UUID,expectedPackageID:UUID?=nil)throws->StagedPublication {
-        try q.sync {
-            let disk=try store()
-            var state=try disk.load()
-            guard let instance=state.instance(instanceID),expectedPackageID==nil || instance.packageID==expectedPackageID || state.legacyIdentity?[instanceID]?.packageID==expectedPackageID else{throw HostError.invalid("所选实例不属于该组件，请重新选择")}
-            let pending=try state.stageAndRequest(instanceID:instanceID)
-            try disk.save(state)
-            return pending
+
+    #if !os(iOS)
+    // Isolated native domain benchmark only; no synchronous writer in the
+    // iOS product repository. The old q.sync pattern is retained for a fair
+    // same-workload comparison without loading production data.
+    func syncUpdate(_ mutate:(inout HostState)throws->Void)throws->HostState{try q.sync{try updateLocked(mutate)}}
+    #endif
+}
+enum HostRepository{
+    private static let engine=HostRepositoryEngine(store:{try store()})
+    private static let builtinDefaults=Result{try BuiltinCatalog.editableDefaults()}
+    private static func store()throws->HostDiskStore {
+        guard ProcessIdentity.isHost else{throw HostError.unavailable("仅主应用可读取宿主数据")}
+        guard let base=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first else{throw HostError.io("主应用目录")}
+        return HostDiskStore(root:base.appendingPathComponent("WidgetHostMVP",isDirectory:true),featuredDefaults:try builtinDefaults.get())
+    }
+    // The immutable read is outside the mutation queue. Atomic file replacement
+    // guarantees either the old or the new snapshot; never save/sync in a query.
+    static func configurationCatalog()throws->[CatalogRecord]{
+        guard ProcessIdentity.isHost,let base=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first else{
+            throw HostError.unavailable("仅主应用可读取宿主目录")
         }
+        return try HostDiskStore(root:base.appendingPathComponent("WidgetHostMVP",isDirectory:true)).readConfigurationCatalog()
     }
-    // Called only by the public HOST AppIntent from an explicit widget button.
-    // Keep the staged revision until a subsequent edit/staging operation.
-    // LastRequest is not a delivery receipt.
-    static func requestPublication(instanceID:UUID)throws->StagedPublication {
-        try q.sync{
-            let disk=try store()
-            var s=try disk.load()
-            guard let pending=s.pending,pending.request.instanceID==instanceID else {
-                throw HostError.unavailable("没有该实例的待发布版本，请先在主应用暂存")
-            }
-            let r=pending.request
-            s.lastRequest=PublicationReceipt(instanceID:r.instanceID,revision:r.revision,publicationID:r.publicationID,
-                                            byteCount:r.byteCount,sha256:r.sha256,requestedAt:Date())
-            try disk.save(s)
-            return pending
-        }
+
+    static func perform(_ command:HostCommand,expectedOwner:HostCommandOwner?=nil,followup:(any HostCommitFollowup)?=nil)async throws->HostCommit{
+        try await engine.perform(command,expectedOwner:expectedOwner,followup:followup)
     }
+    static func performEdit<E:HostStateEdit>(_ edit:E)async throws->HostCommit{try await engine.performEdit(edit)}
+    static func performFile<C:HostFileCommand>(_ command:C)async throws->C.Output{try await engine.performFile(command)}
+    static func performOwnedFile<C:HostOwnedFileCommand>(_ command:C)async throws->C.Output{try await engine.performOwnedFile(command)}
+    static func backupSnapshotAsync()async throws->HostState{try await engine.backupSnapshotAsync()}
+    static func stageAndRequestAsync(instanceID:UUID,expectedPackageID:UUID?=nil)async throws->StagedPublication{
+        try await engine.stageAndRequestAsync(instanceID:instanceID,expectedPackageID:expectedPackageID)
+    }
+    static func requestPublicationAsync(instanceID:UUID)async throws->StagedPublication{
+        try await engine.requestPublicationAsync(instanceID:instanceID)
+    }
+
 }

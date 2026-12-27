@@ -1,15 +1,15 @@
 import Foundation
 
 // Explicit allowlist: the live HostState is never encoded as a backup.
-struct ProjectArchive: Codable, Equatable {
-    enum Scope: String, Codable { case project, component }
-    enum Privacy: String, Codable { case designs, privateLocal }
-    struct Item: Codable, Equatable {
+struct ProjectArchive: Codable, Equatable, Sendable {
+    enum Scope: String, Codable, Sendable { case project, component }
+    enum Privacy: String, Codable, Sendable { case designs, privateLocal }
+    struct Item: Codable, Equatable, Sendable {
         let package: ComponentPackage
         let rowID: UUID
         let appearance: ComponentAppearance?
         let personal: Personal?
-        struct Personal: Codable, Equatable {
+        struct Personal: Codable, Equatable, Sendable {
             let overrides: [String:ParameterValue]
             let custom: [ParameterDefinition]
             let work: LocalWorkProfile?
@@ -19,7 +19,7 @@ struct ProjectArchive: Codable, Equatable {
             let alias: LegacyComponentIdentity?
         }
     }
-    struct Shared: Codable, Equatable {
+    struct Shared: Codable, Equatable, Sendable {
         let values: [String:ParameterValue]
         let registry: [UserGlobalParameter]?
         let work: LocalWorkProfile?
@@ -84,7 +84,7 @@ struct ProjectArchive: Codable, Equatable {
         let cloned=Item(package:p,rowID:UUID(),appearance:item.appearance,personal:copy)
         return .init(format:format,version:version,scope:scope,privacy:privacy,items:[cloned],shared:nil)
     }
-    struct Preview {
+    struct Preview:HostStateEdit {
         let adds: Int, updates: Int
         let source: ProjectArchive
         let baseline: HostState
@@ -92,6 +92,7 @@ struct ProjectArchive: Codable, Equatable {
             guard Self.sameInput(baseline,current) else{throw HostError.conflict("本机组件在预览后已改变，请重新预览")}
             return try source.merged(into:current)
         }
+        func applying(to current:HostState)throws->HostState{try apply(to:current)}
         private static func sameInput(_ a:HostState,_ b:HostState)->Bool {
             func stable(_ input:HostState)->HostState{
                 var s=input

@@ -338,6 +338,10 @@ private extension View {
     func hostPanel(_ radius: CGFloat = 22) -> some View {
         self.padding(16).background(.background, in: RoundedRectangle(cornerRadius:radius,style:.continuous))
     }
+    func hostCommitInteraction(_ active:Bool)->some View{
+        self.disabled(active).interactiveDismissDisabled(active)
+            .overlay(alignment:.topTrailing){if active{ProgressView().padding(12).accessibilityLabel("正在处理本机组件")}}
+    }
     func hostPageBackground() -> some View {
         self.background {
             ZStack {
@@ -356,6 +360,14 @@ struct HostUI: View {
     @State private var tab: HostTab = ["global","instance","component","custom","color"].contains(SimulatorPreviewSelection.page) ? .parameters : (["settings","capabilities","data"].contains(SimulatorPreviewSelection.page) ? .settings:.library)
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     var body: some View {
+        Group{
+        if !store.hasLoaded{
+            VStack(spacing:16){
+                if store.isRefreshing || store.error==nil {ProgressView("正在加载本机组件…")}
+                else{ContentUnavailableView("暂时无法加载组件",systemImage:"exclamationmark.triangle",description:Text(store.error ?? "请重试"))}
+                if !store.isRefreshing && store.error != nil{Button("重新加载"){Task{await store.refresh()}}.buttonStyle(.glassProminent)}
+            }.frame(maxWidth:.infinity,maxHeight:.infinity).hostPageBackground()
+        }else{
         TabView(selection:$tab) {
             NavigationStack { LibraryPage(store:store) }
                 .tabItem { Label("组件",systemImage:"square.grid.2x2") }.tag(HostTab.library)
@@ -369,12 +381,20 @@ struct HostUI: View {
         // tab bar; no duplicate custom dock and no global view animation.
         .tabBarMinimizeBehavior(.never)
         .onChange(of:tab){_,_ in AppMotion.feedback(reducedMotion)}
+        .disabled(store.isCommitting)
+        .overlay(alignment:.topTrailing){if store.isCommitting{ProgressView().padding(12).accessibilityLabel("正在保存本机组件")}}
+        }
+        }
         .onOpenURL{url in
-            guard url.scheme==ProcessIdentity.hostBundleID,url.host=="component",let id=UUID(uuidString:String(url.path.dropFirst())),store.instances.contains(where:{$0.id==id}) else{return}
-            openedComponent=id;linkPresented=true
+            guard url.scheme==ProcessIdentity.hostBundleID,url.host=="component",let id=UUID(uuidString:String(url.path.dropFirst())) else{return}
+            openedComponent=id
+            if store.hasLoaded{linkPresented=store.instances.contains(where:{$0.id==id})}
+        }
+        .onChange(of:store.hasLoaded){_,loaded in
+            if loaded,let id=openedComponent{linkPresented=store.instances.contains(where:{$0.id==id})}
         }
         .sheet(isPresented:$linkPresented){if let id=openedComponent{NavigationStack{InstanceDetailPage(store:store,instanceID:id)}}}
-        .onReceive(NotificationCenter.default.publisher(for:.widgetHostPublicationChanged).receive(on:DispatchQueue.main)){_ in store.refresh()}
+        .onReceive(NotificationCenter.default.publisher(for:.widgetHostPublicationChanged).receive(on:DispatchQueue.main)){_ in Task{await store.refresh()}}
     }
 }
 
@@ -390,6 +410,11 @@ private enum LibrarySort:String,CaseIterable,Identifiable{
 }
 
 private let componentDeletionMessage = "删除会先发送安全墓碑，再移除本机定义和私人配置。若本地共享无法发送则保留原组件。iOS 可能暂存已归档画面；请移除桌面旧组件，扩展完成清理后记录实际回执。"
+private struct LibraryConfirmedTarget{
+    let package:ComponentPackage
+    let owner:HostCommandOwner
+    var name:String{package.name}
+}
 private let featuredResetMessage = "恢复此内置组件的默认声明、外观与自定义参数。保留当前名称、原桌面身份、本机月薪、班表、已选城市及全局值；不影响其他组件。"
 
 private enum LibraryDragEvent {
@@ -489,9 +514,9 @@ private struct LibraryPage:View{
     @State private var notice:String?
     @State private var noticeCreatedID:UUID?
     @State private var dragging:LibraryDeleteDrag?
-    @State private var pendingDeletion:ComponentPackage?
+    @State private var pendingDeletion:LibraryConfirmedTarget?
     @State private var deletionPresented=false
-    @State private var pendingReset:ComponentPackage?
+    @State private var pendingReset:LibraryConfirmedTarget?
     @State private var resetPresented=false
     @Environment(\.scenePhase) private var scenePhase
     private let top="library-list-top"
@@ -544,7 +569,7 @@ private struct LibraryPage:View{
     // A single visible management action at a time; do not present a
     // second dialog or start another navigation from an old action closure.
     private var libraryDialogIdle:Bool{
-        !deletionPresented && !resetPresented && pendingDeletion==nil && pendingReset==nil &&
+        !store.isCommitting && !deletionPresented && !resetPresented && pendingDeletion==nil && pendingReset==nil &&
         !showAdd && pendingCreation==nil && newEditor==nil && openedPackageID==nil &&
         !previewDetail && scenePhase == .active
     }
@@ -594,20 +619,23 @@ private struct LibraryPage:View{
         return live
     }
     private func askDelete(_ p:ComponentPackage){
-        guard let live=actionTarget(p,featured:false) else{return}
-        pendingDeletion=live
+        guard let live=actionTarget(p,featured:false),let owner=store.confirmedOwner(for:live) else{return}
+        pendingDeletion = .init(package:live,owner:owner)
         deletionPresented=true
     }
-    private func confirmDeletion(_ p:ComponentPackage){
+    private func confirmDeletion(_ target:LibraryConfirmedTarget){
+        let p=target.package
         // The dialog explicitly names a live identity. If a different
         // name/state appears before confirmation, don't commit old intent.
         guard !store.isFeatured(packageID:p.id),let live=store.package(for:p.id),
-              live.id==p.id,live.name==p.name else{
+              live.id==p.id,live.name==p.name,live.version==p.version,
+              store.instances.contains(where:{$0.id==target.owner.instanceID && $0.packageID==p.id}) else{
             store.error="组件已变化或不可删除，请返回组件库重新确认。";return
         }
         let oldOrder=visibleIDs,previous=centeredID
-        do{
-            try store.deletePackage(live.id)
+        guard !store.isCommitting else{return}
+        Task{do{
+            try await store.deletePackage(live.id,expectedOwner:target.owner)
             // Commit only after the existing tombstone/deletion succeeded.
             // A failed send retains the original component and focus.
             let remaining=visibleIDs
@@ -618,18 +646,21 @@ private struct LibraryPage:View{
             noticeCreatedID=nil
             notice="已删除「"+live.name+"」。"
             AppMotion.feedback(reducedMotion,.medium)
-        }catch{store.error=error.localizedDescription}
+        }catch{store.error=error.localizedDescription}}
     }
     private func askReset(_ p:ComponentPackage){
-        guard let live=actionTarget(p,featured:true) else{return}
-        pendingReset=live;resetPresented=true
+        guard let live=actionTarget(p,featured:true),let owner=store.confirmedOwner(for:live) else{return}
+        pendingReset = .init(package:live,owner:owner);resetPresented=true
     }
-    private func confirmReset(_ p:ComponentPackage){
+    private func confirmReset(_ target:LibraryConfirmedTarget){
+        let p=target.package
         guard store.isFeatured(packageID:p.id),let live=store.package(for:p.id),
-              live.id==p.id,live.name==p.name else{
+              live.id==p.id,live.name==p.name,live.version==p.version,
+              store.instances.contains(where:{$0.id==target.owner.instanceID && $0.packageID==p.id}) else{
             store.error="组件已变化或不可重置，请返回组件库重新确认。";return
         }
-        do{try store.resetFeatured(packageID:live.id)}catch{store.error=error.localizedDescription}
+        guard !store.isCommitting else{return}
+        Task{do{try await store.resetFeatured(packageID:live.id,expectedOwner:target.owner)}catch{store.error=error.localizedDescription}}
     }
     private func validDrag(_ drag:LibraryDeleteDrag)->Bool{
         // Re-check on every event so a data refresh or a second touch
@@ -1935,14 +1966,18 @@ private struct CuratedPetWizard:View{
         return try CuratedPetPreview.build(theme:theme,name:name,animal:animal,finish:finish,palette:palette,store:store)
     }
     private func create(){
+        guard !store.isCommitting else{return}
         do{
             guard SchemaValidator.cleanName(trimmedName,max:48) else{throw HostError.invalid("名称应为 1 至 48 个字，不含控制字符")}
             let (package,_)=try build(trimmedName)
-            if original != nil {
-                guard let originalAuthority else{throw HostError.unavailable("原组件已删除，请返回")}
-                try store.replaceWorkshopPackage(package,authority:originalAuthority)
-            }else{try store.importPackage(package)}
-            onCreated(package.id)
+            let authority=originalAuthority,editing=original != nil
+            Task{do{
+                if editing {
+                    guard let authority else{throw HostError.unavailable("原组件已删除，请返回")}
+                    try await store.replaceWorkshopPackage(package,authority:authority)
+                }else{try await store.importPackage(package)}
+                onCreated(package.id)
+            }catch{message=error.localizedDescription}}
         }catch{message=error.localizedDescription}
     }
     private var preview:some View{
@@ -2050,6 +2085,7 @@ private struct CuratedPetWizard:View{
                 .disabled(!SchemaValidator.cleanName(trimmedName,max:48) || plan==nil)
                 .padding(.horizontal,18).padding(.vertical,8).background(.regularMaterial)
         }
+        .hostCommitInteraction(store.isCommitting)
         .task(id:key){
             // Publish only from the exact currently selected options.
             do{plan=try build(original?.name ?? theme.label).1;message=nil}
@@ -2064,6 +2100,7 @@ private struct AddPackageSheet: View {
     @ObservedObject var store: HostStore
     let onCreated:(UUID,Bool)->Void
     @State private var picking = false
+    @State private var reading=false
     @State private var review: ComponentPackage?
     @State private var name = "我的组件"
     @State private var message: String?
@@ -2091,8 +2128,9 @@ private struct AddPackageSheet: View {
                         Text("从空白记录开始，添加后即可使用。").font(.caption).foregroundStyle(.secondary)
                         ForEach(PracticalTheme.allCases){theme in
                             Button{
-                                do{let p=theme.make(name:theme.label);try store.importPackage(p);onCreated(p.id,false);dismiss()}
-                                catch{message=error.localizedDescription}
+                                let p=theme.make(name:theme.label)
+                                Task{do{try await store.importPackage(p);onCreated(p.id,false);dismiss()}
+                                catch{message=error.localizedDescription}}
                             }label:{
                                 HStack(spacing:12){
                                     Image(systemName:theme.icon).font(.title3).frame(width:42,height:42)
@@ -2121,10 +2159,9 @@ private struct AddPackageSheet: View {
                             Text("从空白布局开始，在工作台自由添加图像、数据模块，或编辑声明式 JSON。").font(.footnote).foregroundStyle(.secondary)
                             TextField("组件名称",text:$name).textFieldStyle(.roundedBorder)
                             Button{
-                                do{
-                                    let p=PackageImport.blank(name:name.trimmingCharacters(in:.whitespacesAndNewlines))
-                                    try store.importPackage(p);onCreated(p.id,true);dismiss()
-                                }catch{message=error.localizedDescription}
+                                let p=PackageImport.blank(name:name.trimmingCharacters(in:.whitespacesAndNewlines))
+                                Task{do{try await store.importPackage(p);onCreated(p.id,true);dismiss()}
+                                catch{message=error.localizedDescription}}
                             }label:{Label("从空白进入工作台",systemImage:"hammer").frame(maxWidth:.infinity)}
                                 .buttonStyle(.glass).controlSize(.large)
                                 .disabled(!SchemaValidator.cleanName(name.trimmingCharacters(in:.whitespacesAndNewlines),max:48))
@@ -2151,13 +2188,16 @@ private struct AddPackageSheet: View {
             .fileImporter(isPresented:$picking,allowedContentTypes:[.widgetPackage,.json,.data],allowsMultipleSelection:false) { result in
                 do {
                     guard let url = try result.get().first else { return }
-                    review = try PackageImport.read(url)
+                    guard !reading else{return};reading=true
+                    Task{defer{reading=false};do{review=try await HostRepository.performFile(PackageReadFileCommand(url:url))}catch{message=error.localizedDescription}}
                 } catch { message = error.localizedDescription }
             }
             .sheet(item:$review) { package in
                 ImportReviewSheet(store:store,package:package,onAccepted:{id in onCreated(id,false);dismiss()})
             }
         }
+        .disabled(reading || store.isCommitting).interactiveDismissDisabled(reading || store.isCommitting)
+        .overlay(alignment:.topTrailing){if reading{ProgressView().padding(10).accessibilityLabel("正在校验组件包")}}
         .presentationDragIndicator(.visible)
     }
 
@@ -2191,12 +2231,12 @@ private struct ImportReviewSheet: View {
                     if duplicate { Label("同一项目 ID 已存在。仅允许另存为新项目，不覆盖。",systemImage:"info.circle").font(.footnote) }
                     if let message { ErrorBanner(message:message,dismiss:{self.message=nil}) }
                     Button {
-                        do {
-                            var p=package
-                            if duplicate {p.id=UUID();p.name=String((p.name+" 副本").prefix(48))}
-                            try store.importPackage(p)
-                            dismiss(); onAccepted(p.id)
-                        } catch {message=error.localizedDescription}
+                        guard !store.isCommitting else{return}
+                        var p=package
+                        if duplicate {p.id=UUID();p.name=String((p.name+" 副本").prefix(48))}
+                        let accepted=p
+                        Task{do{try await store.importPackage(accepted);dismiss();onAccepted(accepted.id)}
+                        catch{message=error.localizedDescription}}
                     } label: {
                         Label(duplicate ? "另存为新项目" : "仅导入项目",systemImage:"square.and.arrow.down").frame(maxWidth:.infinity)
                     }.buttonStyle(.glassProminent).controlSize(.large)
@@ -2204,7 +2244,7 @@ private struct ImportReviewSheet: View {
             }.hostPageBackground()
             .navigationTitle("导入确认").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement:.cancellationAction) { Button("取消") { dismiss() } } }
-        }.presentationDragIndicator(.visible)
+        }.hostCommitInteraction(store.isCommitting).presentationDragIndicator(.visible)
     }
 }
 
@@ -2225,16 +2265,19 @@ private struct NameSheet: View {
     @Environment(\.dismiss) private var dismiss
     @FocusState private var fieldFocused:Bool
     let title:String,help:String
-    let onSave:(String)throws->Void
+    @State private var onSave:@MainActor (String)async throws->Void
     @State private var name:String
     @State private var message:String?
+    @State private var saving=false
     private var trimmed:String{name.trimmingCharacters(in:.whitespacesAndNewlines)}
-    init(title:String,initial:String,help:String="用于在组件库中区分这个组件。",onSave:@escaping(String)throws->Void){
-        self.title=title;self.help=help;self.onSave=onSave;_name=State(initialValue:initial)
+    init(title:String,initial:String,help:String="用于在组件库中区分这个组件。",onSave:@escaping @MainActor (String)async throws->Void){
+        self.title=title;self.help=help;_onSave=State(initialValue:onSave);_name=State(initialValue:initial)
     }
     private func save(){
+        guard !saving else{return}
         guard SchemaValidator.cleanName(trimmed,max:48) else{message="请填写 1 至 48 个字，不能包含换行或控制字符。";return}
-        do{try onSave(trimmed);dismiss()}catch{message=error.localizedDescription}
+        let value=trimmed;saving=true
+        Task{defer{saving=false};do{try await onSave(value);dismiss()}catch{message=error.localizedDescription}}
     }
     var body:some View{
         NavigationStack{
@@ -2254,7 +2297,7 @@ private struct NameSheet: View {
                 ToolbarItem(placement:.confirmationAction){Button("保存",action:save).disabled(trimmed.isEmpty)}
             }
             .onAppear{fieldFocused=true}
-        }.presentationDetents([.medium,.large])
+        }.hostCommitInteraction(saving).presentationDetents([.medium,.large])
     }
 }
 
@@ -2274,6 +2317,7 @@ private struct EditRequest: Identifiable {
     let hasOverride: Bool
     let scope: ParamScope
     let ownerID:UUID?
+    var capturedInstanceID:UUID?=nil
 }
 
 private func colorFromHex(_ text:String)->Color? {
@@ -2347,7 +2391,8 @@ private struct ParameterCenterPage: View {
         var seen=Set<String>()
         return store.packages.flatMap(\.parameters).filter{$0.allowsGlobal && seen.insert($0.id).inserted}.sorted{$0.label<$1.label}
     }
-    var body:some View {
+    var body:some View{parameterDialogs(parameterNameSheets(parameterSheets(parameterContent)))}
+    private var parameterContent:some View {
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
                 HostPageTitle(title:"参数中心",subtitle:"全局继承与每个独立组件的设置")
@@ -2376,19 +2421,28 @@ private struct ParameterCenterPage: View {
                 }.font(.subheadline).hostPanel(17)
             }.padding(.horizontal,18).padding(.top,12).padding(.bottom,82)
         }.hostPageBackground().navigationTitle("").navigationBarTitleDisplayMode(.inline).toolbar(.hidden,for:.navigationBar)
+    }
+    private func parameterSheets<V:View>(_ content:V)->some View{
+        content
         .sheet(item:$userGlobalSheet){route in
             UserGlobalSheet(store:store,entry:route.entry)
         }
-        .sheet(item:$edit){r in ParameterEditSheet(request:r,onSave:{v in try save(r,v)},onReset:r.hasOverride ? {try save(r,nil)}:nil,store:store,previewInstanceID:previewInstance(for:r))}
-        .sheet(isPresented:$custom){if let id=chosenInstance {CustomParameterSheet{d in try store.addCustomParameter(instanceID:id,definition:d)}}}
+        .sheet(item:$edit){r in parameterEdit(r)}
+        .sheet(isPresented:$custom){if let id=chosenInstance {CustomParameterSheet{d in try await store.addCustomParameter(instanceID:id,definition:d)}}}
         .sheet(item:$workTarget){WorkSettingsSheet(store:store,target:$0)}
-        .sheet(isPresented:$renamePackage){if let id=chosenPackage,let p=store.package(for:id){NameSheet(title:"修改组件名称",initial:p.name,help:NameSheet.componentHelp){n in try store.renamePackage(id,name:n)}}}
-        .sheet(isPresented:$renameInstance){if let id=chosenInstance,let r=store.instances.first(where:{$0.id==id}){NameSheet(title:"修改组件名称",initial:r.name,help:NameSheet.instanceHelp){n in try store.renameInstance(id,name:n)}}}
-        .sheet(isPresented:$createInstance){if let id=chosenInstancePackage,let p=store.package(for:id){NameSheet(title:"新增独立组件",initial:p.name+" \(groupInstances.count+1)"){n in
-            try store.createInstance(packageID:id,name:n);instanceID=store.selectedInstanceID
+    }
+    private func parameterNameSheets<V:View>(_ content:V)->some View{
+        content
+        .sheet(isPresented:$renamePackage){if let id=chosenPackage,let p=store.package(for:id),let owner=store.confirmedOwner(for:p){NameSheet(title:"修改组件名称",initial:p.name,help:NameSheet.componentHelp){n in try await store.renamePackage(id,name:n,expectedOwner:owner)}}}
+        .sheet(isPresented:$renameInstance){if let id=chosenInstance,let r=store.instances.first(where:{$0.id==id}),let p=store.package(for:r.packageID),let owner=store.confirmedOwner(for:p,instanceID:id){NameSheet(title:"修改组件名称",initial:r.name,help:NameSheet.instanceHelp){n in try await store.renameInstance(id,name:n,expectedOwner:owner)}}}
+        .sheet(isPresented:$createInstance){if let id=chosenInstancePackage,let p=store.package(for:id),let owner=store.confirmedOwner(for:p){NameSheet(title:"新增独立组件",initial:p.name+" \(groupInstances.count+1)"){n in
+            try await store.createInstance(packageID:id,name:n,expectedOwner:owner);instanceID=store.selectedInstanceID
         }}}
+    }
+    private func parameterDialogs<V:View>(_ content:V)->some View{
+        content
         .confirmationDialog(pendingDelete?.title ?? "移除自定义字段？",isPresented:$confirmDelete,titleVisibility:.visible,presenting:pendingDelete) { target in
-            Button("移除",role:.destructive){do{try store.removeCustomParameter(instanceID:target.instanceID,expectedDefinition:target.definition)}catch{message=error.localizedDescription};pendingDelete=nil}
+            Button("移除",role:.destructive){pendingDelete=nil;Task{do{try await store.removeCustomParameter(instanceID:target.instanceID,expectedDefinition:target.definition)}catch{message=error.localizedDescription}}}
             Button("取消",role:.cancel){pendingDelete=nil}
         } message:{ target in Text(target.message) }
         .onAppear {
@@ -2460,7 +2514,7 @@ private struct ParameterCenterPage: View {
                     let shared=store.effectiveGlobals(for:p)[d.id]
                     let source:ParameterSource=own != nil ? .component:(shared != nil ? .global:.schema)
                     ParameterValueRow(definition:d,value:own ?? shared ?? d.defaultValue,source:source){
-                        edit=EditRequest(definition:d,value:own ?? shared ?? d.defaultValue,source:source,hasOverride:own != nil,scope:.component,ownerID:id)
+                        edit=EditRequest(definition:d,value:own ?? shared ?? d.defaultValue,source:source,hasOverride:own != nil,scope:.component,ownerID:id,capturedInstanceID:store.instances.first(where:{$0.packageID==id})?.id)
                     }
                     if d.id != fields.last?.id{Divider()}
                 }
@@ -2494,22 +2548,27 @@ private struct ParameterCenterPage: View {
             }
         }else{empty("暂无组件")}
     }
+    private func parameterEdit(_ request:EditRequest)->ParameterEditSheet{
+        let reset:(@MainActor ()async throws->Void)?
+        if request.hasOverride{reset={try await save(request,nil)}}else{reset=nil}
+        return ParameterEditSheet(request:request,onSave:{v in try await save(request,v)},onReset:reset,store:store,previewInstanceID:previewInstance(for:request))
+    }
     private func previewInstance(for request:EditRequest)->UUID?{
         switch request.scope{
         case .global:return nil
-        case .component:return request.ownerID.flatMap{id in store.instances.first(where:{$0.packageID==id})?.id}
+        case .component:return request.capturedInstanceID
         case .instance:return request.ownerID
         }
     }
-    private func save(_ r:EditRequest,_ v:ParameterValue?)throws {
+    private func save(_ r:EditRequest,_ v:ParameterValue?)async throws {
         switch r.scope {
-        case .global:try store.setGlobal(r.definition.id,value:v)
+        case .global:try await store.setGlobal(r.definition.id,value:v,expectedDefinition:r.definition)
         case .component:
-            guard let id=r.ownerID else{throw HostError.unavailable("组件身份缺失")}
-            try store.setComponent(packageID:id,id:r.definition.id,value:v)
+            guard let id=r.ownerID,let row=r.capturedInstanceID else{throw HostError.unavailable("组件身份缺失")}
+            try await store.setComponent(packageID:id,id:r.definition.id,value:v,expectedDefinition:r.definition,expectedInstanceID:row)
         case .instance:
             guard let id=r.ownerID else{throw HostError.unavailable("组件身份缺失")}
-            try store.setInstance(instanceID:id,id:r.definition.id,value:v)
+            try await store.setInstance(instanceID:id,id:r.definition.id,value:v,expectedDefinition:r.definition)
         }
     }
     private func empty(_ title:String)->some View{ContentUnavailableView(title,systemImage:"slider.horizontal.3")}
@@ -2531,6 +2590,7 @@ private struct UserGlobalSheet:View {
     @State private var input:String
     @State private var flag:Bool
     @State private var errorMessage:String?
+    @State private var saving=false
     @State private var deleting=false
     init(store:HostStore,entry:UserGlobalParameter?){
         self.store=store;self.entry=entry
@@ -2596,19 +2656,20 @@ private struct UserGlobalSheet:View {
             .toolbar{
                 ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}
                 ToolbarItem(placement:.confirmationAction){Button("保存"){
-                    do{
-                        guard let draft else{throw ValueEditError.invalidNumber}
-                        try store.saveUserGlobal(draft,editing:entry?.key);dismiss()
-                    }catch{errorMessage=error.localizedDescription}
+                    guard !saving else{return}
+                    guard let draft else{errorMessage=ValueEditError.invalidNumber.localizedDescription;return}
+                    let key=entry?.key;saving=true
+                    Task{defer{saving=false};do{try await store.saveUserGlobal(draft,editing:key);dismiss()}catch{errorMessage=error.localizedDescription}}
                 }.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || key.isEmpty).accessibilityIdentifier("global.save")}
             }
             .confirmationDialog("删除此全局参数？",isPresented:$deleting,titleVisibility:.visible){
                 Button("确认删除",role:.destructive){
-                    if let entry{do{try store.removeUserGlobal(entry.key);dismiss()}catch{errorMessage=error.localizedDescription}}
+                    if let entry,!saving{let key=entry.key;saving=true
+                        Task{defer{saving=false};do{try await store.removeUserGlobal(key);dismiss()}catch{errorMessage=error.localizedDescription}}}
                 }
                 Button("取消",role:.cancel){}
             }message:{Text("当前采用它的 "+String(entry.map{store.globalUsage($0).used} ?? 0)+" 个组件将回到各自默认值。组件的单独设置不受影响。")}
-        }.presentationDragIndicator(.visible)
+        }.hostCommitInteraction(saving || store.isCommitting).presentationDragIndicator(.visible)
     }
 }
 
@@ -2722,14 +2783,15 @@ private struct ParameterEditSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduced
     let request:EditRequest
-    let onSave:(ParameterValue)throws->Void
-    let onReset:(()throws->Void)?
+    let onSave:@MainActor (ParameterValue)async throws->Void
+    let onReset:(@MainActor ()async throws->Void)?
     let store:HostStore?
     let previewInstanceID:UUID?
     let onSaved:(()->Void)?
     @State private var text:String
     @State private var flag:Bool
     @State private var message:String?
+    @State private var saving=false
     @State private var previewSize:AppEditorPreviewSize
     @State private var sheetDetent:PresentationDetent
     private struct DraftKey:Equatable{let text:String;let flag:Bool}
@@ -2738,7 +2800,7 @@ private struct ParameterEditSheet: View {
     }
     @State private var checkedPreview:PreviewResult?
     private var draftKey:DraftKey{.init(text:text,flag:flag)}
-    init(request:EditRequest,onSave:@escaping(ParameterValue)throws->Void,onReset:(()throws->Void)?,
+    init(request:EditRequest,onSave:@escaping @MainActor (ParameterValue)async throws->Void,onReset:(@MainActor ()async throws->Void)?,
          store:HostStore?=nil,previewInstanceID:UUID?=nil,onSaved:(()->Void)?=nil) {
         self.request=request;self.onSave=onSave;self.onReset=onReset
         self.store=store;self.previewInstanceID=previewInstanceID;self.onSaved=onSaved
@@ -2753,7 +2815,7 @@ private struct ParameterEditSheet: View {
         try SchemaValidator.value(value,definition:request.definition)
         if request.scope != .global {
             guard let store,let id=previewInstanceID else{throw HostError.unavailable("组件已变化，请重新打开编辑")}
-            return (value,try store.previewRenderPlan(for:id,parameterID:request.definition.id,value:value))
+            return (value,try store.previewRenderPlan(for:id,parameterID:request.definition.id,value:value,expectedDefinition:request.definition))
         }
         return (value,nil)
     }
@@ -2782,19 +2844,23 @@ private struct ParameterEditSheet: View {
         return store.renderPlan(for:id)
     }
     private func save(){
+        guard !saving else{return}
         do{
-            let (value,_)=try validatedDraft()
-            try onSave(value)
-            AppEditorFeedback.success(reduced);onSaved?();dismiss()
+            let (value,_)=try validatedDraft();saving=true
+            Task{defer{saving=false};do{try await onSave(value);AppEditorFeedback.success(reduced);onSaved?();dismiss()}
+            catch{message=error.localizedDescription;AppEditorFeedback.failure(reduced)}}
         }catch{message=error.localizedDescription;AppEditorFeedback.failure(reduced)}
     }
-    private func reset(_ run:()throws->Void){
+    private func reset(_ run:@escaping @MainActor ()async throws->Void){
+        guard !saving else{return}
         do{
             if request.scope != .global{
                 guard let store,let id=previewInstanceID else{throw HostError.unavailable("组件已变化，请重新打开编辑")}
-                _=try store.previewRenderPlan(for:id,parameterID:request.definition.id,value:nil)
+                _=try store.previewRenderPlan(for:id,parameterID:request.definition.id,value:nil,expectedDefinition:request.definition)
             }
-            try run();AppEditorFeedback.success(reduced);onSaved?();dismiss()
+            saving=true
+            Task{defer{saving=false};do{try await run();AppEditorFeedback.success(reduced);onSaved?();dismiss()}
+            catch{message=error.localizedDescription;AppEditorFeedback.failure(reduced)}}
         }catch{message=error.localizedDescription;AppEditorFeedback.failure(reduced)}
     }
     var body:some View {
@@ -2844,6 +2910,7 @@ private struct ParameterEditSheet: View {
             .navigationTitle("编辑参数").navigationBarTitleDisplayMode(.inline)
             .toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}}
         }
+        .hostCommitInteraction(saving)
         .task(id:draftKey){await updatePreview(draftKey)}
         .presentationDetents(request.definition.type == .color ? [.large]:[.medium,.large],selection:$sheetDetent)
         .presentationDragIndicator(.visible).presentationContentInteraction(.scrolls)
@@ -2852,7 +2919,7 @@ private struct ParameterEditSheet: View {
 
 private struct CustomParameterSheet: View {
     @Environment(\.dismiss) private var dismiss
-    let onSave:(ParameterDefinition)throws->Void
+    @State private var onSave:@MainActor (ParameterDefinition)async throws->Void
     @State private var name=""
     @State private var key=""
     @State private var type:ParameterType = .number
@@ -2866,6 +2933,8 @@ private struct CustomParameterSheet: View {
     @State private var step=""
     @State private var message:String?
     @State private var advanced=false
+    @State private var saving=false
+    init(onSave:@escaping @MainActor (ParameterDefinition)async throws->Void){_onSave=State(initialValue:onSave)}
     var body:some View {
         NavigationStack {
             ScrollView {
@@ -2917,9 +2986,10 @@ private struct CustomParameterSheet: View {
             }.hostPageBackground()
             .navigationTitle("新增自定义参数").navigationBarTitleDisplayMode(.inline)
             .toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}}
-        }.presentationDragIndicator(.visible)
+        }.hostCommitInteraction(saving).presentationDragIndicator(.visible)
     }
     private func submit(){
+        guard !saving else{return}
         do {
             let k=key.trimmingCharacters(in:.whitespacesAndNewlines)
             let reserved=["__proto__","constructor","prototype"]
@@ -2940,7 +3010,8 @@ private struct CustomParameterSheet: View {
             let initial=try editedValue(type,value,flag)
             let c=ParameterConstraint(required:required,maxLength:max,minimum:low,maximum:high,step:stride,options:choices)
             let d=ParameterDefinition(id:"instance.custom."+k,key:k,label:name.trimmingCharacters(in:.whitespacesAndNewlines),type:type,defaultValue:initial,allowsGlobal:false,constraint:c)
-            try onSave(d);dismiss()
+            saving=true
+            Task{defer{saving=false};do{try await onSave(d);dismiss()}catch{message=error.localizedDescription}}
         }catch{message=error.localizedDescription}
     }
 }
@@ -3036,6 +3107,9 @@ private struct InstanceDetailPage:View{
     @State private var themeOpen=false
     @State private var editor=false
     @State private var duplicate=false
+    @State private var confirmedDeleteOwner:HostCommandOwner?
+    @State private var confirmedResetOwner:HostCommandOwner?
+    @State private var confirmedDuplicateOwner:HostCommandOwner?
     @State private var includePay=false
     @State private var versions=false
     @State private var exportConfirm=false
@@ -3046,14 +3120,37 @@ private struct InstanceDetailPage:View{
     @State private var savedNotice:String?
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var scenePhase
+    private func requestDelete(_ p:ComponentPackage){
+        guard let owner=store.confirmedOwner(for:p,instanceID:instanceID) else{return}
+        confirmedDeleteOwner=owner;delete=true
+    }
+    private func requestReset(_ p:ComponentPackage){
+        guard let owner=store.confirmedOwner(for:p,instanceID:instanceID) else{return}
+        confirmedResetOwner=owner;resetFeatured=true
+    }
+    private func requestDuplicate(_ p:ComponentPackage){
+        guard let owner=store.confirmedOwner(for:p,instanceID:instanceID) else{return}
+        confirmedDuplicateOwner=owner;includePay=false;duplicate=true
+    }
     private func acknowledgeSaved(_ text:String){
         withAnimation(AppMotion.selection(reduced)){savedNotice=text}
     }
+    private func parameterEdit(_ request:EditRequest)->ParameterEditSheet{
+        let reset:(@MainActor ()async throws->Void)?
+        if request.hasOverride{reset={try await store.setInstance(instanceID:instanceID,id:request.definition.id,value:nil,expectedDefinition:request.definition)}}else{reset=nil}
+        return ParameterEditSheet(request:request,onSave:{v in try await store.setInstance(instanceID:instanceID,id:request.definition.id,value:v,expectedDefinition:request.definition)},onReset:reset,store:store,previewInstanceID:instanceID,onSaved:{acknowledgeSaved("参数已保存 · 桌面等待系统更新")})
+    }
     private func readAttempt(){latestAttempt=HostPublicationDiagnostics.latest(instanceID:instanceID)}
-    private func run(_ action:()throws->Void){do{try action();message=nil}catch{message=error.localizedDescription}}
+    private func run(_ action:@escaping @MainActor ()async throws->Void){
+        guard !store.isCommitting else{return}
+        Task{do{try await action();message=nil}catch{message=error.localizedDescription}}
+    }
     var body:some View{
-        Group{
-            if let record=store.instances.first(where:{$0.id==instanceID}),let p=store.package(for:record.packageID){
+        if let record=store.instances.first(where:{$0.id==instanceID}),let p=store.package(for:record.packageID){
+            presentedDetail(record,p)
+        }else{ContentUnavailableView("组件不存在",systemImage:"square.dashed")}
+    }
+    private func detailContent(_ record:InstanceRecord,_ p:ComponentPackage)->some View{
                 ScrollView{
                     VStack(alignment:.leading,spacing:16){
                         if let plan=store.renderPlan(for:instanceID){
@@ -3098,7 +3195,7 @@ private struct InstanceDetailPage:View{
                             Button{versions=true}label:{SettingRow(icon:"clock.arrow.circlepath",title:"组件版本",detail:"当前 V\(p.version) · 历史声明可恢复")}.buttonStyle(AppEditorPressStyle())
                             if store.isFeatured(packageID:p.id){
                                 Divider()
-                                Button{resetFeatured=true}label:{SettingRow(icon:"arrow.counterclockwise",title:"重置为默认设计",detail:"保留名称、月薪、班表和已选城市")}.buttonStyle(AppEditorPressStyle())
+                                Button{requestReset(p)}label:{SettingRow(icon:"arrow.counterclockwise",title:"重置为默认设计",detail:"保留名称、月薪、班表和已选城市")}.buttonStyle(AppEditorPressStyle())
                             }
                         }.hostPanel()
                         VStack(alignment:.leading,spacing:8){
@@ -3110,7 +3207,7 @@ private struct InstanceDetailPage:View{
                             }else if store.bridgePending(instanceID){
                                 Label("等待自动传输",systemImage:"clock").foregroundStyle(.orange)
                                 Text("如待接收的素材已占满 12 MiB 本地队列，先把已有待接收组件添加到桌面，或对当前组件使用备用接力；不会丢弃其他内容。").font(.caption).foregroundStyle(.secondary)
-                                Button{run{try store.retryAutomatic(instanceID)}}label:{Label("重试自动更新",systemImage:"arrow.clockwise")}.buttonStyle(.glass)
+                                Button{run{try await store.retryAutomatic(instanceID)}}label:{Label("重试自动更新",systemImage:"arrow.clockwise")}.buttonStyle(.glass)
                             }else if let sent,let ack,ack.revision>sent.revision,!ack.deleted{
                                 Label("桌面已接收较新 R\(ack.revision)；旧自动快照已过期",systemImage:"checkmark.circle").foregroundStyle(.secondary)
                             }else if sent != nil{
@@ -3150,18 +3247,24 @@ private struct InstanceDetailPage:View{
                         ToolbarItem(placement:.primaryAction){
                             Menu{
                                 Button("重命名",systemImage:"pencil"){rename=true}
-                                Button("复制为独立组件",systemImage:"plus.square.on.square"){includePay=false;duplicate=true}
+                                Button("复制为独立组件",systemImage:"plus.square.on.square"){requestDuplicate(p)}
                                 Button("导出定义",systemImage:"square.and.arrow.up"){exportConfirm=true}
                                 if store.isFeatured(packageID:p.id){
-                                    Button("重置为默认设计",systemImage:"arrow.counterclockwise"){resetFeatured=true}
+                                    Button("重置为默认设计",systemImage:"arrow.counterclockwise"){requestReset(p)}
                                 }else{
-                                    Button("删除组件",systemImage:"trash",role:.destructive){delete=true}
+                                    Button("删除组件",systemImage:"trash",role:.destructive){requestDelete(p)}
                                 }
                             }label:{Image(systemName:"ellipsis.circle")}
                             .accessibilityLabel("管理组件").accessibilityIdentifier("detail.management")
                         }
                     }
-                    .onAppear{readAttempt()}
+    }
+    private func presentedDetail(_ record:InstanceRecord,_ p:ComponentPackage)->some View{
+        detailDialogs(detailManagementSheets(detailEditorSheets(detailLifecycle(record,p),p),p),p)
+    }
+    private func detailLifecycle(_ record:InstanceRecord,_ p:ComponentPackage)->some View{
+        detailContent(record,p)
+                    .task{readAttempt();await store.refresh()}
                     .task(id:savedNotice){
                         guard savedNotice != nil else{return}
                         try? await Task.sleep(for:.seconds(4))
@@ -3169,7 +3272,10 @@ private struct InstanceDetailPage:View{
                         withAnimation(AppMotion.selection(reduced)){savedNotice=nil}
                     }
                     .onChange(of:scenePhase){_,phase in if phase == .active{readAttempt()}}
-                    .onReceive(NotificationCenter.default.publisher(for:.widgetHostPublicationChanged).receive(on:DispatchQueue.main)){_ in readAttempt();store.refresh()}
+                    .onReceive(NotificationCenter.default.publisher(for:.widgetHostPublicationChanged).receive(on:DispatchQueue.main)){_ in readAttempt()}
+    }
+    private func detailEditorSheets<V:View>(_ content:V,_ p:ComponentPackage)->some View{
+        content
                     .sheet(isPresented:$workOpen){WorkSettingsSheet(store:store,target:.instance(instanceID))}
                     .sheet(isPresented:$appearanceOpen){ComponentAppearanceSheet(store:store,instanceID:instanceID,onSaved:{acknowledgeSaved("外观已保存 · 桌面等待系统更新")})}
                     .sheet(isPresented:$weatherOpen){WeatherSettingsSheet(store:store,instanceID:instanceID)}
@@ -3182,42 +3288,46 @@ private struct InstanceDetailPage:View{
                             }
                         }
                     }
-                    .sheet(item:$edit){req in ParameterEditSheet(request:req,onSave:{v in try store.setInstance(instanceID:instanceID,id:req.definition.id,value:v)},onReset:req.hasOverride ? {try store.setInstance(instanceID:instanceID,id:req.definition.id,value:nil)} : nil,store:store,previewInstanceID:instanceID,onSaved:{acknowledgeSaved("参数已保存 · 桌面等待系统更新")})}
-                    .sheet(isPresented:$custom){CustomParameterSheet{d in try store.addCustomParameter(instanceID:instanceID,definition:d)}}
-                    .sheet(isPresented:$rename){NameSheet(title:"修改组件名称",initial:p.name,help:NameSheet.componentHelp){name in try store.renamePackage(p.id,name:name)}}
+    }
+    private func detailManagementSheets<V:View>(_ content:V,_ p:ComponentPackage)->some View{
+        content
+                    .sheet(item:$edit){req in parameterEdit(req)}
+                    .sheet(isPresented:$custom){CustomParameterSheet{d in try await store.addCustomParameter(instanceID:instanceID,definition:d)}}
+                    .sheet(isPresented:$rename){if let owner=store.confirmedOwner(for:p,instanceID:instanceID){NameSheet(title:"修改组件名称",initial:p.name,help:NameSheet.componentHelp){name in try await store.renamePackage(p.id,name:name,expectedOwner:owner)}}}
                     .sheet(isPresented:$versions){ComponentVersionSheet(store:store,componentID:p.id)}
                     .sheet(isPresented:$duplicate){
                         NavigationStack{
                             Form{
                                 Text("生成一个拥有独立名称、主题、参数和班表的组件。以后对原组件的修改不会影响副本；明确继承全局的值继续继承全局。")
                                 if store.monthlyPayText(instanceID) != nil{Toggle("同时复制本机月薪",isOn:$includePay)}
-                                Button("复制") {run{try store.duplicatePackage(p.id,includeSensitivePay:includePay);duplicate=false;dismiss()}}
+                                Button("复制") {guard let owner=confirmedDuplicateOwner else{return};let pay=includePay;run{try await store.duplicatePackage(p.id,includeSensitivePay:pay,expectedOwner:owner);duplicate=false;dismiss()}}
                             }.navigationTitle("复制为独立组件").toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){duplicate=false}}}
-                        }.presentationDetents([.medium,.large])
+                        }.hostCommitInteraction(store.isCommitting).presentationDetents([.medium,.large])
                     }
+    }
+    private func detailDialogs<V:View>(_ content:V,_ p:ComponentPackage)->some View{
+        content
                     .confirmationDialog("恢复内置组件的默认设计？",isPresented:$resetFeatured,titleVisibility:.visible){
-                        Button("重置为默认设计",role:.destructive){run{try store.resetFeatured(packageID:p.id)}}
+                        Button("重置为默认设计",role:.destructive){guard let owner=confirmedResetOwner else{return};run{try await store.resetFeatured(packageID:p.id,expectedOwner:owner)}}
                         Button("取消",role:.cancel){}
                     }message:{
                         Text(featuredResetMessage)
                     }
                     .confirmationDialog(pendingFieldDelete?.title ?? "移除自定义字段？",isPresented:$confirmFieldDelete,titleVisibility:.visible,presenting:pendingFieldDelete){target in
-                        Button("移除",role:.destructive){run{try store.removeCustomParameter(instanceID:target.instanceID,expectedDefinition:target.definition)};pendingFieldDelete=nil}
+                        Button("移除",role:.destructive){run{try await store.removeCustomParameter(instanceID:target.instanceID,expectedDefinition:target.definition)};pendingFieldDelete=nil}
                         Button("取消",role:.cancel){pendingFieldDelete=nil}
                     }message:{target in Text(target.message)}
                     .confirmationDialog("删除组件？",isPresented:$delete,titleVisibility:.visible){
-                        Button("删除",role:.destructive){run{try store.deletePackage(p.id);dismiss()}}
+                        Button("删除",role:.destructive){guard let owner=confirmedDeleteOwner else{return};run{try await store.deletePackage(p.id,expectedOwner:owner);dismiss()}}
                         Button("取消",role:.cancel){}
                     }message:{Text(componentDeletionMessage)}
                     .confirmationDialog("导出包定义？",isPresented:$exportConfirm,titleVisibility:.visible){
-                        Button("导出"){run{document=WidgetPackageDocument(data:try PackageImport.encoded(p));exporting=true}}
+                        Button("导出"){run{let bytes=try await HostRepository.performFile(PackageEncodeCommand(package:p));document=WidgetPackageDocument(data:bytes);exporting=true}}
                         Button("取消",role:.cancel){}
                     }message:{Text("仅导出声明、默认值和静态图片，不导出私人参数、班表、月薪、外观设置或历史版本，请检查固定文案和图片中的隐私。")}
                     .fileExporter(isPresented:$exporting,document:document,contentType:.widgetPackage,defaultFilename:p.name.replacingOccurrences(of:"/",with:"_")+".wpack"){result in
                         if case .failure(let error)=result{message=error.localizedDescription}
                     }
-            }else{ContentUnavailableView("组件不存在",systemImage:"square.dashed")}
-        }
     }
 }
 private struct WeatherSettingsSheet:View{
@@ -3233,6 +3343,7 @@ private struct WeatherSettingsSheet:View{
     @ObservedObject private var weather=HostWeatherPreview.shared
     private var reading:WeatherReadout?{enabled ? weather.reading(for:station):nil}
     @State private var issue:String?
+    @State private var saving=false
     @State private var choiceEpoch=WeatherChoiceEpoch()
     @State private var locationToken:UUID?
     @State private var loadingCities=false
@@ -3308,12 +3419,14 @@ private struct WeatherSettingsSheet:View{
                 .toolbar{
                     ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}
                     ToolbarItem(placement:.confirmationAction){Button("保存"){
-                        do{if enabled && station==nil{throw HostError.invalid("请先选择城市")}
-                            try store.setWeatherStation(instanceID,enabled ? station:nil);active=false;_=startChoice();dismiss()
-                        }catch{issue=error.localizedDescription}
+                        guard !saving else{return}
+                        if enabled && station==nil{issue="请先选择城市";return}
+                        let requested=enabled ? station:nil;_=startChoice();saving=true
+                        Task{defer{saving=false};do{try await store.setWeatherStation(instanceID,requested);active=false;_=startChoice();dismiss()}
+                        catch{issue=error.localizedDescription}}
                     }}
                 }
-        }
+        }.hostCommitInteraction(saving || store.isCommitting)
     }
     private func normalized(_ s:String)->String{
         var t=s.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -3403,6 +3516,7 @@ private struct ComponentAppearanceSheet:View{
     @State private var useColor:Bool
     @State private var custom:String
     @State private var issue:String?
+    @State private var saving=false
     @State private var previewMaterial:DesktopMaterial = .ordinary
     @State private var previewSize:AppEditorPreviewSize
     @State private var sheetDetent:PresentationDetent = .large
@@ -3500,14 +3614,16 @@ private struct ComponentAppearanceSheet:View{
             .accessibilityAddTraits(active ? .isSelected:[])
     }
     private func save(){
+        guard !saving else{return}
         do{
             var next=value
             if useColor{
                 guard let hex=DesktopMaterial.rgb(custom) else{throw HostError.invalid("请输入六位十六进制颜色")}
                 next.background=hex
             }else{next.background=nil}
-            try store.setAppearance(instanceID,next)
-            AppEditorFeedback.success(reduced);onSaved?();dismiss()
+            let frozen=next;saving=true
+            Task{defer{saving=false};do{try await store.setAppearance(instanceID,frozen);AppEditorFeedback.success(reduced);onSaved?();dismiss()}
+            catch{issue=error.localizedDescription;AppEditorFeedback.failure(reduced)}}
         }catch{issue=error.localizedDescription;AppEditorFeedback.failure(reduced)}
     }
     var body:some View{
@@ -3592,7 +3708,7 @@ private struct ComponentAppearanceSheet:View{
                     ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}
                     ToolbarItem(placement:.confirmationAction){Button("保存",action:save).accessibilityIdentifier("appearance.save")}
                 }
-        }.presentationDetents([.medium,.large],selection:$sheetDetent).presentationDragIndicator(.visible).presentationContentInteraction(.scrolls)
+        }.hostCommitInteraction(saving || store.isCommitting).presentationDetents([.medium,.large],selection:$sheetDetent).presentationDragIndicator(.visible).presentationContentInteraction(.scrolls)
     }
 }
 
@@ -3601,6 +3717,7 @@ private struct ComponentVersionSheet:View{
     @ObservedObject var store:HostStore
     let componentID:UUID
     @State private var selected:ComponentVersionRecord?
+    @State private var selectedOwner:HostCommandOwner?
     @State private var issue:String?
     var body:some View{
         NavigationStack{
@@ -3608,7 +3725,7 @@ private struct ComponentVersionSheet:View{
                 Section("当前声明"){Text("V\(store.package(for:componentID)?.version ?? 0)")}
                 Section("历史声明"){
                     ForEach(store.revisions(for:componentID)){version in
-                        Button{selected=version}label:{VStack(alignment:.leading){Text("V\(version.id) · "+version.package.name);Text(version.savedAt.formatted()).font(.caption).foregroundStyle(.secondary)}}
+                        Button{if let p=store.package(for:componentID),let owner=store.confirmedOwner(for:p){selectedOwner=owner;selected=version}}label:{VStack(alignment:.leading){Text("V\(version.id) · "+version.package.name);Text(version.savedAt.formatted()).font(.caption).foregroundStyle(.secondary)}}
                     }
                     if store.revisions(for:componentID).isEmpty{Text("尚无历史版本").foregroundStyle(.secondary)}
                 }
@@ -3617,10 +3734,10 @@ private struct ComponentVersionSheet:View{
             }.navigationTitle("组件版本")
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("完成"){dismiss()}}}
                 .confirmationDialog("恢复历史声明？",isPresented:Binding(get:{selected != nil},set:{if !$0{selected=nil}}),titleVisibility:.visible){
-                    Button("恢复"){if let old=selected{do{try store.restoreVersion(componentID:componentID,version:old.id);selected=nil}catch{issue=error.localizedDescription;selected=nil}}}
+                    Button("恢复"){if let old=selected,let owner=selectedOwner{let version=old.id;selected=nil;Task{do{try await store.restoreVersion(componentID:componentID,version:version,expectedOwner:owner)}catch{issue=error.localizedDescription}}}}
                     Button("取消",role:.cancel){selected=nil}
                 }message:{Text("原组件 UUID 和独立参数将保留，该操作创建新版本。")}
-        }
+        }.hostCommitInteraction(store.isCommitting)
     }
 }
 private struct SettingRow: View {
@@ -3740,7 +3857,7 @@ private struct DataManagementPage:View {
 
                     LabeledContent("宿主状态文件",value:stateBytes.map(sizeLabel) ?? "暂不可读")
                     LabeledContent("其中图片素材（原始压缩文件）",value:sizeLabel(imageBytes))
-                    Button{store.refresh();measure()}label:{Label("重新检查本地数据",systemImage:"arrow.clockwise").frame(maxWidth:.infinity)}.buttonStyle(.glass)
+                    Button{Task{await store.refresh();measure()}}label:{Label("重新检查本地数据",systemImage:"arrow.clockwise").frame(maxWidth:.infinity)}.buttonStyle(.glass)
                 }.hostPanel()
                 NavigationLink{BackupCenter(store:store)}label:{SettingRow(icon:"externaldrive.badge.timemachine",title:"备份与恢复",detail:"设计文件、本机私密备份与脱敏诊断")}.buttonStyle(.plain).hostPanel(18).accessibilityIdentifier("data.backup")
                 Text("管理组件").font(.headline.weight(.medium))
@@ -3767,7 +3884,7 @@ private struct PublicationDiagnosticsPage:View {
                 Text("仅用于排查更新问题。已发送不等于已接收；以扩展真实回执为准。").font(.subheadline).foregroundStyle(.secondary)
                 VStack(alignment:.leading,spacing:10){
                     Text("自动发送及接收").font(.headline)
-                    if LocalSnapshotBridge.catalogSendFailed{Text("组件目录未能自动发送，请重新打开 App 重试；已接收的桌面内容保留。").font(.caption).foregroundStyle(.orange)}
+                    if store.catalogSendFailed{Text("组件目录未能自动发送，请重新打开 App 重试；已接收的桌面内容保留。").font(.caption).foregroundStyle(.orange)}
                     ForEach(store.instances){r in
                         let out=store.bridgeSent(r.id),ack=store.bridgeReceipt(r.id)
                         VStack(alignment:.leading,spacing:3){
@@ -3796,7 +3913,7 @@ private struct PublicationDiagnosticsPage:View {
                         Text("宿主请求："+p.requestedAt.formatted(date:.abbreviated,time:.standard)).font(.caption).foregroundStyle(.secondary)
                     }else{Text("暂无发起记录").foregroundStyle(.secondary)}
                 }.hostPanel()
-                Button{store.refresh()}label:{Label("刷新诊断",systemImage:"arrow.clockwise").frame(maxWidth:.infinity)}.buttonStyle(.glass)
+                Button{Task{await store.refresh()}}label:{Label("刷新诊断",systemImage:"arrow.clockwise").frame(maxWidth:.infinity)}.buttonStyle(.glass)
                 Text("本地自动共享和系统文件接力均不需要 App Group。扩展完整校验后才产生实际回执；iOS 刷新可能延迟。") .font(.footnote).foregroundStyle(.secondary)
             }.padding(.horizontal,18).padding(.top,12).padding(.bottom,82)
         }.hostPageBackground().navigationTitle("桌面发布诊断").navigationBarTitleDisplayMode(.inline).toolbar(.visible,for:.navigationBar)
@@ -3835,6 +3952,7 @@ private struct WorkSettingsSheet:View {
     @State private var payEnabled:Bool
     @State private var salary:String
     @State private var message:String?
+    @State private var saving=false
     @State private var confirmClear=false
     @State private var confirmPreset=false
     private let originalLocal:Bool
@@ -3940,25 +4058,31 @@ private struct WorkSettingsSheet:View {
             .confirmationDialog("清除已保存的本机值？",isPresented:$confirmClear,titleVisibility:.visible){
                 Button("清除并保存",role:.destructive){save()};Button("取消",role:.cancel){}
             }message:{Text(target.instanceID == nil ? "将清除共享班表，所有继承这个班表的组件都会受影响。组件的单独班表和月薪不变；保存后自动更新，实际刷新由 iOS 决定。" : "仅清除这个组件已关闭的班表覆盖或月薪；不会修改其他组件，桌面旧快照不会被立即清空。")}
-        }
+        }.hostCommitInteraction(saving || store.isCommitting)
     }
     private func save(){
+        guard !saving else{return}
         do{
             let profile:LocalWorkProfile?
             if custom{
                 let p=LocalWorkProfile(weekdays:weekdays.sorted(),seasons:try seasons.map{try $0.season()},overrides:try exceptions.map{try $0.exception()})
                 _=try p.engine(); profile=p
             }else{profile=nil}
-            if let id=target.instanceID{
-                var pay:String?
+            let id=target.instanceID
+            var pay:String?
+            if id != nil{
                 if allowPay && payEnabled{
                     let value=salary.trimmingCharacters(in:.whitespacesAndNewlines)
                     guard !value.isEmpty else{throw HostError.invalid("请填写月薪，或关闭工资估算后保存。")}
                     _=try MonthlyPay(cny:value);pay=value
                 }
-                try store.setInstanceWorkSettings(id,profile:profile,monthlyPay:pay)
-            }else{try store.setSharedWorkProfile(profile)}
-            dismiss()
+            }
+            let frozenPay=pay;saving=true
+            Task{defer{saving=false};do{
+                if let id{try await store.setInstanceWorkSettings(id,profile:profile,monthlyPay:frozenPay)}
+                else{try await store.setSharedWorkProfile(profile)}
+                dismiss()
+            }catch{message=error.localizedDescription}}
         }catch let e as ScheduleInputError{
             switch e{
             case .invalidWeekdays:message="请至少选择一个通常上班的星期。"
@@ -4062,8 +4186,12 @@ private struct PracticalControlPanel:View {
     @State private var draft=""
     @State private var error:String?
     private var values:[String:ParameterValue]{Dictionary(uniqueKeysWithValues:store.resolvedParameters(for:instanceID).map{($0.id,$0.value)})}
-    @discardableResult private func run(_ action:PracticalTheme.Action)->Bool {
-        do{try store.applyPractical(instanceID,action:action);error=nil;return true}catch{self.error=error.localizedDescription;return false}
+    private func run(_ action:PracticalTheme.Action,clearingDraft:Bool=false){
+        guard !store.isCommitting else{return}
+        let captured=draft,at=Date()
+        Task{do{try await store.applyPractical(instanceID,action:action,at:at);error=nil
+            if clearingDraft && draft==captured{draft=""}
+        }catch{self.error=error.localizedDescription}}
     }
     private var count:Int{Int(values[theme.key("count")]?.number ?? 0)}
     var body:some View {
@@ -4091,7 +4219,7 @@ private struct PracticalControlPanel:View {
                 }
                 if rows.count<5 {
                     HStack{TextField("新事项（最多32字）",text:$draft).textFieldStyle(.roundedBorder).accessibilityIdentifier("practical.newItem")
-                        Button("添加"){if run(.add(draft)){draft=""}}.buttonStyle(.glass).disabled(draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty).accessibilityIdentifier("practical.addItem")}
+                        Button("添加"){run(.add(draft),clearingDraft:true)}.buttonStyle(.glass).disabled(draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty).accessibilityIdentifier("practical.addItem")}
                 }
             case .habit:
                 TimelineView(.periodic(from:.now,by:30)){context in

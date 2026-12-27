@@ -2,9 +2,9 @@ import Foundation
 
 // Private host-side input. No type below this marker is accepted by .wpack;
 // publishing resolves only the bounded rows needed for the chosen modules.
-struct LocalWorkSegment: Codable,Equatable { var start:Int,end:Int }
-struct LocalWorkSeason: Codable,Equatable { var month:Int,day:Int,segments:[LocalWorkSegment] }
-struct LocalWorkException: Codable,Equatable {
+struct LocalWorkSegment: Codable,Equatable,Sendable { var start:Int,end:Int }
+struct LocalWorkSeason: Codable,Equatable,Sendable { var month:Int,day:Int,segments:[LocalWorkSegment] }
+struct LocalWorkException: Codable,Equatable,Sendable {
     var date:String,working:Bool
     // Older whole-day snapshots omit every optional field.
     var regularSegments:[LocalWorkSegment]?=nil
@@ -20,7 +20,7 @@ struct LocalWorkException: Codable,Equatable {
         return val
     }
 }
-struct LocalWorkProfile: Codable,Equatable {
+struct LocalWorkProfile: Codable,Equatable,Sendable {
     var weekdays:[Int],seasons:[LocalWorkSeason],overrides:[LocalWorkException]=[]
     func engine()throws->WorkCalendarEngine {
         guard weekdays.count<=7,Set(weekdays).count==weekdays.count,(1...12).contains(seasons.count),overrides.count<=732 else{throw ScheduleInputError.invalidSeason}

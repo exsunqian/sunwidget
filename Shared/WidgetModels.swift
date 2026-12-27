@@ -32,7 +32,7 @@ enum HostLimits {
     static let maxDecodedCompositionPixels=2_000_000
 }
 
-enum ParameterType:String,Codable,CaseIterable,Identifiable {
+enum ParameterType:String,Codable,CaseIterable,Identifiable,Sendable {
     case text, number, boolean, option, date, color
     var id:String { rawValue }
     var label:String {
@@ -46,7 +46,7 @@ enum ParameterType:String,Codable,CaseIterable,Identifiable {
         }
     }
 }
-struct ParameterValue:Codable,Equatable {
+struct ParameterValue:Codable,Equatable,Sendable {
     var type:ParameterType
     var text:String?=nil
     var number:Double?=nil
@@ -67,7 +67,7 @@ struct ParameterValue:Codable,Equatable {
         }
     }
 }
-struct ParameterConstraint:Codable,Equatable {
+struct ParameterConstraint:Codable,Equatable,Sendable {
     var required:Bool?=nil
     var maxLength:Int?=nil
     var minimum:Double?=nil
@@ -75,7 +75,7 @@ struct ParameterConstraint:Codable,Equatable {
     var step:Double?=nil
     var options:[String]?=nil
 }
-struct ParameterDefinition:Codable,Equatable,Identifiable {
+struct ParameterDefinition:Codable,Equatable,Identifiable,Sendable {
     var id:String
     var key:String
     var label:String
@@ -84,15 +84,15 @@ struct ParameterDefinition:Codable,Equatable,Identifiable {
     var allowsGlobal:Bool
     var constraint:ParameterConstraint
 }
-struct BindingSpec:Codable,Equatable {
+struct BindingSpec:Codable,Equatable,Sendable {
     var parameterID:String?
     var fallback:ParameterValue
 }
-enum SceneKind:String,Codable,CaseIterable,Identifiable {
+enum SceneKind:String,Codable,CaseIterable,Identifiable,Sendable {
     case rainWindow,metric,composition
     var id:String{rawValue}
 }
-struct RenderTemplate:Codable,Equatable {
+struct RenderTemplate:Codable,Equatable,Sendable {
     var kind:SceneKind
     var title:BindingSpec
     var metric:BindingSpec
@@ -104,7 +104,7 @@ struct RenderTemplate:Codable,Equatable {
     var animated:BindingSpec
     var composition:CompositionSpec?=nil
 }
-struct ComponentPackage:Codable,Equatable,Identifiable {
+struct ComponentPackage:Codable,Equatable,Identifiable,Sendable {
     var schemaVersion:Int
     var id:UUID
     var version:Int
@@ -114,7 +114,7 @@ struct ComponentPackage:Codable,Equatable,Identifiable {
     var template:RenderTemplate
     var poster:Data?=nil
 }
-struct InstanceRecord:Codable,Equatable,Identifiable {
+struct InstanceRecord:Codable,Equatable,Identifiable,Sendable {
     var id:UUID
     var packageID:UUID
     var name:String
@@ -139,7 +139,7 @@ struct ResolvedParameter:Identifiable,Equatable {
     let source:ParameterSource
     var id:String{definition.id}
 }
-struct PublicationRequest:Codable,Equatable {
+struct PublicationRequest:Codable,Equatable,Sendable {
     let instanceID:UUID
     let revision:Int
     let publicationID:UUID
@@ -147,7 +147,7 @@ struct PublicationRequest:Codable,Equatable {
     let sha256:String
     let stagedAt:Date
 }
-struct PublicationReceipt:Codable,Equatable {
+struct PublicationReceipt:Codable,Equatable,Sendable {
     let instanceID:UUID
     let revision:Int
     let publicationID:UUID
@@ -269,13 +269,13 @@ enum ComponentAnimalPreference:String,Codable,CaseIterable,Identifiable,Sendable
     var title:String{species?.label ?? "沿用组件"}
     var species:NativePetSpecies?{NativePetSpecies(rawValue:rawValue)}
 }
-enum ComponentMotionPreference:String,Codable,CaseIterable,Identifiable{
+enum ComponentMotionPreference:String,Codable,CaseIterable,Identifiable,Sendable {
     case automatic,still,preview,attentionPreview
     var id:String{rawValue}
     var title:String{switch self{case .automatic:return "自动";case .still:return "静态";case .preview:return "动作预览";case .attentionPreview:return "通用·注意/探察预览"}}
     var motion:DesktopPetMotion{DesktopPetMotion(rawValue:rawValue) ?? .automatic}
 }
-struct ComponentAppearance:Codable,Equatable{
+struct ComponentAppearance:Codable,Equatable,Sendable {
     var background:String?=nil
     var material:ComponentMaterialPreference = .ordinary
     var animal:ComponentAnimalPreference = .inherit
@@ -563,25 +563,25 @@ extension RenderPlan {
 
 // A flat, ordered, bounded layout IR. Each module has a stable UUID and no
 // executable code, file path, URL, remote asset, or recursive child tree.
-enum CompositionLayout:String,Codable,CaseIterable,Identifiable {
+enum CompositionLayout:String,Codable,CaseIterable,Identifiable,Sendable {
     case vertical,horizontal,grid,petScene
     var id:String{rawValue}
     var label:String{
         switch self{case .vertical:return "纵向";case .horizontal:return "横向（自动换行）";case .grid:return "双列";case .petScene:return "伙伴场景"}
     }
 }
-enum ModuleScale:String,Codable,CaseIterable,Identifiable {
+enum ModuleScale:String,Codable,CaseIterable,Identifiable,Sendable {
     case small,medium,large
     var id:String{rawValue}
     var label:String{switch self{case .small:return "小";case .medium:return "中";case .large:return "大"}}
 }
 /// Alignment inside an existing layout cell, not absolute position or z-order.
 /// Missing field preserves the original per-kind alignment in legacy packages.
-enum ModuleAlignment:String,Codable,CaseIterable {
+enum ModuleAlignment:String,Codable,CaseIterable,Sendable {
     case leading,center,trailing
     var label:String{switch self{case .leading:return "靠左";case .center:return "居中";case .trailing:return "靠右"}}
 }
-enum ModuleKind:String,Codable,CaseIterable,Identifiable {
+enum ModuleKind:String,Codable,CaseIterable,Identifiable,Sendable {
     case title,text,symbol,image,divider,space,linearProgress,ringProgress,date,weekday,clock,countdown
     case monthGrid,weekStrip,monthDots,sparkline,barChart,offDutyCountdown,earnedToday
     var id:String{rawValue}
@@ -611,11 +611,11 @@ enum ModuleKind:String,Codable,CaseIterable,Identifiable {
     }
     var supportsTint:Bool{self != .space && self != .image}
 }
-struct CompositionAppearance:Codable,Equatable {
+struct CompositionAppearance:Codable,Equatable,Sendable {
     var gradient:[BindingSpec]?=nil
     var cornerRadius:Double=20
 }
-struct ModuleSpec:Codable,Equatable,Identifiable {
+struct ModuleSpec:Codable,Equatable,Identifiable,Sendable {
     var id:UUID=UUID()
     var kind:ModuleKind
     var value:BindingSpec?=nil
@@ -649,7 +649,7 @@ struct ModuleSpec:Codable,Equatable,Identifiable {
         }
     }
 }
-struct CompositionSpec:Codable,Equatable {
+struct CompositionSpec:Codable,Equatable,Sendable {
     var layout:CompositionLayout = .vertical
     var spacing:Double = 6
     var appearance:CompositionAppearance?=nil
@@ -1417,13 +1417,13 @@ enum WidgetCompiler {
 // Read-only bundled examples have their own reserved, stable UUIDs. They
 // never share identities with editable/imported host instances, even when
 // names and visual designs match. No user data or mutable default fallback.
-struct CatalogRecord:Codable,Equatable {
+struct CatalogRecord:Codable,Equatable,Sendable {
     let packageID:UUID
     let packageName:String
     let instanceID:UUID
     let instanceName:String
 }
-struct BuiltinExample {
+struct BuiltinExample:Sendable {
     let package:ComponentPackage
     let instance:InstanceRecord
     var catalog:CatalogRecord {
@@ -1604,7 +1604,7 @@ enum PracticalTheme:String,CaseIterable,Identifiable {
         let saved=Set(days(values))
         return (-6...0).map{d in c.date(byAdding:.day,value:d,to:at).map{saved.contains(Self.dateKey($0,zone:zone))} ?? false}
     }
-    enum Action {case step(Int), add(String), toggle(Int), remove(Int), markToday}
+    enum Action:Sendable {case step(Int), add(String), toggle(Int), remove(Int), markToday}
     func delta(_ action:Action,values:[String:ParameterValue],at:Date,zone:TimeZone = .current)throws->[String:ParameterValue] {
         switch (self,action){
         case (.counter,.step(let s)):
@@ -1658,5 +1658,71 @@ enum PracticalTheme:String,CaseIterable,Identifiable {
         func b(_ v:ParameterValue)->BindingSpec{.init(parameterID:nil,fallback:v)}
         let e=b(.string("")),p=palette
         return .init(schemaVersion:1,id:UUID(),version:1,name:name,summary:hint,parameters:defs,template:.init(kind:.composition,title:b(.string(name)),metric:e,subtitle:e,footer:e,accent:b(.hexColor(p.1)),background:b(.hexColor(p.0)),intensity:b(.choice("medium")),animated:b(.flag(false)),composition:composition(name:name,values:[:],at:Date())))
+    }
+}
+
+/// The owner and base revision are captured from the component that opened
+/// the editor; JSON can never grant authority to write another component.
+struct WorkshopSaveAuthority: Equatable,Sendable {
+    let componentID: UUID
+    let instanceID: UUID
+    let baseVersion: Int
+    let baseDeclarationSHA:String
+
+    init(package:ComponentPackage,instanceID:UUID)throws{
+        self.init(componentID:package.id,instanceID:instanceID,baseVersion:package.version,
+            baseDeclarationSHA:WidgetCodec.sha256(try WidgetCodec.encodePackage(package)))
+    }
+    init(componentID:UUID,instanceID:UUID,baseVersion:Int,baseDeclarationSHA:String){
+        self.componentID=componentID;self.instanceID=instanceID;self.baseVersion=baseVersion
+        self.baseDeclarationSHA=baseDeclarationSHA
+    }
+    func checkDeclaration(_ proposed: ComponentPackage) throws {
+        guard proposed.id == componentID, proposed.version == baseVersion else {
+            throw HostError.conflict("编辑时不能更改组件 ID 或版本；草稿仍保留。")
+        }
+    }
+
+    // A draft can contain an invalid proposed edit, so validate only the
+    // editor's captured base against real durable state, never the draft JSON.
+    func validateDraftBase(in current:HostState)throws{
+        guard let package=current.package(componentID),package.version==baseVersion,
+              current.instance(instanceID)?.packageID==componentID else{
+            throw HostError.conflict("组件已删除、重新导入或版本已变化；请重开工作台，草稿不会覆盖。")
+        }
+        guard WidgetCodec.validSHA(baseDeclarationSHA),
+              WidgetCodec.sha256(try WidgetCodec.encodePackage(package))==baseDeclarationSHA else{
+            throw HostError.conflict("原始声明已变化，请重新打开工作台；草稿不会覆盖。")
+        }
+    }
+
+    // Pure candidate. Call inside HostRepository.update on its freshly
+    // loaded state, not on the preview snapshot. The instance ID also
+    // prevents a deleted package re-imported with the same UUID and V1
+    // from accepting an earlier editor's draft (ABA).
+    func applying(_ proposed: ComponentPackage, to current: HostState) throws -> HostState {
+        try checkDeclaration(proposed)
+        try SchemaValidator.package(proposed)
+        guard let j = current.packages.firstIndex(where: { $0.id == componentID }),
+              current.packages[j].version == baseVersion, baseVersion < 999_999,
+              let i = current.instances.firstIndex(where: { $0.id == instanceID && $0.packageID == componentID })
+        else { throw HostError.conflict("组件已删除、重新导入或版本已变化；请重开工作台，草稿仍保留。") }
+        guard WidgetCodec.validSHA(baseDeclarationSHA),
+              WidgetCodec.sha256(try WidgetCodec.encodePackage(current.packages[j])) == baseDeclarationSHA
+        else{throw HostError.conflict("原始声明已变化，请重新打开工作台；草稿仍保留。")}
+        if current.packages[j] == proposed { return current }
+        guard current.availableName(proposed.name, except: componentID) == proposed.name else {
+            throw HostError.conflict("组件名称重复")
+        }
+        var candidate = current
+        var next = proposed
+        next.version = baseVersion + 1
+        candidate.packages[j] = next
+        candidate.instances[i].name = next.name
+        candidate.pending = nil
+        // Keep existing work/privacy semantics: a declaration that would
+        // orphan local settings is rejected rather than deleting data.
+        try candidate.validate()
+        return candidate
     }
 }

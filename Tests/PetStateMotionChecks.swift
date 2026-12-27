@@ -21,15 +21,17 @@ import Foundation
         expect("legacy afterwork not mistakenly walking",NativePetSpecies.penguin.stateAction(title:"放松时间",metric:"下班啦",subtitle:"游戏和休息",at:at(1100),weather:nil) == .penguinRest)
         expect("legacy evening turns into night sleep",NativePetSpecies.penguin.stateAction(title:"放松时间",metric:"下班啦",subtitle:"游戏和休息",at:at(1410),weather:nil) == .penguinSleep)
         expect("legacy unknown weather never invents rain",NativePetSpecies.otter.stateAction(title:"天气",metric:"示例",subtitle:"小雨",at:at(1100),weather:nil) == .otterUnknown && !NativePetAction.otterUnknown.hasMotionGlyph)
-        let salaryActors:[(NativePetSpecies,NativePetAction)] = [(.rabbit,.rabbitSalary),(.penguin,.penguinSalary),(.otter,.otterSalary),(.snake,.snakeSalary),(.monkey,.monkeySalary),(.rat,.ratSalary),(.horse,.horseSalary),(.dog,.dogSalary),(.rooster,.roosterSalary),(.dragon,.dragonSalary),(.goat,.goatSalary)]
+        let salaryActors:[(NativePetSpecies,NativePetAction)] = [(.rabbit,.rabbitSalary),(.penguin,.penguinSalary),(.otter,.otterSalary),(.snake,.snakeSalary),(.monkey,.monkeySalary),(.rat,.ratSalary),(.horse,.horseSalary),(.dog,.dogSalary),(.rooster,.roosterSalary),(.dragon,.dragonSalary),(.goat,.goatSalary),(.ox,.oxSalary)]
         for (actor,action) in salaryActors {
             expect("salary actor exact approved clip "+actor.rawValue,actor.stateAction(kind:.earnedToday,phase:.working,at:at(600)) == action && action.species == actor)
             for phase in [WorkPhase.beforeWork,.afterWork,.onBreak,.dayOff,.unknown] {
-                expect("no false salary celebration "+actor.rawValue+" "+phase.rawValue,actor.stateAction(kind:.earnedToday,phase:phase,at:at(600)) == nil)
+                let actual=actor.stateAction(kind:.earnedToday,phase:phase,at:at(600))
+                let allowed:NativePetAction? = actor == .rabbit && (phase == .dayOff || phase == .afterWork) ? .rabbitGame:actor == .rabbit && phase == .unknown ? .rabbitHop:nil
+                expect("no false salary celebration "+actor.rawValue+" "+phase.rawValue,actual == allowed && actual != action)
             }
         }
         expect("only matched off-duty animation during scheduled working",NativePetSpecies.otter.stateAction(kind:.offDutyCountdown,phase:.working,at:at(600)) == .otterAnticipate && NativePetSpecies.otter.stateAction(kind:.offDutyCountdown,phase:.afterWork,at:at(1100)) == nil)
-        expect("unsupported animal stays static",NativePetSpecies.ox.stateAction(kind:.earnedToday,phase:.working,at:at(600)) == nil)
+        expect("unsupported animal stays static",NativePetSpecies.tiger.stateAction(kind:.earnedToday,phase:.working,at:at(600)) == nil)
         expect("generic motions only explicit preview",NativePetSpecies.rabbit.explicitGenericPreview == .rabbitHop && NativePetSpecies.dog.explicitGenericPreview == .dogWalk && NativePetSpecies.rabbit.stateAction(kind:.offDutyCountdown,phase:.working,at:at(600)) == nil)
         expect("rain absent for unknown weather replacement",NativePetSpecies.penguin.replacementAction(original:.otter,title:"天气",metric:"未知",subtitle:"下雨示例",at:at(600),weather:nil) == nil)
         expect("new rain route uses proven three intensity masks",NativePetAction.penguinRain.drawsRain && !NativePetAction.penguinSalary.drawsRain)
@@ -40,10 +42,86 @@ import Foundation
         expect("typed generic preview never falls back to different payout",DesktopPetMotion.attentionPreview.selectedAction(species:.snake,scene:.snakeSalary,automatic:.snakeSalary) == .snakeAttention && DesktopPetMotion.attentionPreview.selectedAction(species:.dragon,scene:.dragonSalary,automatic:.dragonSalary) == nil)
         expect("unrecognized/nonplush art cannot animate attention preview",DesktopPetMotion.attentionPreview.selectedAction(species:nil,scene:.snakeSalary,automatic:.snakeSalary) == nil)
         expect("automatic stays tied to actual state",DesktopPetMotion.automatic.selectedAction(species:.snake,scene:.snakeAttention,automatic:nil) == nil)
+        expect("Ox salary preview uses approved S01; automatic state remains truthful",NativePetSpecies.ox.explicitScenePreview(kind:.earnedToday,at:at(600)) == .oxSalary && NativePetSpecies.ox.explicitLegacyScenePreview(original:.pig,at:at(600)) == .oxSalary && NativePetSpecies.ox.stateAction(kind:.offDutyCountdown,phase:.working,at:at(600)) == nil && NativePetSpecies.ox.explicitAttentionPreview == nil)
+        expect("Ox does not play payout from untrusted legacy text",NativePetSpecies.ox.replacementAction(original:.pig,title:"工资",metric:"",subtitle:"上班",at:at(600),weather:nil) == nil)
         let order:[NativePetAction]=[.otterSun,.otterCloud,.otter,.otterSnow,.otterWind,.otterNight,.otterUnknown]
         expect("all six distinct weather actions and neutral fallback",WeatherScene.allCases.map(NativePetAction.weatherScene)==order)
         expect("three verified rain masks distinct",WeatherRainLevel.light.nativeMotionFont=="PetRainLight-Regular" && WeatherRainLevel.medium.nativeMotionFont=="PetRainFast-Regular" && WeatherRainLevel.heavy.nativeMotionFont=="PetRainHeavy-Regular" && WeatherRainLevel.none.nativeMotionFont==nil)
         let profile=LocalWorkProfile(weekdays:[1,2,3,4,5],seasons:[.init(month:1,day:1,segments:[.init(start:540,end:720),.init(start:780,end:1020)])])
+        // S02 is a true final shift anticipation, never just "working".
+        let monday=try CivilDay(2026,12,28).midnight
+        func workAt(_ minute:Int,_ second:Int=0)->Date {monday.addingTimeInterval(Double(minute*60+second))}
+        let weekday=try WorkReadout.make(profile:profile,monthlyPay:nil,needsPay:false,at:monday)!
+        func rabbit(_ value:WorkReadout,_ date:Date)->NativePetAction? {
+            let reading=value.reading(at:date)
+            return NativePetSpecies.rabbit.stateAction(kind:.offDutyCountdown,phase:reading?.phase,at:date,scheduledEnd:reading?.stops)
+        }
+        expect("Rabbit far from final stop stays still",rabbit(weekday,workAt(600)) == nil && rabbit(weekday,workAt(989,59)) == nil)
+        expect("Rabbit final 30 minute boundary exact inclusive",rabbit(weekday,workAt(990)) == .rabbitAnticipate && rabbit(weekday,workAt(1019,59)) == .rabbitAnticipate)
+        expect("Rabbit shift-end exactly swaps anticipation for leisure",rabbit(weekday,workAt(1020)) == .rabbitGame && rabbit(weekday,workAt(1021)) == .rabbitGame)
+        expect("Rabbit before shift or lunch remains still",rabbit(weekday,workAt(480)) == nil && rabbit(weekday,workAt(750)) == nil)
+        expect("Rabbit missing final stop cannot invent anticipation",NativePetSpecies.rabbit.stateAction(kind:.offDutyCountdown,phase:.working,at:workAt(1019)) == nil)
+        expect("Rabbit unknown, before work and break ignore otherwise valid stop",([WorkPhase.beforeWork,.onBreak].allSatisfy{NativePetSpecies.rabbit.stateAction(kind:.offDutyCountdown,phase:$0,at:workAt(1000),scheduledEnd:workAt(1020)) == nil}))
+        expect("Rabbit actual future shift end private readout selects exact scene only",NativePetSpecies.rabbit.stateAction(kind:.earnedToday,phase:.working,at:workAt(1000),scheduledEnd:workAt(1020)) == .rabbitSalary)
+        expect("Rabbit explicit countdown preview is distinct from generic hop and pay",NativePetSpecies.rabbit.explicitScenePreview(kind:.offDutyCountdown,at:workAt(480)) == .rabbitAnticipate && NativePetSpecies.rabbit.explicitLegacyScenePreview(original:.penguin,at:workAt(480)) == .rabbitAnticipate && NativePetSpecies.rabbit.explicitGenericPreview == .rabbitHop && NativePetSpecies.rabbit.explicitScenePreview(kind:.earnedToday,at:workAt(480)) == .rabbitSalary)
+        expect("Rabbit editable countdown labels never switch live animation",NativePetSpecies.rabbit.replacementAction(original:.penguin,title:"马上下班",metric:"01:00",subtitle:"工作中",at:workAt(1000),weather:nil) == nil)
+        let overtimeProfile=LocalWorkProfile(weekdays:[1,2,3,4,5],seasons:profile.seasons,overrides:[.init(date:"2026-12-28",working:true,overtimeSegments:[.init(start:1020,end:1140)])])
+        let overtime=try WorkReadout.make(profile:overtimeProfile,monthlyPay:nil,needsPay:false,at:monday)!
+        expect("Final actual end includes approved overtime, not normal shift end",overtime.reading(at:workAt(1019))?.stops==workAt(1140) && rabbit(overtime,workAt(1000)) == nil && rabbit(overtime,workAt(1109,59)) == nil)
+        expect("Rabbit anticipates actual overtime final 30 min",rabbit(overtime,workAt(1110)) == .rabbitAnticipate && rabbit(overtime,workAt(1139,59)) == .rabbitAnticipate && rabbit(overtime,workAt(1140)) == .rabbitGame)
+        let candidates=NativePetStateTimeline.rabbitAnticipationBoundaries(weekday,after:workAt(989,59))
+        expect("Rabbit exact threshold is preplanned from actual readout",candidates.first==workAt(990) && candidates.contains(workAt(1440+990)) && candidates.count<=3)
+        expect("Rabbit threshold respects caller's smaller evaluation horizon",NativePetStateTimeline.rabbitAnticipationBoundaries(weekday,after:workAt(960),horizon:workAt(989)).isEmpty)
+        expect("Rabbit cross-midnight candidate is next day not stale previous shift",NativePetStateTimeline.rabbitAnticipationBoundaries(weekday,after:workAt(1439)).first==workAt(1440+990))
+        expect("Rabbit candidate honors strict future and hard 36h horizon",NativePetStateTimeline.rabbitAnticipationBoundaries(weekday,after:workAt(990),horizon:workAt(4000)).allSatisfy{$0>workAt(990) && $0<=workAt(990).addingTimeInterval(36*3600)})
+        expect("Overtime preplanned threshold follows later final shift end",NativePetStateTimeline.rabbitAnticipationBoundaries(overtime,after:workAt(980)).first==workAt(1110))
+        let splitProfile=LocalWorkProfile(weekdays:[1,2,3,4,5],seasons:[.init(month:1,day:1,segments:[.init(start:540,end:720),.init(start:1005,end:1020)])])
+        let split=try WorkReadout.make(profile:splitProfile,monthlyPay:nil,needsPay:false,at:monday)!
+        expect("Rabbit 30-minute threshold during break is not an anticipated shift",split.reading(at:workAt(990))?.phase == .onBreak && rabbit(split,workAt(990)) == nil && !NativePetStateTimeline.rabbitAnticipationBoundaries(split,after:workAt(980),horizon:workAt(1020)).contains(workAt(990)))
+        expect("Original short final segment start remains available and eligible",NativePetTimeline.upcoming(split,after:workAt(980)).contains(workAt(1005)) && rabbit(split,workAt(1005)) == .rabbitAnticipate)
+        expect("Existing pig penguin otter route is untouched by Rabbit scheduledEnd parameter",NativePetSpecies.pig.stateAction(kind:.earnedToday,phase:.working,at:workAt(600),scheduledEnd:workAt(1020)) == .pig && NativePetSpecies.penguin.stateAction(kind:.offDutyCountdown,phase:.working,at:workAt(600),scheduledEnd:workAt(1020)) == .penguinStep && NativePetSpecies.otter.stateAction(kind:.offDutyCountdown,phase:.working,at:workAt(600),scheduledEnd:workAt(1020)) == .otterAnticipate)
+        // S03 is an approved waking-hours home-gaming gesture, not a
+        // salary, anticipation, break, unknown, or sleep animation.
+        expect("Rabbit game identifies its unique native action",NativePetAction.rabbitGame.species == .rabbit && NativePetAction.rabbitGame.font == "PetPoseRabbitGame-Regular" && NativePetAction.rabbitGame.still == "PetStillRabbitGame" && !NativePetAction.rabbitGame.drawsRain)
+        for minute in [0,509,510,600,750,1020,1409,1410,1439] {
+            for phase in [WorkPhase.afterWork,.dayOff] {
+                let awake=minute>=510 && minute<1410
+                let value=NativePetSpecies.rabbit.stateAction(kind:.offDutyCountdown,phase:phase,at:workAt(minute))
+                expect("Rabbit real waking leisure phase and exact sleep cutoff",value == (awake ? .rabbitGame:nil))
+                let preview=NativePetSpecies.rabbit.explicitScenePreview(kind:.offDutyCountdown,at:workAt(minute),phase:phase)
+                expect("Rabbit scene preview chooses known leisure only when awake",preview == (awake ? .rabbitGame:.rabbitAnticipate))
+                expect("Rabbit work earnings independent of off-duty visual",NativePetSpecies.rabbit.stateAction(kind:.earnedToday,phase:phase,at:workAt(minute)) == (awake ? .rabbitGame:nil))
+            }
+            for phase:WorkPhase? in [nil,.unknown,.beforeWork,.onBreak,.working] {
+                expect("Rabbit game never claims missing, break, prework or work",NativePetSpecies.rabbit.stateAction(kind:.offDutyCountdown,phase:phase,at:workAt(minute)) != .rabbitGame)
+                expect("Rabbit preview preserves established S02 on nonleisure",NativePetSpecies.rabbit.explicitScenePreview(kind:.offDutyCountdown,at:workAt(minute),phase:phase) == .rabbitAnticipate)
+            }
+        }
+        expect("Actual workday leisure starts only at end of final shift",weekday.reading(at:workAt(1019,59))?.phase == .working && rabbit(weekday,workAt(1019,59)) == .rabbitAnticipate && weekday.reading(at:workAt(1020))?.phase == .afterWork && rabbit(weekday,workAt(1020)) == .rabbitGame)
+        expect("Actual overtime blocks leisure till the real stop",rabbit(overtime,workAt(1020)) != .rabbitGame && rabbit(overtime,workAt(1139,59)) == .rabbitAnticipate && rabbit(overtime,workAt(1140)) == .rabbitGame)
+        expect("Actual weekday sleep cutoff returns to the original static animal",rabbit(weekday,workAt(1409,59)) == .rabbitGame && rabbit(weekday,workAt(1410)) == nil)
+        let saturday=try CivilDay(2027,1,2).midnight
+        let weekend=try WorkReadout.make(profile:profile,monthlyPay:nil,needsPay:false,at:saturday)!
+        let wake=saturday.addingTimeInterval(510*60)
+        expect("Actual scheduled day off starts leisure precisely at waking boundary",weekend.reading(at:wake)?.phase == .dayOff && rabbit(weekend,wake.addingTimeInterval(-1)) == nil && rabbit(weekend,wake) == .rabbitGame)
+        expect("Unknown day off is never asserted from editable legacy title",NativePetSpecies.rabbit.replacementAction(original:.penguin,title:"下班啦",metric:"",subtitle:"玩掌机",at:workAt(1100),weather:nil) == nil)
+        expect("Typed explicit game demonstration does not modify actual work state",DesktopPetMotion.preview.selectedAction(species:.rabbit,scene:.rabbitGame,automatic:nil) == .rabbitGame && DesktopPetMotion.automatic.selectedAction(species:.rabbit,scene:.rabbitGame,automatic:nil) == nil && DesktopPetMotion.still.selectedAction(species:.rabbit,scene:.rabbitGame,automatic:.rabbitGame) == nil)
+        expect("Legacy preview retains S02; attention never falls through to game",NativePetSpecies.rabbit.explicitLegacyScenePreview(original:.penguin,at:workAt(1100)) == .rabbitAnticipate && DesktopPetMotion.attentionPreview.selectedAction(species:.rabbit,scene:.rabbitGame,automatic:.rabbitGame) == nil)
+        expect("Existing penguin game and pig rest behavior remain unchanged",NativePetSpecies.penguin.stateAction(kind:.offDutyCountdown,phase:.afterWork,at:workAt(1100)) == .penguinRest && NativePetSpecies.pig.stateAction(kind:.earnedToday,phase:.afterWork,at:workAt(1100)) == .pigNap)
+        for kind:ModuleKind in [.earnedToday,.offDutyCountdown] {
+            for phase:WorkPhase? in [nil,.unknown] {
+                for minute in [509,510,600,1409,1410] {
+                    let neutral:NativePetAction? = minute>=510 && minute<1410 ? .rabbitHop:nil
+                    expect("missing schedule gets only neutral awake gesture",NativePetSpecies.rabbit.stateAction(kind:kind,phase:phase,at:workAt(minute)) == neutral)
+                }
+            }
+        }
+        expect("S02 scheduled in real countdown but not salary plan",
+            NativePetStateTimeline.schedule(weekday,after:workAt(989,59),rabbitCountdown:true).boundaries.contains(workAt(990)) &&
+            !NativePetStateTimeline.schedule(weekday,after:workAt(989,59)).boundaries.contains(workAt(990)))
+        expect("unrelated modules and unknown other animals retain static",
+            NativePetSpecies.rabbit.stateAction(kind:.text,phase:nil,at:workAt(600)) == nil &&
+            NativePetSpecies.ox.stateAction(kind:.earnedToday,phase:nil,at:workAt(600)) == nil)
         let readout=try WorkReadout.make(profile:profile,monthlyPay:nil,needsPay:false,at:day)!
         let plan=NativePetStateTimeline.upcoming(readout,after:at(300))
         expect("preplanned sleep transitions",plan.contains(at(510)) && plan.contains(at(1410)) && plan.count<=12 && plan==plan.sorted())
@@ -80,6 +158,23 @@ import Foundation
             expect("shared pet/rain preview permission",got == (allowed && available && !reduced && (!low || preview)))
         }}}}}
 
+        if CommandLine.arguments.count>1 {
+            let root=URL(fileURLWithPath:CommandLine.arguments[1])
+            for source in NativePetSpecies.allCases {
+                for style in ["Plush","Pixel","Anime"] {
+                    let path=root.appendingPathComponent(style).appendingPathComponent(source.rawValue.capitalized+".png")
+                    let image=try Data(contentsOf:path)
+                    for destination:NativePetSpecies in [.rabbit,.ox] {
+                        let art=NativeCompanionCatalog.choice(image:image,requested:destination)
+                        expect("exact source style gates new motion for "+source.rawValue+style,
+                            art.motionSpecies == (style=="Plush" ? destination:nil))
+                        if destination != source {
+                            expect("replacement does not change approved style",art.replacement?.finish.rawValue==style)
+                        }
+                    }
+                }
+            }
+        }
         for action in NativePetAction.allCases {
             for (w,h,header) in [(153.0,153.0,43.0),(169,169,51),(344,169,0),(344,356,67)] {
                 let rw=header==0 ? w*0.54:w,rh=h-header

@@ -37,7 +37,7 @@ xcrun swiftc -swift-version 5 Shared/WeatherReadout.swift App/HostWeatherPreview
 "$WORK/weather-preview"
 
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift Shared/WidgetCache.swift Tests/PetStateMotionChecks.swift -o "$WORK/petstates"
-"$WORK/petstates"
+"$WORK/petstates" "$PWD/App/Resources/AnimalAssets"
 "$WORK/weather"
 
 

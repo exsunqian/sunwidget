@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.7.0 (Build 43) — bulk management in the widget library
+## 0.7.0 (Build 43) — library management and approved plush motions
+- Integrate the previously approved nine-pose ox salary sequence, rabbit countdown anticipation and seated after-work game. Preserve the eight-pose neutral rabbit hop and all older assets. No new drawings, sleep sequence or S04. Plush motion follows actual valid work state; missing schedules and unavailable data are not converted to invented earnings or working time. [State table and raster verification](docs/BUILD43-MOTION-ACCEPTANCE.md).
+- Simplify the small salary card around current status and amount. Preserve real pay and month-to-date data, missing-configuration states, original artwork placement and existing larger-family layout; no placeholder zero or inferred wage. [Small-card rendering QA](docs/COMPACT-SALARY-CARD-43.md).
 - Open **管理**, choose **全选自建** or sweep across individual cards, then **删除 → 确认删除**. Built-ins stay visible and protected. Start on a selected card to deselect; scroll vertically to browse. Cancel exits without changes. The original deck, mixed sizes, Reduce Motion and single-delete shortcut remain available.
 - Validate all selected identities and capacity together on the existing serial queue. Each successful removal retains its own durable deletion record. If a removal fails, show what was actually deleted and keep the failed and remaining items selectable. This is not a guarantee that iOS already removed a desktop snapshot.
 - [Library management QA](docs/BUILD43-LIBRARY-QA.md): 24 durability and safety checks; 3 iOS 27.3 simulator interaction tests; physical-device/desktop receipt is a separate acceptance step.

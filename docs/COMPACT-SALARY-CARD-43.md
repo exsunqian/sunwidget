@@ -1,0 +1,7 @@
+# 43 · Small salary card
+
+For a small square pet salary scene (canvas width ≤230pt), keep the original artwork region and the same native clock, geometry, currency formatter, privacy-sensitive marking and values. In the existing data slot, center only the rounded amount and a short state. Do not draw a title, icon, monthly amount or timestamp in this slot. The month calculation is untouched; accessibility still exposes estimation, state, monthly amount when known and the timestamp. The App keeps its detailed values. Missing schedule/salary each produce a single actionable prompt; neither displays a fictitious zero. On a known rest day the real computed zero remains visible.
+
+Countdown, medium/wide and large pet layouts keep their prior hierarchy. In unrelated compact composition rows, a non-nil monthly value no longer forces a detail note into a cell that cannot fit it.
+
+The screenshot fixture is not part of either production target. Use Tests/UIHarness/CompactSalaryShots.swift as the App entry in a disposable simulator checkout to exercise **NativeRenderView (.widget)** with the built-in salary card, synthetic work/holiday snapshots, no snapshot and a large amount. Select still for a stable pose comparison. A 158pt square rendered on the booted iOS 27.3 simulator showed the working and day-off amount/status pairs, just the schedule prompt when missing, and the entire multi-million currency value without truncation. This is not a measured live WidgetKit refresh or an iPhone installation.

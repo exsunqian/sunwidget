@@ -143,9 +143,21 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
         }
         if let c=current.plan?.composition,c.layout == .petScene,c.modules.count==2,
            let animal=NativeCompanionCatalog.choice(image:c.modules[1].image,requested:current.animal.species).motionSpecies,
-           ((animal == .penguin && c.modules[0].kind == .offDutyCountdown) || (animal == .pig && c.modules[0].kind == .earnedToday)),
-           let readout=c.workReadout{
-            let schedule=NativePetStateTimeline.schedule(readout,after:current.date)
+           ((animal == .penguin && c.modules[0].kind == .offDutyCountdown) ||
+            (animal == .pig && c.modules[0].kind == .earnedToday) ||
+            (animal == .rabbit && [.offDutyCountdown,.earnedToday].contains(c.modules[0].kind)) ||
+            (animal == .ox && c.modules[0].kind == .earnedToday)) {
+            guard let readout=c.workReadout else{
+                if animal == .rabbit && current.petMotion == .automatic {
+                    let boundaries=NativePetStateTimeline.restBoundaries(after:current.date)
+                    // Idle rabbit is not a substitute schedule. Just wake at
+                    // sleep/wake boundaries, without polling or minting pay.
+                    return Timeline(entries:[current]+boundaries.map{current.at($0)},policy:.atEnd)
+                }
+                return Timeline(entries:[current],policy:.never)
+            }
+            let schedule=NativePetStateTimeline.schedule(readout,after:current.date,
+                rabbitCountdown:animal == .rabbit && c.modules[0].kind == .offDutyCountdown)
             let boundaries=schedule.boundaries
             if c.modules[0].kind == .earnedToday,let refresh=CompositionClock.nextRefresh(c,after:current.date){
                 let window=schedule.salaryWindow(refresh:refresh)

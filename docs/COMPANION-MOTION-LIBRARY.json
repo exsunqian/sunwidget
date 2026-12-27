@@ -1986,5 +1986,1185 @@
         }
       ]
     }
+  },
+  "OxSalary": {
+    "animalID": "Ox",
+    "actionID": "S01",
+    "style": "Plush",
+    "uniquePoseCount": 9,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      0,
+      1,
+      1,
+      2,
+      3,
+      4,
+      4,
+      5,
+      5,
+      6,
+      6,
+      7,
+      7,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8
+    ],
+    "cyclesPer2Seconds": 1,
+    "sourceDurationsMS": [
+      220,
+      160,
+      140,
+      140,
+      160,
+      240,
+      180,
+      170,
+      390
+    ],
+    "sourceSHA256": [
+      "f6fd48053435d51bf635ff7c782024de6bd73fa056be8f3fc50fd9db5cebc23c",
+      "a3b4f46043765f7bcd66c1f04f745c625e223ad9e9c13f8febd80c0ec1bb0fcd",
+      "06fd9a6c4c64e802e884330f1f9c22466bb69921016970b7ad6866ea0ac91d29",
+      "cbe592ef42f26cf0d7571f703f1e2fab80d352dcd513c1e4105c7cde9970de86",
+      "acef276b795c7f6455c7342e50b4cc17b2a896ace368d18cc2f6434b06ec59d4",
+      "7a431521d53301501f63c8d2f15bc14606d4c35a84bb387b4a06f63918abc933",
+      "6a879f9ec421b27d218f5367765fcf8c84d5cdd78307968e32f65581f76cd2e1",
+      "749d27be3dbd72e2aa8df73232902d30f5500a11a66391788d2c869f0bb33982",
+      "c933fb90a1007d78d7d0f637b33cdb71a8948572d6e58e43f320150c32df2318"
+    ],
+    "glyphPoseSHA256": [
+      "e84e12a75db549c650c76a36e1021c593bd20806186dccca7d0092d47036623e",
+      "22e9c99693a30517002be743045973b5302da124071a7812e782c509874df8d2",
+      "f6c58f4e675d3f0484f67f5c4269fc2676b7dae6f31e1fe98f3e23bc139a8ac7",
+      "f9d1ca4c755974e2a099ef91069b9fd913fcd825dc33837b4e4bca566177e7fd",
+      "c92b14e2dc48d21ad49c90f43205b2b182005e7c6695b83448b68f109198a0ce",
+      "6f3d9aacd7ee2e1531393e24a811c3af858e909b26dbc08785ec9802bf66f168",
+      "8f60d1801694a5870a79f60d8c81c7ca40898bbffaa90bfcd2029024e23c3376",
+      "fcd52aa4ff9064e86bbc950233d80c3769818b3994362e7458f8a5062b532ba5",
+      "fb73fffa1a4b5299b034697eff8ea247ea6b888cf0b177cd85a0629f856b900b"
+    ],
+    "fullBounds": [
+      13,
+      4,
+      159,
+      147
+    ],
+    "bodyBounds": [
+      13,
+      4,
+      149,
+      147
+    ],
+    "sourceEventMetadata": [
+      {
+        "frame": 1,
+        "duration_ms": 220,
+        "event": "待币·高处落下",
+        "coin_center": [
+          351,
+          31
+        ],
+        "coin_visible": "full",
+        "sparks": [],
+        "sha256": "f6fd48053435d51bf635ff7c782024de6bd73fa056be8f3fc50fd9db5cebc23c",
+        "edge_max_alpha": 0
+      },
+      {
+        "frame": 2,
+        "duration_ms": 160,
+        "event": "低头期待",
+        "coin_center": [
+          360,
+          83
+        ],
+        "coin_visible": "full",
+        "sparks": [],
+        "sha256": "a3b4f46043765f7bcd66c1f04f745c625e223ad9e9c13f8febd80c0ec1bb0fcd",
+        "edge_max_alpha": 0
+      },
+      {
+        "frame": 3,
+        "duration_ms": 140,
+        "event": "抬前蹄·金币继续落",
+        "coin_center": [
+          349,
+          170
+        ],
+        "coin_visible": "full",
+        "sparks": [],
+        "sha256": "06fd9a6c4c64e802e884330f1f9c22466bb69921016970b7ad6866ea0ac91d29",
+        "edge_max_alpha": 0
+      },
+      {
+        "frame": 4,
+        "duration_ms": 140,
+        "event": "前蹄落稳·进入袋上方",
+        "coin_center": [
+          297,
+          218
+        ],
+        "coin_visible": "full",
+        "sparks": [],
+        "sha256": "cbe592ef42f26cf0d7571f703f1e2fab80d352dcd513c1e4105c7cde9970de86",
+        "edge_max_alpha": 0
+      },
+      {
+        "frame": 5,
+        "duration_ms": 160,
+        "event": "硬币仅露在真实袋口",
+        "coin_center": [
+          269,
+          246
+        ],
+        "coin_visible": "partially occluded by actual purse lip",
+        "sparks": [],
+        "sha256": "acef276b795c7f6455c7342e50b4cc17b2a896ace368d18cc2f6434b06ec59d4",
+        "edge_max_alpha": 0
+      },
+      {
+        "frame": 6,
+        "duration_ms": 240,
+        "event": "完全入袋·双侧喜悦光",
+        "coin_center": null,
+        "coin_visible": "none",
+        "sparks": [
+          [
+            77,
+            51,
+            12,
+            1
+          ],
+          [
+            356,
+            59,
+            11,
+            1
+          ]
+        ],
+        "sha256": "7a431521d53301501f63c8d2f15bc14606d4c35a84bb387b4a06f63918abc933",
+        "edge_max_alpha": 0
+      },
+      {
+        "frame": 7,
+        "duration_ms": 180,
+        "event": "愉快抬头·光减弱",
+        "coin_center": null,
+        "coin_visible": "none",
+        "sparks": [
+          [
+            65,
+            43,
+            9,
+            0.55
+          ],
+          [
+            364,
+            49,
+            8,
+            0.5
+          ]
+        ],
+        "sha256": "6a879f9ec421b27d218f5367765fcf8c84d5cdd78307968e32f65581f76cd2e1",
+        "edge_max_alpha": 0
+      },
+      {
+        "frame": 8,
+        "duration_ms": 170,
+        "event": "站稳·余光淡去",
+        "coin_center": null,
+        "coin_visible": "none",
+        "sparks": [
+          [
+            60,
+            36,
+            5,
+            0.16
+          ],
+          [
+            369,
+            42,
+            4,
+            0.13
+          ]
+        ],
+        "sha256": "749d27be3dbd72e2aa8df73232902d30f5500a11a66391788d2c869f0bb33982",
+        "edge_max_alpha": 0
+      },
+      {
+        "frame": 9,
+        "duration_ms": 390,
+        "event": "轻松待机",
+        "coin_center": null,
+        "coin_visible": "none",
+        "sparks": [],
+        "sha256": "c933fb90a1007d78d7d0f637b33cdb71a8948572d6e58e43f320150c32df2318",
+        "edge_max_alpha": 0
+      }
+    ],
+    "method": "Approved nine whole independently drawn frames; one uniform full-canvas downsample, source timing preserved in 100ms slots; no redraw, tween, or body-layer transform. Three alpha=1 pixels at right edge of runtime F02 removed on independent reviewer instruction, RGB and all visible pixels unchanged.",
+    "files": {
+      "PetPoseOxSalary-Regular.ttf": {
+        "bytes": 1032160,
+        "sha256": "81dda4949fd33750076d15fa64b14ec2cc4ea2e58c8b60d93b7717e290ace650"
+      },
+      "PetStillOxSalary.png": {
+        "bytes": 34894,
+        "sha256": "e84e12a75db549c650c76a36e1021c593bd20806186dccca7d0092d47036623e"
+      }
+    },
+    "sourceDurationMS": 1800,
+    "independentOriginalPoses": 9,
+    "newlyDrawnAnimalPoses": 9,
+    "reviewerApproved": true,
+    "reviewOrigin": "User affirmed the original nine independently drawn complete poses; independent artistic review passed V2; only second-frame coin trajectory revised; source frame SHA verified against independent review.",
+    "approvedIntakeSHA256": "2773c6c4d968d8f195426f1dcebc3813de6988d3a0dbaef776e4d10be9b9c552",
+    "independentReviewEvidenceSHA256": "b7b940d69587b0442159f8904007162eab83384db0c2fd29c9b2c03e8b2e8d41",
+    "deploymentTarget": "widgetExtensionOnly",
+    "runtimeMatteRepair": {
+      "method": "Only F02 rightmost column three alpha=1 LANCZOS fringe pixels; raw RGB and alpha>=8 RGBA unchanged, source384 original SHA retained. bodyBounds measured independently from unoccluded body-only Pose384 union, fullBounds from all final 160px composed runtime cels.",
+      "frames": [
+        {
+          "pose": 1,
+          "original160SHA256": "e84e12a75db549c650c76a36e1021c593bd20806186dccca7d0092d47036623e",
+          "derived160SHA256": "e84e12a75db549c650c76a36e1021c593bd20806186dccca7d0092d47036623e",
+          "bodyBounds": [
+            17,
+            7,
+            143,
+            147
+          ],
+          "fullBounds": [
+            17,
+            5,
+            157,
+            147
+          ],
+          "trimmedOutsideColumnAlpha1": 0,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "sourceOriginalSHA256": "f6fd48053435d51bf635ff7c782024de6bd73fa056be8f3fc50fd9db5cebc23c"
+        },
+        {
+          "pose": 2,
+          "original160SHA256": "37690ca8533a592524e2b9a1c318eb632ab774943415d11855024301336489c7",
+          "derived160SHA256": "22e9c99693a30517002be743045973b5302da124071a7812e782c509874df8d2",
+          "bodyBounds": [
+            16,
+            13,
+            149,
+            147
+          ],
+          "fullBounds": [
+            16,
+            13,
+            159,
+            147
+          ],
+          "trimmedOutsideColumnAlpha1": 3,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "sourceOriginalSHA256": "a3b4f46043765f7bcd66c1f04f745c625e223ad9e9c13f8febd80c0ec1bb0fcd"
+        },
+        {
+          "pose": 3,
+          "original160SHA256": "f6c58f4e675d3f0484f67f5c4269fc2676b7dae6f31e1fe98f3e23bc139a8ac7",
+          "derived160SHA256": "f6c58f4e675d3f0484f67f5c4269fc2676b7dae6f31e1fe98f3e23bc139a8ac7",
+          "bodyBounds": [
+            15,
+            8,
+            145,
+            147
+          ],
+          "fullBounds": [
+            15,
+            8,
+            156,
+            147
+          ],
+          "trimmedOutsideColumnAlpha1": 0,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "sourceOriginalSHA256": "06fd9a6c4c64e802e884330f1f9c22466bb69921016970b7ad6866ea0ac91d29"
+        },
+        {
+          "pose": 4,
+          "original160SHA256": "f9d1ca4c755974e2a099ef91069b9fd913fcd825dc33837b4e4bca566177e7fd",
+          "derived160SHA256": "f9d1ca4c755974e2a099ef91069b9fd913fcd825dc33837b4e4bca566177e7fd",
+          "bodyBounds": [
+            18,
+            6,
+            147,
+            147
+          ],
+          "fullBounds": [
+            18,
+            6,
+            147,
+            147
+          ],
+          "trimmedOutsideColumnAlpha1": 0,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "sourceOriginalSHA256": "cbe592ef42f26cf0d7571f703f1e2fab80d352dcd513c1e4105c7cde9970de86"
+        },
+        {
+          "pose": 5,
+          "original160SHA256": "c92b14e2dc48d21ad49c90f43205b2b182005e7c6695b83448b68f109198a0ce",
+          "derived160SHA256": "c92b14e2dc48d21ad49c90f43205b2b182005e7c6695b83448b68f109198a0ce",
+          "bodyBounds": [
+            16,
+            5,
+            142,
+            147
+          ],
+          "fullBounds": [
+            16,
+            5,
+            142,
+            147
+          ],
+          "trimmedOutsideColumnAlpha1": 0,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "sourceOriginalSHA256": "acef276b795c7f6455c7342e50b4cc17b2a896ace368d18cc2f6434b06ec59d4"
+        },
+        {
+          "pose": 6,
+          "original160SHA256": "6f3d9aacd7ee2e1531393e24a811c3af858e909b26dbc08785ec9802bf66f168",
+          "derived160SHA256": "6f3d9aacd7ee2e1531393e24a811c3af858e909b26dbc08785ec9802bf66f168",
+          "bodyBounds": [
+            13,
+            4,
+            143,
+            147
+          ],
+          "fullBounds": [
+            13,
+            4,
+            155,
+            147
+          ],
+          "trimmedOutsideColumnAlpha1": 0,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "sourceOriginalSHA256": "7a431521d53301501f63c8d2f15bc14606d4c35a84bb387b4a06f63918abc933"
+        },
+        {
+          "pose": 7,
+          "original160SHA256": "8f60d1801694a5870a79f60d8c81c7ca40898bbffaa90bfcd2029024e23c3376",
+          "derived160SHA256": "8f60d1801694a5870a79f60d8c81c7ca40898bbffaa90bfcd2029024e23c3376",
+          "bodyBounds": [
+            15,
+            4,
+            146,
+            147
+          ],
+          "fullBounds": [
+            15,
+            4,
+            156,
+            147
+          ],
+          "trimmedOutsideColumnAlpha1": 0,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "sourceOriginalSHA256": "6a879f9ec421b27d218f5367765fcf8c84d5cdd78307968e32f65581f76cd2e1"
+        },
+        {
+          "pose": 8,
+          "original160SHA256": "fcd52aa4ff9064e86bbc950233d80c3769818b3994362e7458f8a5062b532ba5",
+          "derived160SHA256": "fcd52aa4ff9064e86bbc950233d80c3769818b3994362e7458f8a5062b532ba5",
+          "bodyBounds": [
+            14,
+            5,
+            143,
+            147
+          ],
+          "fullBounds": [
+            14,
+            5,
+            156,
+            147
+          ],
+          "trimmedOutsideColumnAlpha1": 0,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "sourceOriginalSHA256": "749d27be3dbd72e2aa8df73232902d30f5500a11a66391788d2c869f0bb33982"
+        },
+        {
+          "pose": 9,
+          "original160SHA256": "fb73fffa1a4b5299b034697eff8ea247ea6b888cf0b177cd85a0629f856b900b",
+          "derived160SHA256": "fb73fffa1a4b5299b034697eff8ea247ea6b888cf0b177cd85a0629f856b900b",
+          "bodyBounds": [
+            15,
+            5,
+            142,
+            147
+          ],
+          "fullBounds": [
+            15,
+            5,
+            142,
+            147
+          ],
+          "trimmedOutsideColumnAlpha1": 0,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "sourceOriginalSHA256": "c933fb90a1007d78d7d0f637b33cdb71a8948572d6e58e43f320150c32df2318"
+        }
+      ]
+    }
+  },
+  "RabbitAnticipate": {
+    "animalID": "Rabbit",
+    "actionID": "S02",
+    "style": "Plush",
+    "uniquePoseCount": 9,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      5,
+      6,
+      6,
+      7,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8
+    ],
+    "cyclesPer2Seconds": 1,
+    "sourceDurationsMS": [
+      210,
+      130,
+      120,
+      100,
+      130,
+      140,
+      160,
+      130,
+      340
+    ],
+    "sourceSHA256": [
+      "9408f1663595872497bd56d1e63f532c77cf2b2e588b7c081309a91387cb93c5",
+      "c2ba412a733bcd315a00992a0f585b56eb5caa889aaa16836e73a4ab4cc12f1c",
+      "332d628279053478f275a3a5228e7c64f3154b1c773b40196528bd232e42d9ec",
+      "7ea6b7883bbba758968b514b23589d2a37929b91bf99d5561b96b19c796fa311",
+      "d3180160b194363a48d635e26dc5e4db830e95cf80c3ac46fd46f8f9486a75ff",
+      "9ba699db11799e108d96a2250e70c341a4c75b4ebd1330b4b1232982f467c84c",
+      "894af86bc8231da98e57160f7a11d9c7a1ef1b7a53a7cf69bf7a42577b419a9c",
+      "e2ba275b1f1feb6c9131a132ce9a345e7d5d7ed6c61da2f89356ff852bf3ab20",
+      "f0a31eade32393d8aec97894254501b3263895e10f015ae26062474010d2d2b6"
+    ],
+    "glyphPoseSHA256": [
+      "3c497931d724da046cf803e9bfe2c327ecf98ab7c50a1b33e351fda91e322b45",
+      "f980342d634f8d47582ae4136219c245ef210ce6a7d90a2d81a23d196f1f0004",
+      "bfc16ac5555b0ed18558bd258a682b49d7276169fa523781aa8c8e14404d922b",
+      "5a230350ebe34e1ec55abec206d29a0807fefa7183d38962f0e498f6397cfab2",
+      "3e3e04f5a3f8e22244c511c67667c0eb496bbb530a4a0589cd98564ad09f7348",
+      "84cad6a962e3a06d4aa63b881f122981f5cfee2bb247449b3ea94ec380f09e37",
+      "c373fdf0220129518a69e4978dfadf1fe0b22f57e27a45d252f8d7dbc704c666",
+      "2990932f1f3718eeaa27bf0ff17245143c04fe45e8d26342af59cc1bac579829",
+      "0e09537f6589a18b514b1d41f3100e578a59687d12c55c84eea083db5dfb8d3c"
+    ],
+    "fullBounds": [
+      19,
+      3,
+      147,
+      147
+    ],
+    "bodyBounds": [
+      21,
+      9,
+      138,
+      147
+    ],
+    "sourceEventMetadata": [
+      {
+        "frame": 1,
+        "event": "安静站稳",
+        "duration_ms": 210,
+        "actual_subject_bottom": 346,
+        "lift_px": 0,
+        "is_airborne": false
+      },
+      {
+        "frame": 2,
+        "event": "耳朵警觉·微抬身",
+        "duration_ms": 130,
+        "actual_subject_bottom": 346,
+        "lift_px": 0,
+        "is_airborne": false
+      },
+      {
+        "frame": 3,
+        "event": "抬前爪·身体随步",
+        "duration_ms": 120,
+        "actual_subject_bottom": 346,
+        "lift_px": 0,
+        "is_airborne": false
+      },
+      {
+        "frame": 4,
+        "event": "前探蓄力·后脚支撑",
+        "duration_ms": 100,
+        "actual_subject_bottom": 346,
+        "lift_px": 0,
+        "is_airborne": false
+      },
+      {
+        "frame": 5,
+        "event": "轻快小跃·离地46px",
+        "duration_ms": 130,
+        "actual_subject_bottom": 300,
+        "lift_px": 46,
+        "is_airborne": true
+      },
+      {
+        "frame": 6,
+        "event": "四肢落稳·缓冲",
+        "duration_ms": 140,
+        "actual_subject_bottom": 346,
+        "lift_px": 0,
+        "is_airborne": false
+      },
+      {
+        "frame": 7,
+        "event": "闭眼喜悦·抬前爪",
+        "duration_ms": 160,
+        "actual_subject_bottom": 346,
+        "lift_px": 0,
+        "is_airborne": false
+      },
+      {
+        "frame": 8,
+        "event": "重新站稳",
+        "duration_ms": 130,
+        "actual_subject_bottom": 346,
+        "lift_px": 0,
+        "is_airborne": false
+      },
+      {
+        "frame": 9,
+        "event": "回到准备姿态",
+        "duration_ms": 340,
+        "actual_subject_bottom": 346,
+        "lift_px": 0,
+        "is_airborne": false
+      }
+    ],
+    "method": "Uniform whole approved 384-cel downsample (160 from 384), no RGB/alpha edit after resampling, 9 independent full frames. Fixed standing body alpha bounds independently measured at first pose, full union encloses all including original airborne stance. Monotonic slots preserve 1.46 s cadence plus terminal rest. No tweened/made-up poses.",
+    "files": {
+      "PetPoseRabbitAnticipate-Regular.ttf": {
+        "bytes": 866632,
+        "sha256": "1c503968f4559b7c9e8dd7567ab8f3bbf7bb47be61e4971af7fe0838420c0854"
+      },
+      "PetStillRabbitAnticipate.png": {
+        "bytes": 27777,
+        "sha256": "3c497931d724da046cf803e9bfe2c327ecf98ab7c50a1b33e351fda91e322b45"
+      }
+    },
+    "sourceDurationMS": 1460,
+    "independentOriginalPoses": 9,
+    "newlyDrawnAnimalPoses": 9,
+    "reviewerApproved": true,
+    "reviewOrigin": "User affirmed the complete original nine-pose atlas; independent reviewer exactly reconstructed each complete cel, final approval. No moving parts.",
+    "approvedIntakeSHA256": "10e86ab058312087c9501b3857af383432d6380ce8c56c945477af59e266010d",
+    "independentReviewEvidenceSHA256": "8a6451ada5141816bde389540274a39fc21be72addb07d29513b32eba6253495",
+    "deploymentTarget": "widgetExtensionOnly",
+    "runtimeValidation": {
+      "method": "All 9 whole-canvas downsampled 160px PNGs exactly match baked glyphs; post-resize alpha/RGB edits 0, all four runtime edges transparent. F05 original takeoff remains visibly airborne at actual widget scale. Grounded bodyBounds from neutral standing pose; fullBounds across all 9 scenes.",
+      "frames": [
+        {
+          "pose": 1,
+          "sourceOriginalSHA256": "9408f1663595872497bd56d1e63f532c77cf2b2e588b7c081309a91387cb93c5",
+          "runtime160SHA256": "3c497931d724da046cf803e9bfe2c327ecf98ab7c50a1b33e351fda91e322b45",
+          "fullBounds": [
+            21,
+            9,
+            138,
+            147
+          ],
+          "visibleAt8Bounds": [
+            23,
+            11,
+            136,
+            145
+          ],
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 2,
+          "sourceOriginalSHA256": "c2ba412a733bcd315a00992a0f585b56eb5caa889aaa16836e73a4ab4cc12f1c",
+          "runtime160SHA256": "f980342d634f8d47582ae4136219c245ef210ce6a7d90a2d81a23d196f1f0004",
+          "fullBounds": [
+            20,
+            6,
+            139,
+            147
+          ],
+          "visibleAt8Bounds": [
+            22,
+            8,
+            137,
+            145
+          ],
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 3,
+          "sourceOriginalSHA256": "332d628279053478f275a3a5228e7c64f3154b1c773b40196528bd232e42d9ec",
+          "runtime160SHA256": "bfc16ac5555b0ed18558bd258a682b49d7276169fa523781aa8c8e14404d922b",
+          "fullBounds": [
+            22,
+            12,
+            146,
+            147
+          ],
+          "visibleAt8Bounds": [
+            24,
+            15,
+            145,
+            145
+          ],
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 4,
+          "sourceOriginalSHA256": "7ea6b7883bbba758968b514b23589d2a37929b91bf99d5561b96b19c796fa311",
+          "runtime160SHA256": "5a230350ebe34e1ec55abec206d29a0807fefa7183d38962f0e498f6397cfab2",
+          "fullBounds": [
+            21,
+            13,
+            145,
+            147
+          ],
+          "visibleAt8Bounds": [
+            23,
+            15,
+            143,
+            145
+          ],
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 5,
+          "sourceOriginalSHA256": "d3180160b194363a48d635e26dc5e4db830e95cf80c3ac46fd46f8f9486a75ff",
+          "runtime160SHA256": "3e3e04f5a3f8e22244c511c67667c0eb496bbb530a4a0589cd98564ad09f7348",
+          "fullBounds": [
+            22,
+            3,
+            144,
+            128
+          ],
+          "visibleAt8Bounds": [
+            24,
+            5,
+            141,
+            126
+          ],
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 6,
+          "sourceOriginalSHA256": "9ba699db11799e108d96a2250e70c341a4c75b4ebd1330b4b1232982f467c84c",
+          "runtime160SHA256": "84cad6a962e3a06d4aa63b881f122981f5cfee2bb247449b3ea94ec380f09e37",
+          "fullBounds": [
+            20,
+            18,
+            147,
+            147
+          ],
+          "visibleAt8Bounds": [
+            22,
+            20,
+            146,
+            145
+          ],
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 7,
+          "sourceOriginalSHA256": "894af86bc8231da98e57160f7a11d9c7a1ef1b7a53a7cf69bf7a42577b419a9c",
+          "runtime160SHA256": "c373fdf0220129518a69e4978dfadf1fe0b22f57e27a45d252f8d7dbc704c666",
+          "fullBounds": [
+            20,
+            7,
+            140,
+            147
+          ],
+          "visibleAt8Bounds": [
+            22,
+            9,
+            139,
+            145
+          ],
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 8,
+          "sourceOriginalSHA256": "e2ba275b1f1feb6c9131a132ce9a345e7d5d7ed6c61da2f89356ff852bf3ab20",
+          "runtime160SHA256": "2990932f1f3718eeaa27bf0ff17245143c04fe45e8d26342af59cc1bac579829",
+          "fullBounds": [
+            19,
+            3,
+            138,
+            147
+          ],
+          "visibleAt8Bounds": [
+            21,
+            6,
+            137,
+            145
+          ],
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 9,
+          "sourceOriginalSHA256": "f0a31eade32393d8aec97894254501b3263895e10f015ae26062474010d2d2b6",
+          "runtime160SHA256": "0e09537f6589a18b514b1d41f3100e578a59687d12c55c84eea083db5dfb8d3c",
+          "fullBounds": [
+            19,
+            4,
+            139,
+            147
+          ],
+          "visibleAt8Bounds": [
+            21,
+            6,
+            137,
+            145
+          ],
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        }
+      ]
+    }
+  },
+  "RabbitGame": {
+    "animalID": "Rabbit",
+    "actionID": "S03",
+    "style": "Plush",
+    "uniquePoseCount": 9,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      0,
+      1,
+      1,
+      2,
+      3,
+      4,
+      4,
+      5,
+      5,
+      6,
+      6,
+      7,
+      7,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8
+    ],
+    "cyclesPer2Seconds": 1,
+    "sourceDurationsMS": [
+      190,
+      150,
+      150,
+      150,
+      180,
+      230,
+      170,
+      160,
+      300
+    ],
+    "sourceSHA256": [
+      "eadd208d5320148e69c8db84799b99eb5cd5d0b4f4350e3d456b285fb60522bc",
+      "53fa9fff1a41a8ea8324eda01fb7543505dad6ad12113f0536b0a586b8f8b6b0",
+      "a19b03bf615fabbc74a1431f94e61fecc04c6eb9f49772e9bd083be2da5cb2b5",
+      "b233f501208f28b472c34be590b4015047f9f6dbbef53a8bf468c98a30c66102",
+      "55ef917955a7104fce0690a22eb6a9108dc6b0b4bba49a35e4e046b8fe7366e4",
+      "e44517172e16bd65560ee625bde5fe44692256ac124e4fe5e10d68a763a8e701",
+      "1934d29ee62a87b2f96b71f3b40ff87af7902c695b098cd866f62534102a7040",
+      "ac4b21485fc2384c9b4b723f92baa6a6353ac1d74ea82bd8ba4ccf0b55e907dd",
+      "7d8b80705fdfbb97515f9ddfb81d6bcf25e91e5742c6a10ffa1729db3ad26228"
+    ],
+    "glyphPoseSHA256": [
+      "e3e1b7559ba57b65c13ba97151e2256234406846685e3ab3ee0dfab95fe2f869",
+      "434df5f2400710f587dd093f15b46c0ea922e9aa774506eb1a907e0cfdacccb3",
+      "89fdb2e8091707194cbf878fa58ecc9fafd079f8df8803758bedf9cca0badcb0",
+      "eb27282111399b22ba96a62b7c6a049383b7566497af4d5f1e2dba17ac4b089a",
+      "cd1f736e912761c4ab5d9acaf3c289df9bc3dc573532660ad2fd5a06f77425ff",
+      "555ab0e056633f62d633faf076179751d60669178843dcbf89c8d6e1438f6dbe",
+      "a3ba61bb1cb5bec4907a899f0589ed51ef6a5343a24dbab2aa220856f6390fe7",
+      "8650adf5ce9707737d6e6bb8d70acb1f13486017e76ed3ce9f53c09dd2b2af4f",
+      "ec0db6517d31d072042df0087c7b8a5e25bf5a4b90f5ada06906a01c07581edd"
+    ],
+    "fullBounds": [
+      21,
+      5,
+      139,
+      147
+    ],
+    "bodyBounds": [
+      24,
+      13,
+      138,
+      147
+    ],
+    "sourceEventMetadata": {
+      "sourceAtlasSHA256": "ea17366142e7b052cafe718239f77dd2fdaffcca7796f1d22566803aa7605cfb",
+      "approvedOriginalCanvas": [
+        1246,
+        1263
+      ],
+      "sourceGridCutsXY": [
+        [
+          0,
+          415,
+          831,
+          1246
+        ],
+        [
+          0,
+          404,
+          824,
+          1263
+        ]
+      ],
+      "sourcePoseNotes": [
+        "01 natural seated relaxed two-hand grip",
+        "02 near paw controls",
+        "03 far paw presses",
+        "04 lowers head to concentrate",
+        "05 delighted looks up",
+        "06 both paws raise console, both eyes close",
+        "07 returns handheld to comfortable grip",
+        "08 far paw presses again",
+        "09 settles to rest"
+      ],
+      "sourceTimeMSStart": [
+        0,
+        190,
+        340,
+        490,
+        640,
+        820,
+        1050,
+        1220,
+        1380
+      ],
+      "supportGroundY128": [
+        346,
+        346,
+        346,
+        346,
+        346,
+        346,
+        346,
+        346,
+        346
+      ],
+      "supportCenters": [
+        200.5,
+        200.5,
+        200.0,
+        200.0,
+        199.5,
+        200.5,
+        199.5,
+        200.5,
+        200.5
+      ],
+      "sourceGIF": [
+        {
+          "name": "Rabbit_S03_Dark.gif",
+          "fileSHA": "fd9ff0308a27b71b02aca34d75dcddc734d2f36eea106ce3133ea4322549d0e8",
+          "actualUnique": 9,
+          "durations": [
+            190,
+            150,
+            150,
+            150,
+            180,
+            230,
+            170,
+            160,
+            300
+          ],
+          "total": 1680
+        },
+        {
+          "name": "Rabbit_S03_Light.gif",
+          "fileSHA": "26a3903849c090cbe1bec424abd7ac3df6e70faf2e46b34f15c5fc007586dfff",
+          "actualUnique": 9,
+          "durations": [
+            190,
+            150,
+            150,
+            150,
+            180,
+            230,
+            170,
+            160,
+            300
+          ],
+          "total": 1680
+        },
+        {
+          "name": "Rabbit_S03_Widget160.gif",
+          "fileSHA": "4db4389fcb826598fefe4ea58dc4f253905ab44a84c2a3fa415302e18ea07a99",
+          "actualUnique": 9,
+          "durations": [
+            190,
+            150,
+            150,
+            150,
+            180,
+            230,
+            170,
+            160,
+            300
+          ],
+          "total": 1680
+        }
+      ],
+      "screen": "The small display image is as drawn in the approved 9 poses; no independently invented game progress.",
+      "userApproval": "Original complete atlas explicitly approved 17:54 Beijing 2026-12-27; independent reconstruction, real GIF and root visual review passed."
+    },
+    "method": "Uniform whole approved 384-cel downsample (160 from 384), with no RGBA edit after resampling. Nine independent complete poses (rabbit AND console). Monotonic 20 x 100ms sequence, approximately 1.68s source gesture cycle with short terminal rest; repeats every 2s. No tweening or fabricated screen progress.",
+    "files": {
+      "PetPoseRabbitGame-Regular.ttf": {
+        "bytes": 822288,
+        "sha256": "f6488ae7d07a76241d0b479c73be62c6d7d15e3656a8ac275f1dd38d031745c9"
+      },
+      "PetStillRabbitGame.png": {
+        "bytes": 27117,
+        "sha256": "e3e1b7559ba57b65c13ba97151e2256234406846685e3ab3ee0dfab95fe2f869"
+      }
+    },
+    "sourceDurationMS": 1680,
+    "independentOriginalPoses": 9,
+    "newlyDrawnAnimalPoses": 9,
+    "reviewerApproved": true,
+    "reviewOrigin": "User approved sole complete nine-pose S03 raw atlas; independent reviewer reconstructed all cels exactly, verified proper alpha/ground and actual GIF. Root visual review approved before encoding.",
+    "approvedIntakeSHA256": "1bff50b833a041dea1866da6695c923a2fc4bfd46aadcd40bec144d69cf833f6",
+    "independentReviewEvidenceSHA256": "fac31d136555f2d29c7bb5234a1c51f1e8e9151719b2995c85947cfddfda3202",
+    "deploymentTarget": "widgetExtensionOnly",
+    "runtimeValidation": {
+      "method": "All 9 whole-canvas downsampled 160px PNGs exactly match baked glyphs; all four runtime edges transparent and post-resize pixel edits zero. Neutral seated first frame bounds anchor scale, full alpha union encloses whole handheld and ears.",
+      "frames": [
+        {
+          "pose": 1,
+          "sourceOriginalSHA256": "eadd208d5320148e69c8db84799b99eb5cd5d0b4f4350e3d456b285fb60522bc",
+          "runtime160SHA256": "e3e1b7559ba57b65c13ba97151e2256234406846685e3ab3ee0dfab95fe2f869",
+          "fullBounds": [
+            24,
+            13,
+            138,
+            147
+          ],
+          "visibleAt8Bounds": [
+            26,
+            16,
+            136,
+            145
+          ],
+          "ground128": 144,
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 2,
+          "sourceOriginalSHA256": "53fa9fff1a41a8ea8324eda01fb7543505dad6ad12113f0536b0a586b8f8b6b0",
+          "runtime160SHA256": "434df5f2400710f587dd093f15b46c0ea922e9aa774506eb1a907e0cfdacccb3",
+          "fullBounds": [
+            23,
+            11,
+            135,
+            147
+          ],
+          "visibleAt8Bounds": [
+            25,
+            14,
+            133,
+            145
+          ],
+          "ground128": 144,
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 3,
+          "sourceOriginalSHA256": "a19b03bf615fabbc74a1431f94e61fecc04c6eb9f49772e9bd083be2da5cb2b5",
+          "runtime160SHA256": "89fdb2e8091707194cbf878fa58ecc9fafd079f8df8803758bedf9cca0badcb0",
+          "fullBounds": [
+            22,
+            13,
+            135,
+            147
+          ],
+          "visibleAt8Bounds": [
+            24,
+            15,
+            133,
+            145
+          ],
+          "ground128": 144,
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 4,
+          "sourceOriginalSHA256": "b233f501208f28b472c34be590b4015047f9f6dbbef53a8bf468c98a30c66102",
+          "runtime160SHA256": "eb27282111399b22ba96a62b7c6a049383b7566497af4d5f1e2dba17ac4b089a",
+          "fullBounds": [
+            22,
+            15,
+            137,
+            147
+          ],
+          "visibleAt8Bounds": [
+            24,
+            17,
+            135,
+            145
+          ],
+          "ground128": 144,
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 5,
+          "sourceOriginalSHA256": "55ef917955a7104fce0690a22eb6a9108dc6b0b4bba49a35e4e046b8fe7366e4",
+          "runtime160SHA256": "cd1f736e912761c4ab5d9acaf3c289df9bc3dc573532660ad2fd5a06f77425ff",
+          "fullBounds": [
+            21,
+            5,
+            135,
+            147
+          ],
+          "visibleAt8Bounds": [
+            24,
+            7,
+            133,
+            145
+          ],
+          "ground128": 144,
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 6,
+          "sourceOriginalSHA256": "e44517172e16bd65560ee625bde5fe44692256ac124e4fe5e10d68a763a8e701",
+          "runtime160SHA256": "555ab0e056633f62d633faf076179751d60669178843dcbf89c8d6e1438f6dbe",
+          "fullBounds": [
+            21,
+            6,
+            139,
+            147
+          ],
+          "visibleAt8Bounds": [
+            23,
+            8,
+            136,
+            145
+          ],
+          "ground128": 144,
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 7,
+          "sourceOriginalSHA256": "1934d29ee62a87b2f96b71f3b40ff87af7902c695b098cd866f62534102a7040",
+          "runtime160SHA256": "a3ba61bb1cb5bec4907a899f0589ed51ef6a5343a24dbab2aa220856f6390fe7",
+          "fullBounds": [
+            22,
+            11,
+            135,
+            147
+          ],
+          "visibleAt8Bounds": [
+            24,
+            13,
+            132,
+            145
+          ],
+          "ground128": 144,
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 8,
+          "sourceOriginalSHA256": "ac4b21485fc2384c9b4b723f92baa6a6353ac1d74ea82bd8ba4ccf0b55e907dd",
+          "runtime160SHA256": "8650adf5ce9707737d6e6bb8d70acb1f13486017e76ed3ce9f53c09dd2b2af4f",
+          "fullBounds": [
+            24,
+            10,
+            136,
+            147
+          ],
+          "visibleAt8Bounds": [
+            25,
+            12,
+            134,
+            145
+          ],
+          "ground128": 144,
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 9,
+          "sourceOriginalSHA256": "7d8b80705fdfbb97515f9ddfb81d6bcf25e91e5742c6a10ffa1729db3ad26228",
+          "runtime160SHA256": "ec0db6517d31d072042df0087c7b8a5e25bf5a4b90f5ada06906a01c07581edd",
+          "fullBounds": [
+            23,
+            12,
+            137,
+            147
+          ],
+          "visibleAt8Bounds": [
+            25,
+            14,
+            135,
+            145
+          ],
+          "ground128": 144,
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        }
+      ]
+    }
   }
 }

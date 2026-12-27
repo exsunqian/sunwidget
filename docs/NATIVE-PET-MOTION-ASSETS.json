@@ -242,5 +242,29 @@
   "PetStillSnakeAttention.png": {
     "bytes": 33425,
     "sha256": "f02bf4ce234ac174a73a7f5cbe8b25353d51d7e3f6dfda36a2f13d932981c42a"
+  },
+  "PetPoseOxSalary-Regular.ttf": {
+    "bytes": 1032160,
+    "sha256": "81dda4949fd33750076d15fa64b14ec2cc4ea2e58c8b60d93b7717e290ace650"
+  },
+  "PetStillOxSalary.png": {
+    "bytes": 34894,
+    "sha256": "e84e12a75db549c650c76a36e1021c593bd20806186dccca7d0092d47036623e"
+  },
+  "PetPoseRabbitAnticipate-Regular.ttf": {
+    "bytes": 866632,
+    "sha256": "1c503968f4559b7c9e8dd7567ab8f3bbf7bb47be61e4971af7fe0838420c0854"
+  },
+  "PetStillRabbitAnticipate.png": {
+    "bytes": 27777,
+    "sha256": "3c497931d724da046cf803e9bfe2c327ecf98ab7c50a1b33e351fda91e322b45"
+  },
+  "PetPoseRabbitGame-Regular.ttf": {
+    "bytes": 822288,
+    "sha256": "f6488ae7d07a76241d0b479c73be62c6d7d15e3656a8ac275f1dd38d031745c9"
+  },
+  "PetStillRabbitGame.png": {
+    "bytes": 27117,
+    "sha256": "e3e1b7559ba57b65c13ba97151e2256234406846685e3ab3ee0dfab95fe2f869"
   }
 }

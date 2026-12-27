@@ -446,6 +446,7 @@ private struct WorkdayTile:View {
     let kind:ModuleKind, date:Date, readout:WorkReadout?, foreground:Color,accent:Color
     let width:CGFloat,height:CGFloat,scale:CGFloat
     var petStyle=false
+    var compactSalary=false
     private var showNote:Bool {width>=80 && height >= (petStyle ? 77:51)}
     private var showHeading:Bool {petStyle || height>=39}
     private func clock(_ date:Date)->String{
@@ -476,13 +477,45 @@ private struct WorkdayTile:View {
         VStack(alignment:.leading,spacing:2){
             if showHeading{self.heading(heading)}
             Text(verbatim:value).font(typ).monospacedDigit().foregroundStyle(accent)
-            if showNote || (kind == .earnedToday && readout?.reading(at:date)?.monthAmount != nil && height>=36){Text(verbatim:note).font(.system(size:9,weight:.regular,design:.rounded)).foregroundStyle(foreground)}
+            if showNote && (petStyle || kind != .earnedToday || width>=138){Text(verbatim:note).font(.system(size:9,weight:.regular,design:.rounded)).foregroundStyle(foreground)}
         }.lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth:.infinity,alignment:.leading)
          .accessibilityElement(children:.ignore).accessibilityLabel(Text(verbatim:heading))
          .accessibilityValue(Text(verbatim:value+"，"+note))
     }
-    @ViewBuilder var body:some View{
+    private func compactAmount(_ value:String,_ state:String,_ detail:String)->some View{
+        VStack(spacing:1){
+            Text(verbatim:value)
+                .font(.system(size:min(31,max(17,height*0.58)),weight:.medium,design:.rounded))
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.68)
+                .foregroundStyle(accent)
+            Text(verbatim:state).font(.system(size:10.5,weight:.regular,design:.rounded))
+                .foregroundStyle(foreground).lineLimit(1)
+        }
+        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
+        .accessibilityElement(children:.ignore).accessibilityLabel("今日工资估算")
+        .accessibilityValue(Text(verbatim:value+"，"+state+detail)).privacySensitive()
+    }
+    private func compactPrompt(_ message:String)->some View{
+        Text(verbatim:message).font(.system(size:14,weight:.medium,design:.rounded))
+            .foregroundStyle(foreground).lineLimit(1).minimumScaleFactor(0.85)
+            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
+    }
+    @ViewBuilder private var shortSalary:some View{
         if let readout,let r=readout.reading(at:date){
+            if !readout.salaryEnabled{compactPrompt("请设置月薪")}
+            else if let n=r.amount, r.phase != .unknown {
+                let state:String = switch r.phase{
+                    case .working:"工作中";case .onBreak:"午休";case .beforeWork:"未上班"
+                    case .afterWork:"已下班";case .dayOff:"休息日";case .unknown:"班表未知"
+                }
+                compactAmount(cash(n),state,(r.monthAmount.map{"，本月 "+cash($0)} ?? "")+"，截至 "+clock(date))
+            }else{compactPrompt("请检查本月班表")}
+        }else if readout != nil {compactPrompt("请更新班表")}
+        else{compactPrompt("请设置班表")}
+    }
+    @ViewBuilder var body:some View{
+        if compactSalary && kind == .earnedToday {shortSalary}
+        else if let readout,let r=readout.reading(at:date){
             if kind == .earnedToday {
                 if !readout.salaryEnabled{lines("今日工资估算","未设置月薪","在此组件填写月薪后启用")}
                 else if let n=r.amount {
@@ -792,15 +825,16 @@ private struct CompositionNativeView:View {
                 // Never fall back to old art but animate a different animal.
                 // Only exact plush imagery supports the original native motions.
                 let known=artChoice.replacement == nil || replacement != nil ? artChoice.motionSpecies:nil
-                let action=known?.stateAction(kind:work.kind,phase:reading?.phase,at:renderedAt)
-                let motionAction=mode == .widget ? petMotion.selectedAction(species:known,scene:known?.explicitScenePreview(kind:work.kind,at:renderedAt),automatic:action):nil
+                let action=known?.stateAction(kind:work.kind,phase:reading?.phase,at:renderedAt,scheduledEnd:reading?.stops)
+                let motionAction=mode == .widget ? petMotion.selectedAction(species:known,scene:known?.explicitScenePreview(kind:work.kind,at:renderedAt,phase:reading?.phase),automatic:action):nil
                 ZStack(alignment:.topLeading){
                     PetSceneIllustration(module:picture,kind:work.kind,ink:ink(work),night:hour<6 || hour>=19,
                                          animalLabel:plan.title.isEmpty ? "伙伴插画":plan.title,width:art.width,height:art.height,
                                          motionAction:motionAction,motionCanvas:g.size,motionAnchor:nativePetAnchor(renderedAt),replacementImage:replacement)
                         .offset(x:art.x,y:art.y)
                     WorkdayTile(kind:work.kind,date:renderedAt,readout:composition.workReadout,foreground:foreground,
-                                accent:ink(work),width:data.width,height:data.height,scale:1,petStyle:true)
+                                accent:ink(work),width:data.width,height:data.height,scale:1,petStyle:true,
+                                compactSalary:!scene.wide && g.size.width<=230)
                         .frame(width:data.width,height:data.height,alignment:scene.wide ? .leading:.topLeading)
                         .shadow(color:material == .ordinary ? .clear:.white.opacity(0.70),radius:1)
                         .shadow(color:material == .ordinary ? .clear:.black.opacity(0.42),radius:1)

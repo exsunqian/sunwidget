@@ -6,9 +6,12 @@ import Foundation
 enum NativePetAction:String,CaseIterable {
     case pig,pigNap,pigSleep,penguinStep,penguinRest,penguinSleep,otter,otterSun,otterCloud,otterSnow,otterWind,otterNight,otterUnknown
     case rabbitHop,rabbitSalary,penguinSalary,otterSalary,snakeSalary,monkeySalary,penguinRain,otterAnticipate,horseSalary,dogWalk,dogSalary,roosterSalary,ratSalary
-    case dragonSalary,goatSalary,snakeAttention
+    case dragonSalary,goatSalary,snakeAttention,oxSalary,rabbitAnticipate,rabbitGame
     var species:NativePetSpecies {
         switch self{
+        case .rabbitGame:return .rabbit
+        case .rabbitAnticipate:return .rabbit
+        case .oxSalary:return .ox
         case .snakeAttention:return .snake
         case .dragonSalary:return .dragon
         case .goatSalary:return .goat
@@ -32,6 +35,9 @@ enum NativePetAction:String,CaseIterable {
     }
     private var assetSuffix:String {
         switch self{
+        case .rabbitGame:return "RabbitGame"
+        case .rabbitAnticipate:return "RabbitAnticipate"
+        case .oxSalary:return "OxSalary"
         case .snakeAttention:return "SnakeAttention"
         case .dragonSalary:return "DragonSalary"
         case .goatSalary:return "GoatSalary"
@@ -69,6 +75,9 @@ enum NativePetAction:String,CaseIterable {
     var drawsRain:Bool{self == .otter || self == .penguinRain}
     var fullBounds:NativePoseBounds {
         switch self{
+        case .rabbitGame:return .init(left:21,top:5,right:139,bottom:147)
+        case .rabbitAnticipate:return .init(left:19,top:3,right:147,bottom:147)
+        case .oxSalary:return .init(left:13,top:4,right:159,bottom:147)
         case .snakeAttention:return .init(left:10,top:12,right:147,bottom:147)
         case .dragonSalary:return .init(left:12,top:12,right:148,bottom:140)
         case .goatSalary:return .init(left:19,top:6,right:149,bottom:147)
@@ -102,6 +111,9 @@ enum NativePetAction:String,CaseIterable {
     }
     var bodyBounds:NativePoseBounds {
         switch self{
+        case .rabbitGame:return .init(left:24,top:13,right:138,bottom:147)
+        case .rabbitAnticipate:return .init(left:21,top:9,right:138,bottom:147)
+        case .oxSalary:return .init(left:13,top:4,right:149,bottom:147)
         case .snakeAttention:return .init(left:14,top:12,right:135,bottom:146)
         case .dragonSalary:return .init(left:16,top:12,right:141,bottom:139)
         case .goatSalary:return .init(left:20,top:7,right:139,bottom:147)
@@ -156,9 +168,16 @@ extension NativePetSpecies {
         let m=(c.hour ?? 0)*60+(c.minute ?? 0)
         return m>=23*60+30 || m<8*60+30
     }
-    func stateAction(kind:ModuleKind,phase:WorkPhase?,at date:Date)->NativePetAction? {
-        guard let phase,phase != .unknown else{return nil}
+    /// The Rabbit anticipation is a context-specific final-shift-end motion.
+    /// It is never inferred from editable labels or a generic "working" state.
+    static let rabbitAnticipationLead:TimeInterval = 30*60
+    func stateAction(kind:ModuleKind,phase:WorkPhase?,at date:Date,scheduledEnd:Date?=nil)->NativePetAction? {
         let sleeping=Self.sleepingHours(at:date)
+        // No schedule is not a Sunday or a payday. Only an approved neutral
+        // whole-body gesture can accompany the unchanged missing-data message.
+        guard let phase,phase != .unknown else{
+            return self == .rabbit && (kind == .earnedToday || kind == .offDutyCountdown) && !sleeping ? .rabbitHop:nil
+        }
         switch (self,kind,phase){
         case (.pig,.earnedToday,.working):return .pig
         case (.rabbit,.earnedToday,.working):return .rabbitSalary
@@ -170,8 +189,19 @@ extension NativePetSpecies {
         case (.dog,.earnedToday,.working):return .dogSalary
         case (.rooster,.earnedToday,.working):return .roosterSalary
         case (.rat,.earnedToday,.working):return .ratSalary
+        case (.ox,.earnedToday,.working):return .oxSalary
         case (.dragon,.earnedToday,.working):return .dragonSalary
         case (.goat,.earnedToday,.working):return .goatSalary
+        case (.rabbit,.offDutyCountdown,.working):
+            guard let scheduledEnd else{return nil}
+            let remaining=scheduledEnd.timeIntervalSince(date)
+            return remaining>0 && remaining<=Self.rabbitAnticipationLead ? .rabbitAnticipate:nil
+        // Leisure is allowed only after the actual last shift, or on an
+        // explicitly scheduled day off, in the established waking window.
+        // Midday breaks and pre-work are not a home-gaming claim.
+        case (.rabbit,.offDutyCountdown,.afterWork),(.rabbit,.offDutyCountdown,.dayOff),
+             (.rabbit,.earnedToday,.afterWork),(.rabbit,.earnedToday,.dayOff):
+            return sleeping ? nil:.rabbitGame
         case (.otter,.offDutyCountdown,.working):return .otterAnticipate
         case (.pig,.earnedToday,.onBreak),(.pig,.earnedToday,.beforeWork),
              (.pig,.earnedToday,.afterWork),(.pig,.earnedToday,.dayOff):return sleeping ? .pigSleep:.pigNap
@@ -208,8 +238,14 @@ extension NativePetSpecies {
 }
 
 extension NativePetSpecies {
-    func explicitScenePreview(kind:ModuleKind,at date:Date)->NativePetAction? {
-        stateAction(kind:kind,phase:.working,at:date) ?? explicitGenericPreview
+    func explicitScenePreview(kind:ModuleKind,at date:Date,phase:WorkPhase?=nil)->NativePetAction? {
+        // Preserve the existing single labelled scene-preview selection.
+        // Rabbit shows the game only in a trusted awake leisure context;
+        // otherwise the existing explicit anticipation demonstration remains.
+        if self == .rabbit && kind == .offDutyCountdown{
+            return stateAction(kind:kind,phase:phase,at:date) == .rabbitGame ? .rabbitGame:.rabbitAnticipate
+        }
+        return stateAction(kind:kind,phase:.working,at:date) ?? explicitGenericPreview
     }
     func explicitLegacyScenePreview(original:NativePetSpecies,at date:Date)->NativePetAction? {
         if original == .otter { return self == .penguin ? .penguinRain:explicitGenericPreview }
@@ -230,6 +266,25 @@ extension NativePetSpecies {
 // intervals. This schedules a small finite native timeline; the OS chooses
 // delivery and there are no private refresh loops.
 enum NativePetStateTimeline {
+    /// Deterministic candidates for the Rabbit off-duty timeline only.
+    /// Actual shift boundaries remain responsible for late short shifts whose
+    /// 30-minute threshold falls within a break. The current provider's
+    /// horizon, cap and ordinary refresh budget must remain authoritative.
+    static func rabbitAnticipationBoundaries(_ readout:WorkReadout,after date:Date,horizon:Date?=nil)->[Date] {
+        let calendar=CivilDay.calendar,hardEnd=date.addingTimeInterval(36*3600)
+        let limit=min(horizon ?? hardEnd,hardEnd),day=calendar.startOfDay(for:date)
+        guard limit>date else{return []}
+        var result:[Date]=[]
+        for offset in 0...2 {
+            guard let midnight=calendar.date(byAdding:.day,value:offset,to:day),
+                  let end=readout.reading(at:midnight)?.stops else{continue}
+            let candidate=end.addingTimeInterval(-NativePetSpecies.rabbitAnticipationLead)
+            guard candidate>date,candidate<=limit,
+                  let reading=readout.reading(at:candidate),reading.phase == .working,reading.stops==end else{continue}
+            result.append(candidate)
+        }
+        return Array(Set(result)).sorted()
+    }
     static func restBoundaries(after date:Date)->[Date] {
         let c=CivilDay.calendar,horizon=date.addingTimeInterval(36*3600),d=c.startOfDay(for:date)
         var candidates:[Date]=[]
@@ -259,10 +314,11 @@ enum NativePetStateTimeline {
             return (boundaries.filter{$0<refresh},refresh)
         }
     }
-    static func schedule(_ readout:WorkReadout,after date:Date)->Schedule{
+    static func schedule(_ readout:WorkReadout,after date:Date,rabbitCountdown:Bool=false)->Schedule{
         let work=NativePetTimeline.upcoming(readout,after:date)
         let sleep=restBoundaries(after:date).filter{readout.reading(at:$0) != nil}
-        let candidates=Array(Set(work+sleep)).sorted()
+        let anticipation=rabbitCountdown ? rabbitAnticipationBoundaries(readout,after:date):[]
+        let candidates=Array(Set(work+sleep+anticipation)).sorted()
         let first=Array(candidates.prefix(12))
         return .init(boundaries:first,refreshAfter:candidates.count>first.count ? first.last:nil)
     }

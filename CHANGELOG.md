@@ -6,7 +6,7 @@
 - Use native artwork zoom only in the fixed grid; the carousel retains the stable original real-art button and native push because the first combined simulator run exposed a failed center tap with the separated zoom source. Reduced Motion preserves accessible system navigation. Drag-delete still requires the named confirmation; a successful deletion focuses a surviving neighbor. Do not alter user state until a real save/confirmation.
 - In the existing editor, use a fixed live draft preview and explicit reference size, original supported material choices, real animal art and motion choices, preset/custom colors, and local confirmation/error feedback. Component parameter previews compile from a validated copy of the resolved record; unsaved edits neither persist nor publish. Keep actual desktop refresh distinct from local save.
 - Shared App-only motion tokens use bounded springs and discrete haptics, disable optional depth and scaling when Reduce Motion is enabled, and never add a polling loop or alter widget timer/font animation. Real iPhone haptics, true wallpaper glass, device refresh and frame rate require separate acceptance.
-- Independent candidate on top of reviewed Build39, not a release or main-branch merge. QA results and limitations are recorded separately.
+- Independent candidate on top of reviewed Build39, not a release or main-branch merge. Actual isolated iOS 27.3 simulator: ten final user-path tests, 625.169 seconds, zero failures; independent recording review of 678 true transition samples, no historical black rectangle. 4,621 geometry checks, full test suite, public Release, strictly verified isolated signed bundle and 105+111 unchanged resource hashes passed. Physical-device acceptance is separate. [Build40 integration QA](docs/BUILD40-INTEGRATION-QA.md).
 
 
 ## 0.7.0 (Build 39) — plush companion repair candidate
@@ -19,7 +19,7 @@
 ## 0.7.0 (Build 38) — companion library candidate
 - All 14 approved pixel and anime stills replaced; original plush art and existing native motion resources preserved. Desktop animal selection covers all 14.
 - Thirteen reviewed plush clips registered (rabbit hop and salary; penguin, otter, snake, monkey, rat, horse, rooster and dog salary; penguin rain; otter anticipating after work; dog walk). Their 8–11 distinct full source cels map to twenty fixed 100ms playback slots; hold slots are not new drawings. Unknown or unsupported combinations are static. No new image generation.
-- Candidate only; production installation/device appearance validation remains outstanding. Three existing background paths and single-component data model unchanged.
+- 2026-12-27: after explicit acceptance/merge, the formal Release app was upgraded in place to Build38 on the connected iPhone and its unchanged bundle identity, installed version and successful launch were verified. This is formal ordinary-entry installation evidence, not blanket device acceptance of all new poses/materials; private glass remains separately isolated. Three existing background paths and single-component data model unchanged.
 
 
 记录面向用户的变更、兼容性和实测边界。按版本倒序排列；尚未验收的能力明确标为待验。

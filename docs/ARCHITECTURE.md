@@ -8,7 +8,7 @@ Library geometry is derived from physically measured slot distance and one famil
 
 An editor's hypothetical typed parameter is validated and compiled from a copied record, including the normal globals/component/instance/work/weather/appearance inputs; the preview stays in memory. The form's original save is the single authorized write/publication path; cancellation discards only drafts, local save acknowledgement does not imply instant desktop receipt. Preview reference dimensions fit the same renderer with explicit scaling; unsupported/non-plush motion remains still, and App does not claim real wallpaper refraction. No new asset copies or desktop animation resources.
 
-Validation includes isolated real-screen simulator recordings of the existing user entry points and resource/signing regression against Build39. Physical desktop/material acceptance is a separate gate, not inferred from the App preview or simulator.
+Validation: ten isolated iOS 27.3 actual user-path tests, 625.169s/0 failures, 4,621 geometry checks, independent frame review and matching actual signed resource hashes against Build39; public Release independently compiled without private material markers. See [Build40 integration QA](BUILD40-INTEGRATION-QA.md). Physical desktop/material acceptance is a separate gate, not inferred from the App preview or simulator.
 
 
 ### Build37 · 桌面选择恢复与匿名诊断（集成候选）
@@ -385,6 +385,8 @@ Debug-only “实验·配置文件接力”尝试通过公开 IntentFile 动态�
 
 ### Build38 companion library candidate
 The static catalog recognizes historical exact byte hashes and the 28 confirmed replacements. Existing user snapshots remain valid, with no forced migration. App and widget embed the same approved catalog. Known plush action routes match animal and real semantic state (work phase or selected-region weather) before playing; unsupported combinations are static. Rabbit hop and dog stepping are explicit generic previews, not a fictitious payout. Each reviewed 8–11-cel sequence is uniformly downsampled on its registered fixed canvas and encoded in the proven sbix/GSUB route, including the existing refractive mask and independent weather rain masks; source SHA256, original durations and 20-slot mapping are recorded in COMPANION-MOTION-LIBRARY.json. No layer movement or interpolated frames and no changes to salary/weather data, identities, bridge, or existing 29 motion resources. Device/three-material checks are separate from art QA.
+
+Build38 formal deployment note (2026-12-27): after explicit merge consent, the original formal Release identity was upgraded in place to Build38 on the connected iPhone. Installation/version and app launch were verified, with no delete/reinstall. This proves formal app deployment, not private-material or every motion combination acceptance.
 
 Build38 timing refinement: 2s native sequence; short periodic clips repeat two complete calibrated ten-slot cycles, preserving close-to-source rate. A one-shot salary illustration preserves approximate event tempo then holds the final calm cel. Explicit scene preview routes the selected supported action as labelled illustration without changing underlying calendar/weather or amount. Automatic mode remains strictly truthful; preview can demonstrate a known legacy scene with no live data.
 

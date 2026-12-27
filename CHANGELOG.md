@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 (Build 38) — companion library candidate
+- All 14 approved pixel and anime stills replaced; original plush art and existing native motion resources preserved. Desktop animal selection covers all 14.
+- Thirteen reviewed plush clips registered (rabbit hop and salary; penguin, otter, snake, monkey, rat, horse, rooster and dog salary; penguin rain; otter anticipating after work; dog walk). Their 8–11 distinct full source cels map to twenty fixed 100ms playback slots; hold slots are not new drawings. Unknown or unsupported combinations are static. No new image generation.
+- Candidate only; production installation/device appearance validation remains outstanding. Three existing background paths and single-component data model unchanged.
+
+
 记录面向用户的变更、兼容性和实测边界。按版本倒序排列；尚未验收的能力明确标为待验。
 
 ## [0.7.0 Build37 候选] · 2026-12-26

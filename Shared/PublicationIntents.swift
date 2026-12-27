@@ -115,7 +115,7 @@ struct SingleComponentQuery:EntityQuery{
 extension ComponentAnimalPreference:AppEnum{
     static let typeDisplayRepresentation:TypeDisplayRepresentation="动物"
     static let caseDisplayRepresentations:[Self:DisplayRepresentation]=[
-        .inherit:"沿用组件",.pig:"小猪（伙伴主题）",.penguin:"企鹅（伙伴主题）",.otter:"水獭（伙伴主题）"]
+        .inherit:"沿用组件",.rat:"小鼠",.ox:"小牛",.tiger:"老虎",.rabbit:"小兔",.dragon:"小龙",.snake:"小蛇",.horse:"小马",.goat:"小羊",.monkey:"小猴",.rooster:"公鸡",.dog:"小狗",.pig:"小猪",.penguin:"企鹅",.otter:"水獭"]
 }
 enum DesktopMaterialChoice:String,AppEnum{
     case inherit,ordinary,system

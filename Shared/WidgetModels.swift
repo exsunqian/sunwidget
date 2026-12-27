@@ -254,9 +254,9 @@ enum ComponentMaterialPreference:String,Codable,CaseIterable,Identifiable,Sendab
     var title:String{self == .ordinary ? "普通":"跟随系统外观"}
 }
 enum ComponentAnimalPreference:String,Codable,CaseIterable,Identifiable,Sendable{
-    case inherit,pig,penguin,otter
+    case inherit,rat,ox,tiger,rabbit,dragon,snake,horse,goat,monkey,rooster,dog,pig,penguin,otter
     var id:String{rawValue}
-    var title:String{switch self{case .inherit:return "沿用组件";case .pig:return "小猪";case .penguin:return "企鹅";case .otter:return "水獭"}}
+    var title:String{species?.label ?? "沿用组件"}
     var species:NativePetSpecies?{NativePetSpecies(rawValue:rawValue)}
 }
 enum ComponentMotionPreference:String,Codable,CaseIterable,Identifiable{
@@ -297,6 +297,34 @@ struct NativeCompanionChoice:Equatable {
 }
 enum NativeCompanionCatalog {
     private static let originals:[String:NativeCompanionArt]=[
+        "bd469c65ccf0811f2f63ab7adfd07bdbe16432a0e7488acf98e5d1b4e6426bd2":.init(name:"Rat",finish:.anime),
+        "e2a3924a0220f91d578add05c03a7c90e27a04e0fa084b9c9b758a310813c2d5":.init(name:"Ox",finish:.anime),
+        "dfe31b89a225c2ad781dab9375311f8f11c39038bd6f2402e7018ffe13c39ae3":.init(name:"Tiger",finish:.anime),
+        "e4924ed63c74a8400e17a3221bf47f202e6bc9a8587b2e1e3b2ab7e9ecab49f0":.init(name:"Rabbit",finish:.anime),
+        "38278ad84618b5bffcc83ef29a038f8f8a393ec0c52bcda94d411c7f25b959c5":.init(name:"Dragon",finish:.anime),
+        "12e5fc63fa902f921e54a2377372c25cadac6c7ce25c93ce92bde2ea41451361":.init(name:"Snake",finish:.anime),
+        "ee7560014286a6dfc72b70f2eb33939d2d876c07256128128f3ac5a419cee6d5":.init(name:"Horse",finish:.anime),
+        "593331f42030cfdc2341f94b4cb2fbf4cac9b5a940de084353f8c1af470eb38a":.init(name:"Goat",finish:.anime),
+        "7b2bd03cb81d3ff9ef77c6c979929dc205f2828fd196060e2f39cdcc876b04d7":.init(name:"Monkey",finish:.anime),
+        "9711963ae686510ec3654525679de56605ee912d0533475800177fa8762cae3a":.init(name:"Rooster",finish:.anime),
+        "de354da0390fb2f3da5b76dca180dfb5a74e80924e40eb38c6cb297531960e6c":.init(name:"Dog",finish:.anime),
+        "cf8e9e73ff6527b4804ef8128123b9a2188a5d74e457a591f005767fb96f838c":.init(name:"Pig",finish:.anime),
+        "d85262f37bd5b98473ee10dde98f54db9e3ad373e899fad162f9d1b32888a3e5":.init(name:"Penguin",finish:.anime),
+        "ff1c595afc7375eca7e91daf74e7fd1307ee82cc356f22996e087da5d15961f6":.init(name:"Otter",finish:.anime),
+        "e73fa169db215a53529515750ea7f6536f0d811729eb684e0f67c42c4912d690":.init(name:"Rat",finish:.pixel),
+        "967ccc9911f7e437a0345d5979627a5adc53c67d3edbab9999bff63d808d6f77":.init(name:"Ox",finish:.pixel),
+        "0f99ccf473c5efd7cf61eef136cb4607692ac948dcb11681cd69b33b9905074f":.init(name:"Tiger",finish:.pixel),
+        "78ebc099eeef0b0920494e2eb38393f03b9c0978dd6afa6b384ae7f6916649b6":.init(name:"Rabbit",finish:.pixel),
+        "7eefd4ec58e051894d49846b3964b84f1a455891886a183284034bfb0b3dab9b":.init(name:"Dragon",finish:.pixel),
+        "8e0db21b2bf4f9156195864c875fb7d684a35b34f2e8ccf4cf7b52631afe18dc":.init(name:"Snake",finish:.pixel),
+        "2c917c59262a9f8670d36943bea3ccb5e1f41232ffed6770866584860bede167":.init(name:"Horse",finish:.pixel),
+        "b3937dbab78a6d774853301538a16e3bbeb3948fbd639128d2577047b7d32232":.init(name:"Goat",finish:.pixel),
+        "ec3d699324e1c9a446911230950813366fc0e905f4f69809b183602ec8ae11db":.init(name:"Monkey",finish:.pixel),
+        "5f1acf5c7a9ff0961bc1cb0a242c39fe3d366f6eb0c26292aa4ae54599eb5463":.init(name:"Rooster",finish:.pixel),
+        "838b95c695bc071e43f744da63920544f026f31f959a5f81d7e82d344ea31c71":.init(name:"Dog",finish:.pixel),
+        "de83479bce582e513d0d59e2e3db3bde0dc9fa5911e2ac698a44c2d91b5ac0ac":.init(name:"Pig",finish:.pixel),
+        "c5bffec3ee25c7598b5995fa62d76a271bbfab15df5329f00e8fcf6a8f1b4ccb":.init(name:"Penguin",finish:.pixel),
+        "c561f10ccd40cdc971ba4a0d3974a1512aaffc8e38268a6a3915f0c6a4003ccb":.init(name:"Otter",finish:.pixel),
         "5f95a153328e4ce7eceeeb100359ffd1bbc26396a785596c2165b97aa9f6f7d0":.init(name:"Dog",finish:.anime),
         "8debee0ae68b7557b25cef7350d2312bf053d635aa1462cef4e3eef699ab4038":.init(name:"Dragon",finish:.anime),
         "50511f9fb8d4d2ab8da483f43a024c3896040a2758cf434abe2565c193a1daf1":.init(name:"Goat",finish:.anime),
@@ -371,8 +399,8 @@ enum NativeCompanionCatalog {
 // user-supplied text are never an asset identifier. Animation is a
 // presentation choice, outside the persisted RenderPlan/WPACK schema.
 enum NativePetSpecies:String,CaseIterable {
-    case pig,penguin,otter
-    var label:String {switch self {case .pig:return "小猪";case .penguin:return "企鹅";case .otter:return "水獭"}}
+    case rat,ox,tiger,rabbit,dragon,snake,horse,goat,monkey,rooster,dog,pig,penguin,otter
+    var label:String {switch self {case .rat:return "小鼠";case .ox:return "小牛";case .tiger:return "老虎";case .rabbit:return "小兔";case .dragon:return "小龙";case .snake:return "小蛇";case .horse:return "小马";case .goat:return "小羊";case .monkey:return "小猴";case .rooster:return "公鸡";case .dog:return "小狗";case .pig:return "小猪";case .penguin:return "企鹅";case .otter:return "水獭"}}
     var font:String {"PetPose"+rawValue.capitalized+"-Regular"}
     static func legacyPoster(_ bytes:Data?)->Self? {
         guard let bytes else{return nil}
@@ -408,6 +436,7 @@ enum NativePetSpecies:String,CaseIterable {
             if ["已下班","下班啦","放松","游戏","休息","周末","午休"].contains(where:status.contains){return .penguinRest}
             return ["距下班","距离下班","工作中","上班中","快下班"].contains(where:status.contains) ? .penguinStep:nil
         case .otter:return weatherIsRain(subtitle) ? .otter:nil
+        default:return nil
         }
     }
     func legacyMotion(title:String,metric:String,subtitle:String)->Bool{
@@ -425,8 +454,8 @@ enum NativePetSpecies:String,CaseIterable {
     func workMotion(kind:ModuleKind,working:Bool,resting:Bool)->Bool{
         workAction(kind:kind,phase:working ? .working : resting ? .onBreak : nil) != nil
     }
-    var defaultAction:NativePetAction{
-        switch self{case .pig:return .pig;case .penguin:return .penguinRest;case .otter:return .otter}
+    var defaultAction:NativePetAction?{
+        switch self{case .pig:return .pig;case .penguin:return .penguinRest;case .otter:return .otter;default:return nil}
     }
 
 }

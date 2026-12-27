@@ -1,0 +1,1028 @@
+{
+  "RabbitHop": {
+    "uniquePoseCount": 8,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      7,
+      0,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      7
+    ],
+    "sourceDurationsMS": [
+      240,
+      90,
+      90,
+      100,
+      130,
+      110,
+      110,
+      200
+    ],
+    "sourceSHA256": [
+      "676028b22f9c909afdd863ab71714af65ccace234b11feee265880fb6f31b9c5",
+      "33c947b20f205250156765baf6489cef577030c869becb7ecdca4a5fb043345e",
+      "d9132748e0dfc1f0f946b2bf2a4af10dd84a45e07b584cb66c39044100806c6b",
+      "a93570cda1b60c5a625883698d984c17b0a6ec47ebdefc4ec8a813ed026ce429",
+      "1e333a201d2a049b6a52fa38c07daeec205a7e39feceefb543f667b49ee9692c",
+      "c416147e6a1ef75d61cf7ad477ebd9371e6f9a755837190102399f40981eea3d",
+      "4588ff2b21cb7a1085d51bb99c52ea3cea6b2c2d46a27c941a34a3c2f254788f",
+      "b989a3fb7c14425d9a42c0f4740979e6a3a6d0a998df517fcf0f2556fedbc58f"
+    ],
+    "glyphPoseSHA256": [
+      "4a1a7172c2ea5b6f309574406b4052bbaf903a7be159260baf9cacf726ac4866",
+      "9678aa31a38d15ddfad228f3348d91721220810bae9f410be80cbed4290ecabe",
+      "30a425b1321db83c817e722a104a1e8ba6b93bac5bee88765b4cc7458154b5b4",
+      "38b387be69e269361fa02f68e694014b83748e39ff63755047e22e4967174e8c",
+      "443f0603bcccd39edf3b2a849931de231f75fc04724f304c3ec5bcc1e0a8ef14",
+      "cc533d96840fa941ab7b7a0a8e225f81a84ec1485e9a8e5eef0e0c2a4dbe9414",
+      "2ea01fdd97b0a13e56c8f50e84c92547216348bd59e54be43afb206b11df3bbb",
+      "951f8641fbc1840bd988e0642c583e297871f5a6991487d73acadf1e2f7d697b"
+    ],
+    "fullBounds": [
+      20,
+      3,
+      142,
+      149
+    ],
+    "bodyBounds": [
+      20,
+      8,
+      138,
+      148
+    ],
+    "method": "only uniform whole-canvas downsampling of independently redrawn approved source cel; no manufactured frames",
+    "sourceEventMetadata": {},
+    "cyclesPer2Seconds": 2,
+    "sourceDurationMS": 1070
+  },
+  "RabbitSalary": {
+    "uniquePoseCount": 11,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      0,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      10,
+      10,
+      10,
+      10,
+      10,
+      10,
+      10
+    ],
+    "sourceDurationsMS": [
+      240,
+      100,
+      100,
+      100,
+      110,
+      110,
+      130,
+      110,
+      110,
+      100,
+      190
+    ],
+    "sourceSHA256": [
+      "a28d1becd2f71215caecf9ab7a4b7888320e8fb0098b5d0dc4b19a1568083118",
+      "2a2877f427521ae408cf79b0f000b8f2b9311a664200630bebff1c056b6dbbea",
+      "169bf74470f1b4484c1c15970b75d3aa9d0a7830cd5c3680d65388ca86294fa6",
+      "364fd69df30bbc3683ea1670a724e4c276ff371a98e41ec2e36089e7a62705fc",
+      "477fa8f84f82b9356c87ed74fff97f6b5a53bbee4ea7bbfd04a77095ac7fe3f7",
+      "cc881fe6d29923999ef9b20acadb37733cdb60e0dcd6c51d03ca1cae1b7637ee",
+      "747cccd085a8ec0c0efec45f0f443c6efd9ecb6f5afb026bb9cb184e8f57a227",
+      "df6c768dd19affb955d09d7545838cc06f507a7da505ff3de7b0ffe9ca6def8f",
+      "59551ed567ceb40798079f7e2ad61a8d3a9674dee4ca7014de1d1f1c1a068c1d",
+      "56ff888fc6178501f64e6011330a57069d9963103293f6cd9cf83e67a83ac3c9",
+      "de4c08194097fe992eff9db4532bcb940991e8469cc658c1fc80888fe61c6a8a"
+    ],
+    "glyphPoseSHA256": [
+      "44fd2da04a2d969ddec83334e479c264224c284de312cc17847d932a9cdd1249",
+      "1fb07202c93290692502b7adf5709f0f66a239b9bc2570b2c9fad43da4f3575c",
+      "474bd8b3acc67bb9e98e558d57d93c5f8a59f8bbe92e6e05117887b6a92f7ab2",
+      "a553c1928b93f342bb12aa232f0c5d657ec46af44a757727c3ef54c18225133c",
+      "fdb831858a068379001240bc9d45e9c1dd15d2c4107e9a941ea483db69f0762d",
+      "0776eb14f187bddcba7f70ed1421a6dacc0a649103fbf24808b6b29cc47e4a20",
+      "d2f1cb769b4bb8dc33d88460cebc66a71a9422036ae880410350fb8c605a67ea",
+      "8c932841510410ebae41ef6d8a5bf076c3baed19c685e32f03a20205307a61c8",
+      "ead3c10f5cb955b38770a3eccce1fab4a42044d4b2df554ad958a7fa271ec942",
+      "40e1ffdcc95c4d36146a05c3c2b3aa3370e28fc6e4140bd5634cb56206d9d774",
+      "080a374808c24b2e9b20bb74b9887999996e682eecbe9a9c7961ebac3d1f82f9"
+    ],
+    "fullBounds": [
+      21,
+      2,
+      143,
+      147
+    ],
+    "bodyBounds": [
+      31,
+      25,
+      136,
+      147
+    ],
+    "method": "only uniform whole-canvas downsampling of independently redrawn approved source cel; no manufactured frames",
+    "sourceEventMetadata": {},
+    "cyclesPer2Seconds": 1,
+    "sourceDurationMS": 1400
+  },
+  "PenguinSalary": {
+    "uniquePoseCount": 10,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      9,
+      9,
+      9,
+      9,
+      9,
+      9,
+      9,
+      9,
+      9,
+      9
+    ],
+    "sourceDurationsMS": [
+      140,
+      105,
+      85,
+      95,
+      110,
+      95,
+      125,
+      95,
+      95,
+      170
+    ],
+    "sourceSHA256": [
+      "e380ff2cc84fc41606d199ee3a62291451314b641e1a6154347dbd1b9a28b0ae",
+      "e57233bb83282ffdb2c350b3a5cab08747b9a426b8a0ba64ea6889d4e33e8c3c",
+      "900c8b4e8a020d458dd2ccf25d75c98655746b0e55f905be0fbb306cf32c0edd",
+      "723923e102eb1d587db826ca29e9d043f6bc3c2a0c89e0614acfe32ea23d14c9",
+      "b32522a6823d0ff24b39a06e6364fa28cbf9021ffe96767cf0fdbeb30b39d3b5",
+      "f5174d536e40457654432839e36cbf3a9240a6e90fd8e4927cf12a8bc255c85f",
+      "2de17cb7a6f4ccf19c1fab0f145d5c46f6d0272192477901cc7d9d1a6a233ee1",
+      "99f5a247a65f4d806638baee12eec924302f3082006551c76887265b8c9e2f25",
+      "726c56a6b5964100ef82e76fd2c68b4d1162fc79cb7647cde6522590c3b7d641",
+      "f6f3f13ac616082f47e73bdb0cc6b636bb9f628acf931aff3eb177322e085967"
+    ],
+    "glyphPoseSHA256": [
+      "7213ec89ba5b00ef9daa82f9ac2487709c275651bb8380955d401f5d9b4226e2",
+      "a4e43482f1119343986890749f3e75a50159125915fc2b771bbf71dac9e7772b",
+      "7d4cc7506d34ac74ee0bfe76865d6cdc50b8e9c1f202fd2a81fe9e2fc65c0d8a",
+      "59295d14bc92b51426fd1abcb67091d8ab9782efedfe8b6622fbb6e2303bbccd",
+      "b7d5b81d5a0b764f064958467f6312331c6777ac72fa35608400f5d9cf01dc56",
+      "322b21d3b203c6f0077e37745408fe8015d545ba99e5887a0729adde0f7b1d52",
+      "b015ea30f59fe747f36aa143ef99bc845fbaaeca2e1e1c1669f513bff7703673",
+      "17079c9aa3c1e0d9366e20c8082c0bd91561faefe85f4144350bc275bb02ee82",
+      "0bd6471a42c87463d4f6d9636d5d76b337e6b94ea7412cd38fbc2f22e9e03206",
+      "8c503a24b88c3443cb8591da67ef912e2a741acf39a0b7cdd97e11ab1aa3c981"
+    ],
+    "fullBounds": [
+      27,
+      6,
+      146,
+      146
+    ],
+    "bodyBounds": [
+      30,
+      13,
+      130,
+      146
+    ],
+    "method": "only uniform whole-canvas downsampling of independently redrawn approved source cel; no manufactured frames",
+    "sourceEventMetadata": {
+      "coin_contacts_receiver": 5,
+      "coin_fully_secured_and_sparkles_onset": 7,
+      "sparkles_fade": 8
+    },
+    "cyclesPer2Seconds": 1,
+    "sourceDurationMS": 1115
+  },
+  "OtterSalary": {
+    "uniquePoseCount": 9,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8
+    ],
+    "sourceDurationsMS": [
+      150,
+      120,
+      105,
+      105,
+      110,
+      105,
+      125,
+      115,
+      180
+    ],
+    "sourceSHA256": [
+      "65c2b8a3319b8b622d0fd693b7721010c45f099aa05d3c21a68b256804323d59",
+      "be824bb4a93bb22f485045cb37f04a44ffc4b07c77c6093371faf22b0f5bd49c",
+      "4cc37c6d0920fd7b2ed513642580960b0476d34056fe7358604f5eeeed50d557",
+      "b28cca5ada99719e9c39ca79cf61df005d7fbaa17c78970bb22af2c32d987f54",
+      "1caff6123fdf23467df86780da08076c5edafe9b5430fd4d3676767b0501d3d2",
+      "6d588aefe2fab96a26e454679151c07c16c5c07101f538d11016c771ab27cdef",
+      "98ea24a35f179764ad885680f24902ef6db342c6eb794d52263bb631dfc01e28",
+      "47d434da9134bb4aa7f2329ac764a5d11cb5135223af395a8347b74bbaea1e1b",
+      "59bc552aef20cec7f93effe92ad1ab148312153a2e4ace5fa0bae03c45da6984"
+    ],
+    "glyphPoseSHA256": [
+      "1cd69b1926a4c7b0e3ff1fa7ff68f726e57d41ff098d07a4f2981074bff956e8",
+      "29e8191931a4be112f1d0dd7a089ef7e8e251e0158c4091ab8d17cb23d869a07",
+      "c0e30f359b65f129701b26df40b20a67e91e34b11fa2d6a60ba8c5b507b37757",
+      "bb52972ea7e1a570309a743f4718ed5d9335b558c881b76c193f39a949eca524",
+      "6bf1de2a1b2a6b582d40a490da7aae3167c6117aabfd00c2ecef8b06bf1e8691",
+      "aba5dff45e8f9bc98d3e6f2e2cd92d3fc099246155bbb75d5fe42d918527ae5a",
+      "6c79534b1f14de2b9a5754d86c18d79e26ad61a858001c53a5af04e8111dacc8",
+      "ba36ddf85590a3272b9d1260fad54558c7207cb906f90ba815a5951ee7b70318",
+      "8c9a2143f5ed257d0a71e1ff6f0513117ecc42d28f78dadf7ab6724eec08cc22"
+    ],
+    "fullBounds": [
+      13,
+      4,
+      150,
+      147
+    ],
+    "bodyBounds": [
+      15,
+      14,
+      144,
+      146
+    ],
+    "method": "only uniform whole-canvas downsampling of independently redrawn approved source cel; no manufactured frames",
+    "sourceEventMetadata": {
+      "coin_contacts_receiver": 5,
+      "coin_fully_secured_and_sparkles_onset": 7,
+      "sparkles_fade": 8
+    },
+    "cyclesPer2Seconds": 1,
+    "sourceDurationMS": 1115
+  },
+  "SnakeSalary": {
+    "uniquePoseCount": 8,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      0,
+      1,
+      2,
+      3,
+      3,
+      4,
+      4,
+      5,
+      6,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7
+    ],
+    "sourceDurationsMS": [
+      160,
+      120,
+      115,
+      150,
+      145,
+      145,
+      140,
+      175
+    ],
+    "sourceSHA256": [
+      "154fc37899d614641023d57b28fa3db2d0f87a87a1a87d9aee64ddd9197baab7",
+      "97f0861dd6438f392625a6476bf2c0f607d061df3599bd39c99dff1fcba09e12",
+      "79b99f136f4ed84148baeac64be0c2e0f2700391cce51340b377c31e3759e20d",
+      "805f3b7d73f88831e84da99594f0e92001d14a99ef51c20116d9490454732853",
+      "1a80985f8bb0dd88040774c35154fc89658b535b29a1913bff888dec2ed737a6",
+      "9646ea016004a1e6cf30c818f5611c47e7649b33f69fbd2f923e6e9e0178dea4",
+      "9c230f5a5fda3fc0c0dd5193eabd8b4faf0a5c5d86a2c288fcc975c4800ea540",
+      "5b728d9cec1944b8502655e87606144ddc57e8b98c67ae7471d25b64cdeb371a"
+    ],
+    "glyphPoseSHA256": [
+      "6e366bc98af4494ae4fd497102ddcba02a697681384590596190f6ae212660a2",
+      "978e918a01326e8896e7c848927b082dd08f02738d3b282185f152d508b5ff75",
+      "afaf7314000fd22d56041ab5347296b46174a269572ecd9cc0557614a8d90832",
+      "17db3dd9d34ec7b9a49697f2d82e0826bd2cbee2202671b04944eda3c09cfe22",
+      "b45e05964770bb2d84e1d829dee07c55a064548d041cd1e8ee0390efaca33ac0",
+      "d26180df6ede15467ae2fa181d25b4191f05fa8d8af3e2c7832c9b90b646b70f",
+      "4b9c31f6a114ddfa2f863da302fabaab51f253e5856f2eb0811199db68163e85",
+      "bc7b848aa753c3adeab93a928a8e4807fc69ecb5fa93640e0e253152dd308690"
+    ],
+    "fullBounds": [
+      7,
+      8,
+      154,
+      155
+    ],
+    "bodyBounds": [
+      7,
+      9,
+      153,
+      155
+    ],
+    "method": "only uniform whole-canvas downsampling of independently redrawn approved source cel; no manufactured frames",
+    "sourceEventMetadata": {
+      "anticipate": 2,
+      "approach": 3,
+      "contact": 4,
+      "credit": 5,
+      "reward": [
+        5,
+        6
+      ],
+      "settle": [
+        7,
+        8
+      ]
+    },
+    "cyclesPer2Seconds": 1,
+    "sourceDurationMS": 1150
+  },
+  "MonkeySalary": {
+    "uniquePoseCount": 8,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      0,
+      1,
+      2,
+      3,
+      3,
+      4,
+      4,
+      5,
+      6,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7
+    ],
+    "sourceDurationsMS": [
+      160,
+      120,
+      115,
+      150,
+      145,
+      145,
+      140,
+      175
+    ],
+    "sourceSHA256": [
+      "93465ac561cdeaec3bea3d6f37ee2d63741dd368199a12b5a9dfd923730b6e03",
+      "963693156ff74772ac0d849f2feb559679f58f8492f1b605efe97c345edb5179",
+      "be3e293ab5359cfd6c31d0122826fb31f97e2736a4577d448a8977ff6e387e1b",
+      "e31e5c2f83c9ffcf9d77c510fd14e8de614e9f7f1df238538dd3150185cf3dec",
+      "4a34cdcd5a4ca689066858db34fe480320db3552f29abb4b68b1a5b4185145fa",
+      "7625901cd9d534731f41692ca724042bfa91c75ba39292b0d6ee73e80eff2a94",
+      "2668c3a11b97782353882ebf74511fa10306192549366e63cd6f98c99a641517",
+      "f46265f569fe8338b6c6d5748ae367032e42328a57dcb5b1664fadb7d9bff673"
+    ],
+    "glyphPoseSHA256": [
+      "ef2ed17a4b9267105c622f7e848b4cb473ecf2349fec2e8cbea33c64c75a1e14",
+      "526ea430099668b2c6b6c0c9da1b2cfa0a06c98a91fd67aa03ec987a3bad6c3c",
+      "aa4a398a625edfb79adfc3ebe97ef451367d11d0a3b1a04b3864f3564cfdf79e",
+      "5940be3a3e460ae7b0bc18b7932c00d9e94d3af379530882eefcf916642f8a79",
+      "4ada2cbec3701fd8109de77963b2447b9323ef113ed1bb8d307dcd39962b1bdc",
+      "8abe2f53d821806bf28e27c4d3d6d90026f3a016a6414fab97031df5556736cb",
+      "b3b15823b30a853a2caa22f9f43d102dc6294093a8b5fac4801a37897587f952",
+      "f06fdeec738b4335d9295fd5416bbeaae86b5a083c36e1994ad125d129fb778f"
+    ],
+    "fullBounds": [
+      6,
+      8,
+      153,
+      155
+    ],
+    "bodyBounds": [
+      12,
+      8,
+      153,
+      155
+    ],
+    "method": "only uniform whole-canvas downsampling of independently redrawn approved source cel; no manufactured frames",
+    "sourceEventMetadata": {
+      "anticipate": 2,
+      "approach": 3,
+      "contact": 4,
+      "credit": 5,
+      "reward": [
+        5,
+        6
+      ],
+      "settle": [
+        7,
+        8
+      ]
+    },
+    "cyclesPer2Seconds": 1,
+    "sourceDurationMS": 1150
+  },
+  "PenguinRain": {
+    "uniquePoseCount": 9,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      0,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "sourceDurationsMS": [
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100
+    ],
+    "sourceSHA256": [
+      "f92e82f0d2934ec095fbd97eb90219f8471b55c9ff985242ce9b3ac0362159ef",
+      "4029bf0e2c9f4febc653fcb8a5d9fb9fa4af134dd6f57daffe3645bba23e270a",
+      "5f67f6dce37e6679721dc82e2dc4697ad0ee82444530eb3e576536286bb6eceb",
+      "49ad613598652b477388eeda2279df44fa667d9a5a4a9373119fd09e8e4aecb7",
+      "dbf92bb08e3cfd4ceed4aac2edc2949eef6378b28726456190b6bfd79ea9b73e",
+      "3d48a42da42b6f8be697223b275d2088a880231857c81fd03359bd93eaa90da1",
+      "1d22b034e781c8b35c8b3d13e0cf4cc1f2018db7d2a80e8402ea1b43d6e2dc9c",
+      "ac31cc4210ce04bc39fe8a3b5b13eca89c49a5654eec08ef9f4181f91410afa3",
+      "a1c60006bcc80a8dcdcb0c8f0472db3deba305ed4499483ceb370f4e208b4e19"
+    ],
+    "glyphPoseSHA256": [
+      "97d5ffafea1f33fe70f2f2f31853dc9107145d80a865869fd1e219da1352eb07",
+      "a9a3aee466d8d66aa89d0f65b1181da457897947019a49a3b38fdb9d0037821b",
+      "3fd63fce71cdc42844d2cfa95498d03c1194d2c027cfb931019ad381e4f5e8a0",
+      "59a244c438f7871fbb8767053d06e9c834543b22a9fb61e490be6f8c39f73026",
+      "3c7e06b5faaf0181a58beb799aa88b8fefeca88abcaec3f0afaa0da62e0927ad",
+      "3d2913d6616fdfd34fd4f57bb2c655b07b1b02fea256b52465346b48191451a1",
+      "cd3661ac9aaa772b1613ddf87e5752d5e474689d9693b5daec58071cf5598826",
+      "297146342c09f275a65722ff644073219836fd73cf3ebd91e31878e1b481d9b6",
+      "e0e4c6e405fa593cfcd4b0cf48fad33643ffba37aea54d69c51dde6725198dbd"
+    ],
+    "fullBounds": [
+      16,
+      5,
+      142,
+      147
+    ],
+    "bodyBounds": [
+      25,
+      6,
+      139,
+      147
+    ],
+    "method": "only uniform whole-canvas downsampling of independently redrawn approved source cel; no manufactured frames",
+    "sourceEventMetadata": {},
+    "cyclesPer2Seconds": 2,
+    "sourceDurationMS": 900
+  },
+  "OtterAnticipate": {
+    "uniquePoseCount": 9,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      0,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "sourceDurationsMS": [
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100
+    ],
+    "sourceSHA256": [
+      "62cbba6ebe31e37eb062c671ad2e1be770df8d9aa8fd6aaefc13cf3e7a9419ad",
+      "bf615c9ae809862116c7392aedbb5ee08e9477c3b79f1a958637501b651d8610",
+      "471d69482811a551fd7e9c5534fa5f862476e740b668b3735a4859e414b1db6d",
+      "852b53ca6aef8164bc26aaa26ae2766e0ef0296021426e10d74c27496358c5dc",
+      "9f2436a7ac0afe64456eb81b06292f187273588ba2a4a4a956c35fec6a070b82",
+      "9fac37db427a2284fc4ae9de9238aa510732c35c3f9c38f6b94c40ad64d6d240",
+      "c7e6e5a19aac330c7c0ada35d144db2789729efc37c8a85a1e09b2c362b21b2f",
+      "55ce6cbd367029f446e58c1ce04ea7e83fb27dd40c106fe2ef55bcb075c80de6",
+      "1a2a2b680fe8a3f6ceba205321d220ef79cfc4ede8872d32d556a3333fbb2482"
+    ],
+    "glyphPoseSHA256": [
+      "76aa86ce58f15da9809a36c31163c48614d1aa757e7f639d44267f6f91f44e5e",
+      "2cbb351d269e217408597e851e8b1dc8c21abde5f2062524ae38dcc8dd86ddff",
+      "f26fbbadeaaa7a0e03f6acf64110db559e7256bf98b64d98adac8761854741a0",
+      "4d8429673965c6a0e3ddc49ef10ad1cfa095d88e2e8fbeebea5ecb0fb727098d",
+      "2ee47a08befcab0a08c60a167a5276797e8a64ea4420b20ef0e5ce1ee618c9cc",
+      "aa84eaadee7b8ae42f8bd947d54ba410161736dd359b358f8aa6ef3b2e962bb1",
+      "2cbfc3a99e4571bd6f5b638de1d5988872df72cfd7ce3b3026dc39c390597079",
+      "eb98a3e3edc7991a3a7a70cd82444e15944edfbb774e56fc4e9d082427a092b3",
+      "568f172554adef3e1840bcb751bc9d18262c658dcefeb4211affb5f777f9b0c0"
+    ],
+    "fullBounds": [
+      28,
+      36,
+      157,
+      146
+    ],
+    "bodyBounds": [
+      30,
+      40,
+      136,
+      146
+    ],
+    "method": "only uniform whole-canvas downsampling of independently redrawn approved source cel; no manufactured frames",
+    "sourceEventMetadata": {},
+    "cyclesPer2Seconds": 2,
+    "sourceDurationMS": 900
+  },
+  "HorseSalary": {
+    "uniquePoseCount": 8,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      0,
+      1,
+      2,
+      3,
+      3,
+      4,
+      4,
+      5,
+      6,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7
+    ],
+    "sourceDurationsMS": [
+      160,
+      120,
+      115,
+      150,
+      145,
+      145,
+      140,
+      175
+    ],
+    "sourceSHA256": [
+      "2be91044af9673a3128c9e3a76de32f5c604633b0ed97632c520fc404b16ab67",
+      "4672ad977d6a600fcfb3d3c57a4ecffaa9fb879832f4aaf56ca04e5d7916fff7",
+      "12d840c30a18bf22b4967074d9f5b165a97c7245c4790fe264e12193e4671213",
+      "8e0c7eb782ac9b34a9925bc0c4c1f19dcc2115fd1f7c19bd7bb5732c77f46d74",
+      "80392f9ad1c9ecd1cfab77f61f77ce4e2b8069397e70a53c277b6555131c2b8e",
+      "58d1e9dcbb967fba3ae147c010ad3b9366f27c0cef13cd790a5174b67b1b2f9c",
+      "747271209dc2dc59c2eef4aff650f62a154faf1f0957934abeac352c480b9acf",
+      "e6d974a98029634d17f2fe8479f02a2aba32673c6a04be6cee206267cc445add"
+    ],
+    "glyphPoseSHA256": [
+      "b3f65a5945ca96f4486ee877362c0f56e105eb9e1f7685f5983c878de5bfcce9",
+      "3ad55b88da13ef882b7a6cd9cd14fc844785f93109b597713883e402cc81ffd1",
+      "368cbd4229820654cf97ed3c953381bfa8eee7e409c3408ba13bfb7989fbe3de",
+      "e1a2b811af1e7f1b9498afb62286ac7b19d0ab7264bb2d72fb133404c1756dd2",
+      "06f42f15525671853a431cdfaeb2797bb7d20ead16be4caecbec186807871659",
+      "adf705bcbb4b095ae53b25b6dd98dbe0fa409cda4d6ec74ec82b42326ed35035",
+      "10732167907e919aab07da87a2e0b050119374d65aabc3f647e6f23ddaed6b1a",
+      "1618fb609e1522edf7a5965263fabaad3ad226d64ab00fb1579acd04f61dbb7d"
+    ],
+    "fullBounds": [
+      7,
+      3,
+      153,
+      150
+    ],
+    "bodyBounds": [
+      16,
+      4,
+      153,
+      150
+    ],
+    "method": "only uniform whole-canvas downsampling of independently redrawn approved source cel; no manufactured frames",
+    "sourceEventMetadata": {
+      "anticipate": 2,
+      "approach": 3,
+      "contact": 4,
+      "credit": 5,
+      "reward": [
+        5,
+        6
+      ],
+      "settle": [
+        7,
+        8
+      ]
+    },
+    "cyclesPer2Seconds": 1,
+    "sourceDurationMS": 1150
+  },
+  "DogWalk": {
+    "uniquePoseCount": 9,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      0,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "sourceDurationsMS": [
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      80,
+      60,
+      60
+    ],
+    "sourceSHA256": [
+      "4e83f0c113a93190420d57130420562a8ebfc909ef38cf43acd650f6940e3779",
+      "bbeeba6ce911fcdbc94154622ffaf725ba06f20e2d85b340fcd60470d09e6971",
+      "46872b1bb86b2f23516df5b4cc59f06c76ef6d10c9f25f96b4fd3dc094c5c28a",
+      "28f21ff31089d36bcdacae128c03f9d1a81b160e6088cf15491771a17d9bcafb",
+      "f408a2b5ed73b59d8daaf865b4bbe32fa665484dffd38835c0ab79f004b2e192",
+      "cb0650bce6dd6f53a155ee34f9ab6622244152f4fcb13283bf58e3449b6d38c5",
+      "e84bc6d53921bedee9d92e6a52d9f84a7a0a749e4b553dcdd32c148539f891fb",
+      "7b50fad9fdc10c1c8e89dffe74c4bf33171c938cc2c056eade219bb9f9481ece",
+      "f560cffb2f07b791e1dbf0b9ec87a810bbd0f0e375aeb9abeffc92f8d10375b1"
+    ],
+    "glyphPoseSHA256": [
+      "5cd957acc7089b2793779ce71a74b10ce58705eadd55bfd4c2963cd39ba73a34",
+      "cb47ab421fd00992911868550f8a78c4a7bfbb08688ad141ec697b648cbeb20d",
+      "0bf606bc91c552f988751f97ee17115dd35201495e016d373251c8c7c84bd198",
+      "4eedb0ec71b6a65e4600011c83c20dee0d6d0b95184fe76d6bdfba993036e85a",
+      "e03020385ab81d227c3134e7ffa25703fecac975bde63046a9d3a32c0361d113",
+      "75a426682c5f20ac33c5484e86fddae61b0fcd81ac54b0c83a3b30d8c9de4a8c",
+      "1a8ae07bf29905b160e606ef06a1bbe6d76c8978a8b19b188f7acff55281cb15",
+      "38440ea0499c42b6bb966752d552f05f196f24aa94ece17415c1a86ed1f55236",
+      "0007b76e0fa69aebb5cef6933f9d14f288fa2d1cc1f83213321e35fdc07c37cc"
+    ],
+    "fullBounds": [
+      6,
+      8,
+      156,
+      149
+    ],
+    "bodyBounds": [
+      10,
+      11,
+      154,
+      149
+    ],
+    "method": "only uniform whole-canvas downsampling of independently redrawn approved source cel; no manufactured frames",
+    "sourceEventMetadata": {},
+    "cyclesPer2Seconds": 2,
+    "sourceDurationMS": 800
+  },
+  "DogSalary": {
+    "uniquePoseCount": 8,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      5,
+      6,
+      6,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7
+    ],
+    "sourceDurationsMS": [
+      180,
+      100,
+      120,
+      120,
+      140,
+      150,
+      160,
+      240
+    ],
+    "sourceSHA256": [
+      "9bd7f17fe0c8674ac54991efb88a85bc8a9d33892c561cc28c6f1f387222fba0",
+      "181e64d00f0dd5f997f4f525e876cf345d5d6b3b76a5054e591ec1f6929ec32d",
+      "b86b9577285e177303b3195f145d4cf501fa2904ecd8c3d50048b85b54ab8b38",
+      "12813ff400e16985d432724b809371628a3de1ed33a49e1e059c93aa5db10a1c",
+      "7767a05915e730b4b68a89135714922c28394d56f4f4ffd829f0e9bec2e19d94",
+      "fa6b93f95e3127abbf7e260454bf7e6c63ed95cc69b5b0132cfaa8cfcf6bd0e6",
+      "ca05aa68dd3d00eae96deae5ec3e62e157b3b15c06a601fb55ba077605683e6f",
+      "e0e7bdd247e5d3f113c7ff09c2a01446f140d234fbf88f3681e036122f602059"
+    ],
+    "glyphPoseSHA256": [
+      "e94115e584b2b193f8d699cedca5b655b9c7705549494bd88a3ec8723f45dfe4",
+      "1e3958cad8dd839464bbe9633b693e65e77c5a322bc2c58086492d6b1c6e00d0",
+      "c87ac23ba955c7997e5d41b5538e382a63eec29bef23c4e9d9758722a9bbe45b",
+      "be8e2dd88b4a0f89cee294a03c93859b90b9588d3c99f8240dfe2378978b1d0f",
+      "e18b9eac07586a7e001028250c1712cb5d733a8ec5100a9f83ad05a2996ce756",
+      "ac0b42b05cd0e75f7ae72c0e9905c827eae165f83fdbd50571895c85e5e18c8b",
+      "114a1e1afa66f91665c8d88507767949bae4970f387d480dec04dbaa24205646",
+      "f6461363ba1fd6f7890f25fede6c079ce0435476cf57b2f3fd3c7214e718001f"
+    ],
+    "fullBounds": [
+      8,
+      9,
+      158,
+      148
+    ],
+    "bodyBounds": [
+      14,
+      12,
+      153,
+      148
+    ],
+    "method": "only uniform whole-canvas downsampling of independently redrawn approved source cel; no manufactured frames",
+    "sourceEventMetadata": {},
+    "cyclesPer2Seconds": 1,
+    "sourceDurationMS": 1210
+  },
+  "RoosterSalary": {
+    "uniquePoseCount": 8,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      5,
+      6,
+      6,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7
+    ],
+    "sourceDurationsMS": [
+      180,
+      100,
+      120,
+      120,
+      140,
+      150,
+      160,
+      240
+    ],
+    "sourceSHA256": [
+      "12780c94c46b9f0ec47feee1e31059b07be984ea5d764dce87bd5de29197f322",
+      "546516e512950b9417abcc45f1ec2f4cabe9ddaafd118b641ef04e3bc90d8e9f",
+      "d0b0acffedcfff14f3342c6b459dbd2ae6c465df65d92172d6cf7c5770e12b8f",
+      "d7a526622a153e85a305d25898f11babbb848a4f47f682799e9558be8e3d117f",
+      "b67f46d5eb058b9bf12edb8436300c7af808f68f55ef27aea07ae1e94852883f",
+      "66628a018f25e628691270027475b7427c5e9d179b93f7c6dcc31811da0c223e",
+      "8c47ea37b7f4ac328f85cc7d16574e1e7e6f1280e7b772a1590101d40b356e4c",
+      "c2fd0a94ed240d3e4b0c31e94898832e5eaba5ca2ea06bd989018cce850f5b08"
+    ],
+    "glyphPoseSHA256": [
+      "9c72b5aef004dbdbb029903c01c500499e0630b43aecc0bd055bef4594fb46b9",
+      "1fbfa6ed12f47a3674e92ed942ca1bda4925d27dfef15dfbf0b8ee48686cbb73",
+      "f10328ee9df318100248fc627fe5ad852a4cc3b4a37cb10990185ce13fe4528c",
+      "9ca1ffcb338443656906bf05366b9d57c31f30206df5e09efc892f8e03132c8a",
+      "67806ce1ef153d577fe21ba2c255dc0739c9c2555247af7d7b8155055524bd14",
+      "3599bde97f0dcdd4c86d247f45abfc216e26c5ddfef4e861d1a0bbd0ebd66c10",
+      "22d695fc8cd6f2a72cfb8be1076af829de7e42c06198333625e39fe517395674",
+      "b4a99bcf36bdba7efe9693d59c5922192c634c5f0e0965c2d1b99e02a9009401"
+    ],
+    "fullBounds": [
+      8,
+      9,
+      154,
+      150
+    ],
+    "bodyBounds": [
+      14,
+      9,
+      145,
+      150
+    ],
+    "method": "only uniform whole-canvas downsampling of independently redrawn approved source cel; no manufactured frames",
+    "sourceEventMetadata": {},
+    "cyclesPer2Seconds": 1,
+    "sourceDurationMS": 1210
+  },
+  "RatSalary": {
+    "uniquePoseCount": 9,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      0,
+      1,
+      2,
+      2,
+      3,
+      3,
+      4,
+      4,
+      5,
+      5,
+      6,
+      6,
+      7,
+      7,
+      8,
+      8,
+      8,
+      8,
+      8
+    ],
+    "sourceDurationsMS": [
+      240,
+      140,
+      160,
+      180,
+      160,
+      240,
+      200,
+      180,
+      400
+    ],
+    "sourceSHA256": [
+      "a9eb9a31e5807fd0168dded9c38c90aa4e7ee1da27f6eb2fe071a9fd61e85951",
+      "696fd5789d7484117caa5978a411566e8a870d4206648bb9e6bb92e42a5fd5d8",
+      "bed0f6c1a29941273d318295d764cff42e93dc111a000f8951ae0e37a0f4faf6",
+      "d9044f7661aed5da02deff503b630578a33cb048db90a82fed2778c252f5965e",
+      "769f9e2c581b10d8c8638930901caf023d4e52e43a907a2b0a6bad1288acec75",
+      "189c8c55278347319b56806077fc79b87ffc3ee475d0c894c85dd57b41d7908d",
+      "38b859195afa5bb1505086927ca82da7dc3ae31b4fe83d12d3b3679b4e143c85",
+      "c022df8dc1442f07c17f0d882770e5f279178000dc5bc7d1db66bac68fd99b5c",
+      "566ddff0b6fbddf9fbcf3587a13f641ffb5711161e0c0505f3d509d530203e95"
+    ],
+    "glyphPoseSHA256": [
+      "e2fb8420627cba46dc7b0b91940984d7163b6d8e140a7804f504f70506960346",
+      "0c00ab5d2807899a4532bc9240c1a8ab7b57cbc5077e7a4ee07addb8365693f4",
+      "35cd1c8ea46f4916a4b913bd56db08fb0475677e7a113dc24572e11e55c3b196",
+      "b8ea6e362c0a458cced87a7cc72fd9bad5d4c7c8fa1f7050a8210a52202c8286",
+      "9e7cf907e4641d809e7b3e2906533206198762ddc73be19c66ec339491c532ed",
+      "70e684580e4d2f332f346a03fc880e983ef81ab4be10089dbe2571b1fc2378d9",
+      "6898c55f0c31b639dc099734c1c515e554825e383fe23fe68e615616e640cab3",
+      "5c1b6828769b9ba4e787341806cbb237e6e45ff86dcfe791bd8c5524cad259e5",
+      "efc388b7fd80ca50656aac3edc1061157b3b5bfcb34669385a5fa57b3da15cd6"
+    ],
+    "fullBounds": [
+      6,
+      3,
+      157,
+      149
+    ],
+    "bodyBounds": [
+      15,
+      4,
+      155,
+      149
+    ],
+    "method": "only uniform whole-canvas downsampling of independently redrawn approved source cel; no manufactured frames",
+    "sourceEventMetadata": {},
+    "cyclesPer2Seconds": 1,
+    "sourceDurationMS": 1900
+  }
+}

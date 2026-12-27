@@ -2899,7 +2899,7 @@ private struct ComponentAppearanceSheet:View{
                 Section("伙伴外观"){
                     Picker("动物",selection:$value.animal){ForEach(ComponentAnimalPreference.allCases){Text($0.title).tag($0)}}
                     Picker("动画",selection:$value.motion){ForEach(ComponentMotionPreference.allCases){Text($0.title).tag($0)}}
-                    Text("动物选择只对已支持的伙伴主题生效，其他图片保持原样。动画预览不代表真实状态。").font(.caption).foregroundStyle(.secondary)
+                    Text("仅毛绒风的已验收场景会播放对应动作；未适配场景、像素和动漫风保留静态。动物选择只对伙伴主题生效。动作预览不是实际业务状态。").font(.caption).foregroundStyle(.secondary)
                 }
                 if let issue{Text(issue).foregroundStyle(.orange)}
             }.navigationTitle("外观与颜色")

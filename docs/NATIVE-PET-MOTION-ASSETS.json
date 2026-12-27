@@ -114,5 +114,109 @@
   "PetStillPigSleep.png": {
     "bytes": 23631,
     "sha256": "c7bd0601d10670a30bee0d463de12086823072e532d24c00b17d470840a077a4"
+  },
+  "PetPoseRabbitHop-Regular.ttf": {
+    "bytes": 795068,
+    "sha256": "4dc3fd4f44e86c74215a2a48108f6a6601e1b887ab5b6fa849e65679ea8b691e"
+  },
+  "PetStillRabbitHop.png": {
+    "bytes": 27602,
+    "sha256": "4a1a7172c2ea5b6f309574406b4052bbaf903a7be159260baf9cacf726ac4866"
+  },
+  "PetPoseRabbitSalary-Regular.ttf": {
+    "bytes": 688620,
+    "sha256": "41d80a91eb6b0c7d57c5f65a112889f6c84d4b133f0925feac89d9d7d43b7e90"
+  },
+  "PetStillRabbitSalary.png": {
+    "bytes": 22397,
+    "sha256": "44fd2da04a2d969ddec83334e479c264224c284de312cc17847d932a9cdd1249"
+  },
+  "PetPosePenguinSalary-Regular.ttf": {
+    "bytes": 741700,
+    "sha256": "2dce58be4d5fd26c30387dadc2db264b6b073d4d6e8969280f84b86c0a8fdc6d"
+  },
+  "PetStillPenguinSalary.png": {
+    "bytes": 23619,
+    "sha256": "7213ec89ba5b00ef9daa82f9ac2487709c275651bb8380955d401f5d9b4226e2"
+  },
+  "PetPoseOtterSalary-Regular.ttf": {
+    "bytes": 955084,
+    "sha256": "10062cc9f9236ed3fb539c1ba4355ade7f45089e28baaa001d9177ec42d25052"
+  },
+  "PetStillOtterSalary.png": {
+    "bytes": 30751,
+    "sha256": "1cd69b1926a4c7b0e3ff1fa7ff68f726e57d41ff098d07a4f2981074bff956e8"
+  },
+  "PetPoseSnakeSalary-Regular.ttf": {
+    "bytes": 926524,
+    "sha256": "f2f4dfbc8adbd8fcca338cde28c30fb7baece1f8c386cbee495e369a165048b3"
+  },
+  "PetStillSnakeSalary.png": {
+    "bytes": 29716,
+    "sha256": "6e366bc98af4494ae4fd497102ddcba02a697681384590596190f6ae212660a2"
+  },
+  "PetPoseMonkeySalary-Regular.ttf": {
+    "bytes": 971312,
+    "sha256": "6f09d9e793d6b789ce1ffc2c6ba261fe3ff218aba837cb5558e2955bb15005cf"
+  },
+  "PetStillMonkeySalary.png": {
+    "bytes": 32085,
+    "sha256": "ef2ed17a4b9267105c622f7e848b4cb473ecf2349fec2e8cbea33c64c75a1e14"
+  },
+  "PetPosePenguinRain-Regular.ttf": {
+    "bytes": 869676,
+    "sha256": "2a61011624e4c3759011003054a5b3c94681760fe5b5b02314df7e8a8560b493"
+  },
+  "PetStillPenguinRain.png": {
+    "bytes": 29056,
+    "sha256": "97d5ffafea1f33fe70f2f2f31853dc9107145d80a865869fd1e219da1352eb07"
+  },
+  "PetPoseOtterAnticipate-Regular.ttf": {
+    "bytes": 599548,
+    "sha256": "9f1276e2da8b55bc5267841d15b1e214f38a8c71a3aa0dce532ac8997ecd0627"
+  },
+  "PetStillOtterAnticipate.png": {
+    "bytes": 20228,
+    "sha256": "76aa86ce58f15da9809a36c31163c48614d1aa757e7f639d44267f6f91f44e5e"
+  },
+  "PetPoseHorseSalary-Regular.ttf": {
+    "bytes": 1021344,
+    "sha256": "a551892d5b6223fa6696c1608c8c42c1fa41a2d154f75defd81d91a3627fcb1f"
+  },
+  "PetStillHorseSalary.png": {
+    "bytes": 33413,
+    "sha256": "b3f65a5945ca96f4486ee877362c0f56e105eb9e1f7685f5983c878de5bfcce9"
+  },
+  "PetPoseDogWalk-Regular.ttf": {
+    "bytes": 1142672,
+    "sha256": "22d5af7075a2ca01be0b8843ad05f8583be22331933c2e73d4c8ae9548ec771d"
+  },
+  "PetStillDogWalk.png": {
+    "bytes": 37938,
+    "sha256": "5cd957acc7089b2793779ce71a74b10ce58705eadd55bfd4c2963cd39ba73a34"
+  },
+  "PetPoseDogSalary-Regular.ttf": {
+    "bytes": 1136204,
+    "sha256": "838457256b02de3e26873a7eca8056431a4b4de2105d6f69097bdfefa451a6b0"
+  },
+  "PetStillDogSalary.png": {
+    "bytes": 36684,
+    "sha256": "e94115e584b2b193f8d699cedca5b655b9c7705549494bd88a3ec8723f45dfe4"
+  },
+  "PetPoseRoosterSalary-Regular.ttf": {
+    "bytes": 1168204,
+    "sha256": "e9d679d83a0497c2ea7be86e103e7dc71b59d7c8bda75b591def6b26d2ab4f87"
+  },
+  "PetStillRoosterSalary.png": {
+    "bytes": 38202,
+    "sha256": "9c72b5aef004dbdbb029903c01c500499e0630b43aecc0bd055bef4594fb46b9"
+  },
+  "PetPoseRatSalary-Regular.ttf": {
+    "bytes": 1037400,
+    "sha256": "4ed2d3afa090ab51cc24f0f9b8353adff5c17daaf62641e413dec16232ec599e"
+  },
+  "PetStillRatSalary.png": {
+    "bytes": 35504,
+    "sha256": "e2fb8420627cba46dc7b0b91940984d7163b6d8e140a7804f504f70506960346"
   }
 }

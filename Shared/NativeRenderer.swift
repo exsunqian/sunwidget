@@ -787,7 +787,7 @@ private struct CompositionNativeView:View {
                 // Only exact plush imagery supports the original native motions.
                 let known=artChoice.replacement == nil || replacement != nil ? artChoice.motionSpecies:nil
                 let action=known?.stateAction(kind:work.kind,phase:reading?.phase,at:renderedAt)
-                let motionAction=mode == .widget ? action:nil
+                let motionAction=mode == .widget && petMotion != .still ? (petMotion == .preview ? (known?.explicitScenePreview(kind:work.kind,at:renderedAt) ?? action):action):nil
                 ZStack(alignment:.topLeading){
                     PetSceneIllustration(module:picture,kind:work.kind,ink:ink(work),night:hour<6 || hour>=19,
                                          animalLabel:plan.title.isEmpty ? "伙伴插画":plan.title,width:art.width,height:art.height,
@@ -799,6 +799,7 @@ private struct CompositionNativeView:View {
                         .shadow(color:material == .ordinary ? .clear:.white.opacity(0.70),radius:1)
                         .shadow(color:material == .ordinary ? .clear:.black.opacity(0.42),radius:1)
                         .clipped().offset(x:data.x,y:data.y)
+                    if petMotion == .preview,motionAction != nil { Text("动作预览 · 非实时状态").font(.system(size:7)).foregroundStyle(foreground.opacity(0.68)).position(x:art.x+art.width/2,y:art.y+6) }
                 }.frame(width:g.size.width,height:g.size.height,alignment:.topLeading)
             }else if let metrics=CompositionGeometry.fit(composition,width:Double(w),height:Double(h)){
                 VStack(spacing:CGFloat(composition.spacing)){
@@ -939,6 +940,9 @@ struct NativeRenderView:View {
     }
     private var contextualLegacyAction:NativePetAction?{
         guard let pet=legacyPet else{return nil}
+        if legacyReplacement != nil,let chosen=petSelection.species ?? plan.appearance?.animal.species {
+            return chosen.replacementAction(original:pet,title:plan.title,metric:plan.metric,subtitle:plan.subtitle,at:renderedAt ?? Date(),weather:liveWeather)
+        }
         if pet == .otter && plan.weatherStation==nil{
             return pet.legacyAction(title:plan.title,metric:plan.metric,subtitle:plan.subtitle) ?? .otterUnknown
         }
@@ -949,8 +953,10 @@ struct NativeRenderView:View {
         return WeatherRainLevel(rawValue:plan.intensity) ?? .medium
     }
     private var activeLegacyAction:NativePetAction?{
-        guard mode == .widget,petMotion != .still,legacyReplacement == nil,let pet=legacyPet else{return nil}
-        let action=petMotion == .preview ? (contextualLegacyAction ?? pet.neutralStillAction):contextualLegacyAction
+        guard mode == .widget,petMotion != .still,let pet=legacyPet else{return nil}
+        let chosen=(petSelection.species ?? plan.appearance?.animal.species) ?? pet
+        let fallback=legacyReplacement == nil ? pet.neutralStillAction:chosen.explicitLegacyScenePreview(original:pet,at:renderedAt ?? Date())
+        let action=petMotion == .preview ? (legacyReplacement == nil ? (contextualLegacyAction ?? fallback):(fallback ?? contextualLegacyAction)):contextualLegacyAction
         return action?.hasMotionGlyph == true ? action:nil
     }
     private var activeLegacyPet:NativePetSpecies?{activeLegacyAction?.species}
@@ -958,7 +964,7 @@ struct NativeRenderView:View {
     private var separatedAnimal:UIImage? {
         guard hasAlternativeSurface else{return nil}
         if let replacement=legacyReplacement{return replacement}
-        if let pet=legacyPet,let still=NativeMotionFonts.still(contextualLegacyAction ?? pet.neutralStillAction){return still}
+        if let pet=legacyPet,let action=contextualLegacyAction ?? pet.neutralStillAction,let still=NativeMotionFonts.still(action){return still}
         // An editable built-in may now contain an arbitrary user-selected
         // image. Only legacy, read-only identities may imply a fixed asset.
         guard !BuiltinCatalog.isFeaturedPackage(plan.packageID),let name=BuiltinCatalog.foregroundAsset(plan.packageID),
@@ -997,7 +1003,10 @@ struct NativeRenderView:View {
         let artRegion=wide ? CGSize(width:width-split,height:height):CGSize(width:width,height:max(1,height-header))
         return ZStack(alignment:.topLeading){
             bg
-            if let replacement=legacyReplacement{
+            if let active=activeLegacyAction,let replacement=legacyReplacement {
+                NativePetStageView(action:active,canvas:canvas,region:artRegion,bottomInset:footer,anchor:nativePetAnchor(renderedAt ?? Date()),fallback:replacement,play:true)
+                    .environment(\.desktopRainLevel,petMotion == .preview && active == .penguinRain && selectedRainLevel == .none ? .medium:selectedRainLevel).offset(x:split,y:wide ? 0:header)
+            }else if let replacement=legacyReplacement{
                 // The recognized poster keeps its text/data and native
                 // text-safe region; a cross-theme companion is a neutral
                 // transparent still rather than an incompatible weather pose.
@@ -1006,7 +1015,7 @@ struct NativeRenderView:View {
                     .widgetAccentedRenderingMode(.fullColor).scaledToFit()
                     .frame(width:side,height:side)
                     .position(x:split+artRegion.width/2,y:(wide ? 0:header)+artRegion.height-footer-side/2)
-            }else if hasAlternativeSurface {
+            }else if hasAlternativeSurface,let action {
                 NativePetStageView(action:action,canvas:canvas,region:artRegion,
                                    bottomInset:footer,anchor:nativePetAnchor(renderedAt ?? Date()),
                                    fallback:separatedAnimal ?? image,play:play)

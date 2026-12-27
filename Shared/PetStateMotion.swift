@@ -5,8 +5,22 @@ import Foundation
 // original pose glyphs are preserved exactly; only additional poses are added.
 enum NativePetAction:String,CaseIterable {
     case pig,pigNap,pigSleep,penguinStep,penguinRest,penguinSleep,otter,otterSun,otterCloud,otterSnow,otterWind,otterNight,otterUnknown
+    case rabbitHop,rabbitSalary,penguinSalary,otterSalary,snakeSalary,monkeySalary,penguinRain,otterAnticipate,horseSalary,dogWalk,dogSalary,roosterSalary,ratSalary
     var species:NativePetSpecies {
         switch self{
+        case .rabbitHop:return .rabbit
+        case .rabbitSalary:return .rabbit
+        case .penguinSalary:return .penguin
+        case .otterSalary:return .otter
+        case .snakeSalary:return .snake
+        case .monkeySalary:return .monkey
+        case .penguinRain:return .penguin
+        case .otterAnticipate:return .otter
+        case .horseSalary:return .horse
+        case .dogWalk:return .dog
+        case .dogSalary:return .dog
+        case .roosterSalary:return .rooster
+        case .ratSalary:return .rat
         case .pig,.pigNap,.pigSleep:return .pig
         case .penguinStep,.penguinRest,.penguinSleep:return .penguin
         case .otter,.otterSun,.otterCloud,.otterSnow,.otterWind,.otterNight,.otterUnknown:return .otter
@@ -14,6 +28,19 @@ enum NativePetAction:String,CaseIterable {
     }
     private var assetSuffix:String {
         switch self{
+        case .rabbitHop:return "RabbitHop"
+        case .rabbitSalary:return "RabbitSalary"
+        case .penguinSalary:return "PenguinSalary"
+        case .otterSalary:return "OtterSalary"
+        case .snakeSalary:return "SnakeSalary"
+        case .monkeySalary:return "MonkeySalary"
+        case .penguinRain:return "PenguinRain"
+        case .otterAnticipate:return "OtterAnticipate"
+        case .horseSalary:return "HorseSalary"
+        case .dogWalk:return "DogWalk"
+        case .dogSalary:return "DogSalary"
+        case .roosterSalary:return "RoosterSalary"
+        case .ratSalary:return "RatSalary"
         case .pig:return "Pig"
         case .pigNap:return "PigNap"
         case .pigSleep:return "PigSleep"
@@ -32,9 +59,22 @@ enum NativePetAction:String,CaseIterable {
     var font:String{"PetPose"+assetSuffix+"-Regular"}
     var still:String{"PetStill"+assetSuffix}
     var hasMotionGlyph:Bool{self != .otterUnknown}
-    var drawsRain:Bool{self == .otter}
+    var drawsRain:Bool{self == .otter || self == .penguinRain}
     var fullBounds:NativePoseBounds {
         switch self{
+        case .rabbitHop:return .init(left:20,top:3,right:142,bottom:149)
+        case .rabbitSalary:return .init(left:21,top:2,right:143,bottom:147)
+        case .penguinSalary:return .init(left:27,top:6,right:146,bottom:146)
+        case .otterSalary:return .init(left:13,top:4,right:150,bottom:147)
+        case .snakeSalary:return .init(left:7,top:8,right:154,bottom:155)
+        case .monkeySalary:return .init(left:6,top:8,right:153,bottom:155)
+        case .penguinRain:return .init(left:16,top:5,right:142,bottom:147)
+        case .otterAnticipate:return .init(left:28,top:36,right:157,bottom:146)
+        case .horseSalary:return .init(left:7,top:3,right:153,bottom:150)
+        case .dogWalk:return .init(left:6,top:8,right:156,bottom:149)
+        case .dogSalary:return .init(left:8,top:9,right:158,bottom:148)
+        case .roosterSalary:return .init(left:8,top:9,right:154,bottom:150)
+        case .ratSalary:return .init(left:6,top:3,right:157,bottom:149)
         case .pig:return .init(left:30,top:19,right:130,bottom:158)
         case .pigNap:return .init(left:2,top:23,right:158,bottom:158)
         case .pigSleep:return .init(left:3,top:27,right:158,bottom:158)
@@ -52,6 +92,19 @@ enum NativePetAction:String,CaseIterable {
     }
     var bodyBounds:NativePoseBounds {
         switch self{
+        case .rabbitHop:return .init(left:20,top:8,right:138,bottom:148)
+        case .rabbitSalary:return .init(left:31,top:25,right:136,bottom:147)
+        case .penguinSalary:return .init(left:30,top:13,right:130,bottom:146)
+        case .otterSalary:return .init(left:15,top:14,right:144,bottom:146)
+        case .snakeSalary:return .init(left:7,top:9,right:153,bottom:155)
+        case .monkeySalary:return .init(left:12,top:8,right:153,bottom:155)
+        case .penguinRain:return .init(left:25,top:6,right:139,bottom:147)
+        case .otterAnticipate:return .init(left:30,top:40,right:136,bottom:146)
+        case .horseSalary:return .init(left:16,top:4,right:153,bottom:150)
+        case .dogWalk:return .init(left:10,top:11,right:154,bottom:149)
+        case .dogSalary:return .init(left:14,top:12,right:153,bottom:148)
+        case .roosterSalary:return .init(left:14,top:9,right:145,bottom:150)
+        case .ratSalary:return .init(left:15,top:4,right:155,bottom:149)
         case .pig:return .init(left:33,top:41,right:127,bottom:155)
         case .pigNap:return .init(left:37,top:58,right:145,bottom:130)
         case .pigSleep:return .init(left:5,top:58,right:117,bottom:151)
@@ -95,6 +148,16 @@ extension NativePetSpecies {
         let sleeping=Self.sleepingHours(at:date)
         switch (self,kind,phase){
         case (.pig,.earnedToday,.working):return .pig
+        case (.rabbit,.earnedToday,.working):return .rabbitSalary
+        case (.penguin,.earnedToday,.working):return .penguinSalary
+        case (.otter,.earnedToday,.working):return .otterSalary
+        case (.snake,.earnedToday,.working):return .snakeSalary
+        case (.monkey,.earnedToday,.working):return .monkeySalary
+        case (.horse,.earnedToday,.working):return .horseSalary
+        case (.dog,.earnedToday,.working):return .dogSalary
+        case (.rooster,.earnedToday,.working):return .roosterSalary
+        case (.rat,.earnedToday,.working):return .ratSalary
+        case (.otter,.offDutyCountdown,.working):return .otterAnticipate
         case (.pig,.earnedToday,.onBreak),(.pig,.earnedToday,.beforeWork),
              (.pig,.earnedToday,.afterWork),(.pig,.earnedToday,.dayOff):return sleeping ? .pigSleep:.pigNap
         case (.penguin,.offDutyCountdown,.working):return .penguinStep
@@ -121,10 +184,28 @@ extension NativePetSpecies {
             return nil
         case .otter:
             return .weatherScene(weather?.scene(at:date) ?? .unknown)
+        default:return nil
         }
     }
-    var neutralStillAction:NativePetAction {
-        switch self{case .pig:return .pigNap;case .penguin:return .penguinRest;case .otter:return .otterUnknown}
+    var neutralStillAction:NativePetAction? {
+        switch self{case .pig:return .pigNap;case .penguin:return .penguinRest;case .otter:return .otterUnknown;default:return nil}
+    }
+}
+
+extension NativePetSpecies {
+    func explicitScenePreview(kind:ModuleKind,at date:Date)->NativePetAction? {
+        stateAction(kind:kind,phase:.working,at:date) ?? explicitGenericPreview
+    }
+    func explicitLegacyScenePreview(original:NativePetSpecies,at date:Date)->NativePetAction? {
+        if original == .otter { return self == .penguin ? .penguinRain:explicitGenericPreview }
+        return explicitScenePreview(kind:original == .pig ? .earnedToday:.offDutyCountdown,at:date)
+    }
+    var explicitGenericPreview:NativePetAction? { self == .rabbit ? .rabbitHop:self == .dog ? .dogWalk:nil }
+    func replacementAction(original:NativePetSpecies,title:String,metric:String,subtitle:String,at date:Date,weather:WeatherReadout?)->NativePetAction? {
+        if original == .otter { return self == .penguin && weather?.scene(at:date) == .rain ? .penguinRain:nil }
+        // Legacy poster text is user-editable and has no trusted WorkReadout.
+        // New automatic work animations are only driven by composition work state.
+        return nil
     }
 }
 

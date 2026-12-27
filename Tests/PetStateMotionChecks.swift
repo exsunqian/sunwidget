@@ -21,6 +21,21 @@ import Foundation
         expect("legacy afterwork not mistakenly walking",NativePetSpecies.penguin.stateAction(title:"放松时间",metric:"下班啦",subtitle:"游戏和休息",at:at(1100),weather:nil) == .penguinRest)
         expect("legacy evening turns into night sleep",NativePetSpecies.penguin.stateAction(title:"放松时间",metric:"下班啦",subtitle:"游戏和休息",at:at(1410),weather:nil) == .penguinSleep)
         expect("legacy unknown weather never invents rain",NativePetSpecies.otter.stateAction(title:"天气",metric:"示例",subtitle:"小雨",at:at(1100),weather:nil) == .otterUnknown && !NativePetAction.otterUnknown.hasMotionGlyph)
+        let salaryActors:[(NativePetSpecies,NativePetAction)] = [(.rabbit,.rabbitSalary),(.penguin,.penguinSalary),(.otter,.otterSalary),(.snake,.snakeSalary),(.monkey,.monkeySalary),(.rat,.ratSalary),(.horse,.horseSalary),(.dog,.dogSalary),(.rooster,.roosterSalary)]
+        for (actor,action) in salaryActors {
+            expect("salary actor exact approved clip "+actor.rawValue,actor.stateAction(kind:.earnedToday,phase:.working,at:at(600)) == action && action.species == actor)
+            for phase in [WorkPhase.beforeWork,.afterWork,.onBreak,.dayOff,.unknown] {
+                expect("no false salary celebration "+actor.rawValue+" "+phase.rawValue,actor.stateAction(kind:.earnedToday,phase:phase,at:at(600)) == nil)
+            }
+        }
+        expect("only matched off-duty animation during scheduled working",NativePetSpecies.otter.stateAction(kind:.offDutyCountdown,phase:.working,at:at(600)) == .otterAnticipate && NativePetSpecies.otter.stateAction(kind:.offDutyCountdown,phase:.afterWork,at:at(1100)) == nil)
+        expect("unsupported animal stays static",NativePetSpecies.ox.stateAction(kind:.earnedToday,phase:.working,at:at(600)) == nil)
+        expect("generic motions only explicit preview",NativePetSpecies.rabbit.explicitGenericPreview == .rabbitHop && NativePetSpecies.dog.explicitGenericPreview == .dogWalk && NativePetSpecies.rabbit.stateAction(kind:.offDutyCountdown,phase:.working,at:at(600)) == nil)
+        expect("rain absent for unknown weather replacement",NativePetSpecies.penguin.replacementAction(original:.otter,title:"天气",metric:"未知",subtitle:"下雨示例",at:at(600),weather:nil) == nil)
+        expect("new rain route uses proven three intensity masks",NativePetAction.penguinRain.drawsRain && !NativePetAction.penguinSalary.drawsRain)
+        expect("editable legacy text cannot trigger pay animation",NativePetSpecies.rabbit.replacementAction(original:.pig,title:"工作中",metric:"100",subtitle:"上班中",at:at(600),weather:nil) == nil)
+        expect("explicit legacy salary preview is distinct from real state",NativePetSpecies.rabbit.explicitLegacyScenePreview(original:.pig,at:at(600)) == .rabbitSalary)
+        expect("explicit legacy rain preview without live rain is demonstrative",NativePetSpecies.penguin.explicitLegacyScenePreview(original:.otter,at:at(600)) == .penguinRain)
         let order:[NativePetAction]=[.otterSun,.otterCloud,.otter,.otterSnow,.otterWind,.otterNight,.otterUnknown]
         expect("all six distinct weather actions and neutral fallback",WeatherScene.allCases.map(NativePetAction.weatherScene)==order)
         expect("three verified rain masks distinct",WeatherRainLevel.light.nativeMotionFont=="PetRainLight-Regular" && WeatherRainLevel.medium.nativeMotionFont=="PetRainFast-Regular" && WeatherRainLevel.heavy.nativeMotionFont=="PetRainHeavy-Regular" && WeatherRainLevel.none.nativeMotionFont==nil)

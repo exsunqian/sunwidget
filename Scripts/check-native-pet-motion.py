@@ -75,7 +75,7 @@ def seal(t):
     b=bytearray(directory+b''.join(parts));index=keys.index(b'head')
     location=unpack('4sIII',b,12+16*index)[2];struct.pack_into('>I',b,location+8,(0xB1B0AFBA-sum32(bytes(b)))&0xffffffff)
     return bytes(b)
-def glyphs(t):
+def glyphs(t,slotmap=None):
     require(unpack('H',t[b'maxp'],4)[0]==34 and b'GSUB' in t and b'sbix' in t,'34 atomic color glyphs and GSUB')
     sb=t[b'sbix'];require(unpack('HHII',sb)==(1,1,1,12),'sbix single strike')
     strike=sb[12:];require(unpack('HH',strike)==(160,72),'strike')
@@ -89,13 +89,13 @@ def glyphs(t):
     require(out[3:13]==out[14:24],'standalone fallback digits must be known poses')
     seq=out[14:34];by_phase={}
     for i,img in enumerate(seq):
-        k=i*16//20
+        k=slotmap[i] if slotmap is not None else i*16//20
         require(k not in by_phase or by_phase[k]==img,'repeated temporal slots must be exact')
         by_phase[k]=img
-    require(len(by_phase)==16,'16 underlying source poses')
+    require(len(by_phase)==(len(set(slotmap)) if slotmap is not None else 16),'underlying source pose count')
     return by_phase
-def rebuild(t,frames):
-    seq=[frames[i*16//20] for i in range(20)]
+def rebuild(t,frames,slotmap=None):
+    seq=[frames[slotmap[i] if slotmap is not None else i*16//20] for i in range(20)]
     imgs=[None,None,None]+seq[:10]+[None]+seq
     payload=b'';offs=[]
     for img in imgs:
@@ -119,8 +119,11 @@ def main():
         else:
             t=tables(raw)
             if name.startswith('PetPose'):
-                frames=glyphs(t)
-                require(rebuild(t,frames)==raw,'lossless deterministic recomposition '+name)
+                new_name=name[len("PetPose"):].split("-")[0];approved=json.loads((R/"docs/COMPANION-MOTION-LIBRARY.json").read_text()).get(new_name);slotmap=approved["slotToPose0Based"] if approved else None
+                if approved:require(len(slotmap)==20 and (slotmap==sorted(slotmap) if approved.get("cyclesPer2Seconds",1)==1 else slotmap[:10]==slotmap[10:] and slotmap[:10]==sorted(slotmap[:10])) and set(slotmap)==set(range(approved["uniquePoseCount"])) and len(set(approved["sourceSHA256"]))==approved["uniquePoseCount"],"real source pose map")
+                frames=glyphs(t,slotmap)
+                if approved:require([digest(frames[i]) for i in range(len(frames))]==approved["glyphPoseSHA256"],"verified source cel hashes")
+                require(rebuild(t,frames,slotmap)==raw,'lossless deterministic recomposition '+name)
                 species=name[len('PetPose'):].split('-')[0]
                 require((ASSETS/('PetStill'+species+'.png')).read_bytes()==frames[0],'fallback uses exact first pose '+species)
                 # The geometry source and verified image payload must agree:
@@ -137,7 +140,7 @@ def main():
                 if args.extract_approved_frames:
                     for i,image in frames.items():
                         (args.extract_approved_frames/f'{species.lower()}-{i:02}.png').write_bytes(image)
-                print(name,16,'source poses, 20 time slots, 100ms slots; sfnt/PNG/repack PASS')
+                print(name,len(set(frames.values())),'unique source poses, 20 time slots, 100ms slots; sfnt/PNG/repack PASS')
             else:require(b'glyf' in t and b'sbix' not in t,'native monochrome rain mask')
     print('PASS:',len(EXPECTED),'bounded checksum-verified original-derived resources')
 if __name__=='__main__':main()

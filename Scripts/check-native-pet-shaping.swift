@@ -1,7 +1,9 @@
 import Foundation
 import CoreText
 let directory=URL(fileURLWithPath:CommandLine.arguments[1])
-for name in ["PetPosePig","PetPosePenguin","PetPosePenguinRest","PetPoseOtter"]{
+let candidates = try FileManager.default.contentsOfDirectory(atPath:directory.path).filter{$0.hasPrefix("PetPose") && $0.hasSuffix("-Regular.ttf")}.map{String($0.dropLast("-Regular.ttf".count))}.sorted()
+precondition(candidates.count >= 12)
+for name in candidates{
     let ps=name+"-Regular"
     let url=directory.appendingPathComponent(ps+".ttf")
     guard CTFontManagerRegisterFontsForURL(url as CFURL,.process,nil) else{fatalError("font registration")}

@@ -1,5 +1,10 @@
 # Changelog
 
+## Pending native companion addition — Rabbit anticipation
+- New independently reviewed plush Rabbit S02 sequence (nine genuinely drawn complete poses; 1.46s source, 20 × 100ms playback slots plus terminal rest). A real leap leaves the ground and returns, no changing individual limb layers. Only two extension-only assets; no original assets redrawn or modified.
+- Pure work-context route uses the genuine final shift end, including overtime: working and strictly within the last 30 minutes, or an explicitly identified countdown preview. No anticipation for missing data, breaks, nonwork or completed work. Generic Rabbit hop and salary remain distinct. Provides bounded anticipation timeline candidate function and tests; actual provider integration against the latest approved scheduler remains pending.
+
+
 ## Pending native companion addition — Ox salary
 - One independently reviewed new plush Ox S01 salary clip: nine distinct complete authored poses, 1.8s source, quantized twenty 100ms native slots with terminal rest. Coin enters the body-mounted bag before a single sparse bilateral reward effect. No motion for unrelated real states, no artificial wage/time change. Verified source and independent QA SHA, measured body/full bounds, three runtime-only alpha=1 edge pixels corrected (all visible RGBA unchanged).
 - Only new extension-only font/still, no old resources touched, no new build version/CI or device acceptance claimed.

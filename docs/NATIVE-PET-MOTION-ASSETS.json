@@ -250,5 +250,13 @@
   "PetStillOxSalary.png": {
     "bytes": 34894,
     "sha256": "e84e12a75db549c650c76a36e1021c593bd20806186dccca7d0092d47036623e"
+  },
+  "PetPoseRabbitAnticipate-Regular.ttf": {
+    "bytes": 866632,
+    "sha256": "1c503968f4559b7c9e8dd7567ab8f3bbf7bb47be61e4971af7fe0838420c0854"
+  },
+  "PetStillRabbitAnticipate.png": {
+    "bytes": 27777,
+    "sha256": "3c497931d724da046cf803e9bfe2c327ecf98ab7c50a1b33e351fda91e322b45"
   }
 }

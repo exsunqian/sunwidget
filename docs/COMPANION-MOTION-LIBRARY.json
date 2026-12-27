@@ -2421,5 +2421,350 @@
         }
       ]
     }
+  },
+  "RabbitAnticipate": {
+    "animalID": "Rabbit",
+    "actionID": "S02",
+    "style": "Plush",
+    "uniquePoseCount": 9,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      5,
+      6,
+      6,
+      7,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8
+    ],
+    "cyclesPer2Seconds": 1,
+    "sourceDurationsMS": [
+      210,
+      130,
+      120,
+      100,
+      130,
+      140,
+      160,
+      130,
+      340
+    ],
+    "sourceSHA256": [
+      "9408f1663595872497bd56d1e63f532c77cf2b2e588b7c081309a91387cb93c5",
+      "c2ba412a733bcd315a00992a0f585b56eb5caa889aaa16836e73a4ab4cc12f1c",
+      "332d628279053478f275a3a5228e7c64f3154b1c773b40196528bd232e42d9ec",
+      "7ea6b7883bbba758968b514b23589d2a37929b91bf99d5561b96b19c796fa311",
+      "d3180160b194363a48d635e26dc5e4db830e95cf80c3ac46fd46f8f9486a75ff",
+      "9ba699db11799e108d96a2250e70c341a4c75b4ebd1330b4b1232982f467c84c",
+      "894af86bc8231da98e57160f7a11d9c7a1ef1b7a53a7cf69bf7a42577b419a9c",
+      "e2ba275b1f1feb6c9131a132ce9a345e7d5d7ed6c61da2f89356ff852bf3ab20",
+      "f0a31eade32393d8aec97894254501b3263895e10f015ae26062474010d2d2b6"
+    ],
+    "glyphPoseSHA256": [
+      "3c497931d724da046cf803e9bfe2c327ecf98ab7c50a1b33e351fda91e322b45",
+      "f980342d634f8d47582ae4136219c245ef210ce6a7d90a2d81a23d196f1f0004",
+      "bfc16ac5555b0ed18558bd258a682b49d7276169fa523781aa8c8e14404d922b",
+      "5a230350ebe34e1ec55abec206d29a0807fefa7183d38962f0e498f6397cfab2",
+      "3e3e04f5a3f8e22244c511c67667c0eb496bbb530a4a0589cd98564ad09f7348",
+      "84cad6a962e3a06d4aa63b881f122981f5cfee2bb247449b3ea94ec380f09e37",
+      "c373fdf0220129518a69e4978dfadf1fe0b22f57e27a45d252f8d7dbc704c666",
+      "2990932f1f3718eeaa27bf0ff17245143c04fe45e8d26342af59cc1bac579829",
+      "0e09537f6589a18b514b1d41f3100e578a59687d12c55c84eea083db5dfb8d3c"
+    ],
+    "fullBounds": [
+      19,
+      3,
+      147,
+      147
+    ],
+    "bodyBounds": [
+      21,
+      9,
+      138,
+      147
+    ],
+    "sourceEventMetadata": [
+      {
+        "frame": 1,
+        "event": "安静站稳",
+        "duration_ms": 210,
+        "actual_subject_bottom": 346,
+        "lift_px": 0,
+        "is_airborne": false
+      },
+      {
+        "frame": 2,
+        "event": "耳朵警觉·微抬身",
+        "duration_ms": 130,
+        "actual_subject_bottom": 346,
+        "lift_px": 0,
+        "is_airborne": false
+      },
+      {
+        "frame": 3,
+        "event": "抬前爪·身体随步",
+        "duration_ms": 120,
+        "actual_subject_bottom": 346,
+        "lift_px": 0,
+        "is_airborne": false
+      },
+      {
+        "frame": 4,
+        "event": "前探蓄力·后脚支撑",
+        "duration_ms": 100,
+        "actual_subject_bottom": 346,
+        "lift_px": 0,
+        "is_airborne": false
+      },
+      {
+        "frame": 5,
+        "event": "轻快小跃·离地46px",
+        "duration_ms": 130,
+        "actual_subject_bottom": 300,
+        "lift_px": 46,
+        "is_airborne": true
+      },
+      {
+        "frame": 6,
+        "event": "四肢落稳·缓冲",
+        "duration_ms": 140,
+        "actual_subject_bottom": 346,
+        "lift_px": 0,
+        "is_airborne": false
+      },
+      {
+        "frame": 7,
+        "event": "闭眼喜悦·抬前爪",
+        "duration_ms": 160,
+        "actual_subject_bottom": 346,
+        "lift_px": 0,
+        "is_airborne": false
+      },
+      {
+        "frame": 8,
+        "event": "重新站稳",
+        "duration_ms": 130,
+        "actual_subject_bottom": 346,
+        "lift_px": 0,
+        "is_airborne": false
+      },
+      {
+        "frame": 9,
+        "event": "回到准备姿态",
+        "duration_ms": 340,
+        "actual_subject_bottom": 346,
+        "lift_px": 0,
+        "is_airborne": false
+      }
+    ],
+    "method": "Uniform whole approved 384-cel downsample (160 from 384), no RGB/alpha edit after resampling, 9 independent full frames. Fixed standing body alpha bounds independently measured at first pose, full union encloses all including original airborne stance. Monotonic slots preserve 1.46 s cadence plus terminal rest. No tweened/made-up poses.",
+    "files": {
+      "PetPoseRabbitAnticipate-Regular.ttf": {
+        "bytes": 866632,
+        "sha256": "1c503968f4559b7c9e8dd7567ab8f3bbf7bb47be61e4971af7fe0838420c0854"
+      },
+      "PetStillRabbitAnticipate.png": {
+        "bytes": 27777,
+        "sha256": "3c497931d724da046cf803e9bfe2c327ecf98ab7c50a1b33e351fda91e322b45"
+      }
+    },
+    "sourceDurationMS": 1460,
+    "independentOriginalPoses": 9,
+    "newlyDrawnAnimalPoses": 9,
+    "reviewerApproved": true,
+    "reviewOrigin": "User affirmed the complete original nine-pose atlas; independent reviewer exactly reconstructed each complete cel, final approval. No moving parts.",
+    "approvedIntakeSHA256": "10e86ab058312087c9501b3857af383432d6380ce8c56c945477af59e266010d",
+    "independentReviewEvidenceSHA256": "8a6451ada5141816bde389540274a39fc21be72addb07d29513b32eba6253495",
+    "deploymentTarget": "widgetExtensionOnly",
+    "runtimeValidation": {
+      "method": "All 9 whole-canvas downsampled 160px PNGs exactly match baked glyphs; post-resize alpha/RGB edits 0, all four runtime edges transparent. F05 original takeoff remains visibly airborne at actual widget scale. Grounded bodyBounds from neutral standing pose; fullBounds across all 9 scenes.",
+      "frames": [
+        {
+          "pose": 1,
+          "sourceOriginalSHA256": "9408f1663595872497bd56d1e63f532c77cf2b2e588b7c081309a91387cb93c5",
+          "runtime160SHA256": "3c497931d724da046cf803e9bfe2c327ecf98ab7c50a1b33e351fda91e322b45",
+          "fullBounds": [
+            21,
+            9,
+            138,
+            147
+          ],
+          "visibleAt8Bounds": [
+            23,
+            11,
+            136,
+            145
+          ],
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 2,
+          "sourceOriginalSHA256": "c2ba412a733bcd315a00992a0f585b56eb5caa889aaa16836e73a4ab4cc12f1c",
+          "runtime160SHA256": "f980342d634f8d47582ae4136219c245ef210ce6a7d90a2d81a23d196f1f0004",
+          "fullBounds": [
+            20,
+            6,
+            139,
+            147
+          ],
+          "visibleAt8Bounds": [
+            22,
+            8,
+            137,
+            145
+          ],
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 3,
+          "sourceOriginalSHA256": "332d628279053478f275a3a5228e7c64f3154b1c773b40196528bd232e42d9ec",
+          "runtime160SHA256": "bfc16ac5555b0ed18558bd258a682b49d7276169fa523781aa8c8e14404d922b",
+          "fullBounds": [
+            22,
+            12,
+            146,
+            147
+          ],
+          "visibleAt8Bounds": [
+            24,
+            15,
+            145,
+            145
+          ],
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 4,
+          "sourceOriginalSHA256": "7ea6b7883bbba758968b514b23589d2a37929b91bf99d5561b96b19c796fa311",
+          "runtime160SHA256": "5a230350ebe34e1ec55abec206d29a0807fefa7183d38962f0e498f6397cfab2",
+          "fullBounds": [
+            21,
+            13,
+            145,
+            147
+          ],
+          "visibleAt8Bounds": [
+            23,
+            15,
+            143,
+            145
+          ],
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 5,
+          "sourceOriginalSHA256": "d3180160b194363a48d635e26dc5e4db830e95cf80c3ac46fd46f8f9486a75ff",
+          "runtime160SHA256": "3e3e04f5a3f8e22244c511c67667c0eb496bbb530a4a0589cd98564ad09f7348",
+          "fullBounds": [
+            22,
+            3,
+            144,
+            128
+          ],
+          "visibleAt8Bounds": [
+            24,
+            5,
+            141,
+            126
+          ],
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 6,
+          "sourceOriginalSHA256": "9ba699db11799e108d96a2250e70c341a4c75b4ebd1330b4b1232982f467c84c",
+          "runtime160SHA256": "84cad6a962e3a06d4aa63b881f122981f5cfee2bb247449b3ea94ec380f09e37",
+          "fullBounds": [
+            20,
+            18,
+            147,
+            147
+          ],
+          "visibleAt8Bounds": [
+            22,
+            20,
+            146,
+            145
+          ],
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 7,
+          "sourceOriginalSHA256": "894af86bc8231da98e57160f7a11d9c7a1ef1b7a53a7cf69bf7a42577b419a9c",
+          "runtime160SHA256": "c373fdf0220129518a69e4978dfadf1fe0b22f57e27a45d252f8d7dbc704c666",
+          "fullBounds": [
+            20,
+            7,
+            140,
+            147
+          ],
+          "visibleAt8Bounds": [
+            22,
+            9,
+            139,
+            145
+          ],
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 8,
+          "sourceOriginalSHA256": "e2ba275b1f1feb6c9131a132ce9a345e7d5d7ed6c61da2f89356ff852bf3ab20",
+          "runtime160SHA256": "2990932f1f3718eeaa27bf0ff17245143c04fe45e8d26342af59cc1bac579829",
+          "fullBounds": [
+            19,
+            3,
+            138,
+            147
+          ],
+          "visibleAt8Bounds": [
+            21,
+            6,
+            137,
+            145
+          ],
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        },
+        {
+          "pose": 9,
+          "sourceOriginalSHA256": "f0a31eade32393d8aec97894254501b3263895e10f015ae26062474010d2d2b6",
+          "runtime160SHA256": "0e09537f6589a18b514b1d41f3100e578a59687d12c55c84eea083db5dfb8d3c",
+          "fullBounds": [
+            19,
+            4,
+            139,
+            147
+          ],
+          "visibleAt8Bounds": [
+            21,
+            6,
+            137,
+            145
+          ],
+          "edgeMaxAlpha": 0,
+          "postResizeChanges": 0
+        }
+      ]
+    }
   }
 }

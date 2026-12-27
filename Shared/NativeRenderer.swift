@@ -786,7 +786,7 @@ private struct CompositionNativeView:View {
                 // Never fall back to old art but animate a different animal.
                 // Only exact plush imagery supports the original native motions.
                 let known=artChoice.replacement == nil || replacement != nil ? artChoice.motionSpecies:nil
-                let action=known?.stateAction(kind:work.kind,phase:reading?.phase,at:renderedAt)
+                let action=known?.stateAction(kind:work.kind,phase:reading?.phase,at:renderedAt,scheduledEnd:reading?.stops)
                 let motionAction=mode == .widget ? petMotion.selectedAction(species:known,scene:known?.explicitScenePreview(kind:work.kind,at:renderedAt),automatic:action):nil
                 ZStack(alignment:.topLeading){
                     PetSceneIllustration(module:picture,kind:work.kind,ink:ink(work),night:hour<6 || hour>=19,

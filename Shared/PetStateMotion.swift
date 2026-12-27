@@ -6,9 +6,10 @@ import Foundation
 enum NativePetAction:String,CaseIterable {
     case pig,pigNap,pigSleep,penguinStep,penguinRest,penguinSleep,otter,otterSun,otterCloud,otterSnow,otterWind,otterNight,otterUnknown
     case rabbitHop,rabbitSalary,penguinSalary,otterSalary,snakeSalary,monkeySalary,penguinRain,otterAnticipate,horseSalary,dogWalk,dogSalary,roosterSalary,ratSalary
-    case dragonSalary,goatSalary,snakeAttention,oxSalary
+    case dragonSalary,goatSalary,snakeAttention,oxSalary,rabbitAnticipate
     var species:NativePetSpecies {
         switch self{
+        case .rabbitAnticipate:return .rabbit
         case .oxSalary:return .ox
         case .snakeAttention:return .snake
         case .dragonSalary:return .dragon
@@ -33,6 +34,7 @@ enum NativePetAction:String,CaseIterable {
     }
     private var assetSuffix:String {
         switch self{
+        case .rabbitAnticipate:return "RabbitAnticipate"
         case .oxSalary:return "OxSalary"
         case .snakeAttention:return "SnakeAttention"
         case .dragonSalary:return "DragonSalary"
@@ -71,6 +73,7 @@ enum NativePetAction:String,CaseIterable {
     var drawsRain:Bool{self == .otter || self == .penguinRain}
     var fullBounds:NativePoseBounds {
         switch self{
+        case .rabbitAnticipate:return .init(left:19,top:3,right:147,bottom:147)
         case .oxSalary:return .init(left:13,top:4,right:159,bottom:147)
         case .snakeAttention:return .init(left:10,top:12,right:147,bottom:147)
         case .dragonSalary:return .init(left:12,top:12,right:148,bottom:140)
@@ -105,6 +108,7 @@ enum NativePetAction:String,CaseIterable {
     }
     var bodyBounds:NativePoseBounds {
         switch self{
+        case .rabbitAnticipate:return .init(left:21,top:9,right:138,bottom:147)
         case .oxSalary:return .init(left:13,top:4,right:149,bottom:147)
         case .snakeAttention:return .init(left:14,top:12,right:135,bottom:146)
         case .dragonSalary:return .init(left:16,top:12,right:141,bottom:139)
@@ -160,7 +164,10 @@ extension NativePetSpecies {
         let m=(c.hour ?? 0)*60+(c.minute ?? 0)
         return m>=23*60+30 || m<8*60+30
     }
-    func stateAction(kind:ModuleKind,phase:WorkPhase?,at date:Date)->NativePetAction? {
+    /// The Rabbit anticipation is a context-specific final-shift-end motion.
+    /// It is never inferred from editable labels or a generic "working" state.
+    static let rabbitAnticipationLead:TimeInterval = 30*60
+    func stateAction(kind:ModuleKind,phase:WorkPhase?,at date:Date,scheduledEnd:Date?=nil)->NativePetAction? {
         guard let phase,phase != .unknown else{return nil}
         let sleeping=Self.sleepingHours(at:date)
         switch (self,kind,phase){
@@ -177,6 +184,10 @@ extension NativePetSpecies {
         case (.ox,.earnedToday,.working):return .oxSalary
         case (.dragon,.earnedToday,.working):return .dragonSalary
         case (.goat,.earnedToday,.working):return .goatSalary
+        case (.rabbit,.offDutyCountdown,.working):
+            guard let scheduledEnd else{return nil}
+            let remaining=scheduledEnd.timeIntervalSince(date)
+            return remaining>0 && remaining<=Self.rabbitAnticipationLead ? .rabbitAnticipate:nil
         case (.otter,.offDutyCountdown,.working):return .otterAnticipate
         case (.pig,.earnedToday,.onBreak),(.pig,.earnedToday,.beforeWork),
              (.pig,.earnedToday,.afterWork),(.pig,.earnedToday,.dayOff):return sleeping ? .pigSleep:.pigNap
@@ -214,7 +225,9 @@ extension NativePetSpecies {
 
 extension NativePetSpecies {
     func explicitScenePreview(kind:ModuleKind,at date:Date)->NativePetAction? {
-        stateAction(kind:kind,phase:.working,at:date) ?? explicitGenericPreview
+        // This is visibly marked as an explicit demonstration, not real state.
+        if self == .rabbit && kind == .offDutyCountdown{return .rabbitAnticipate}
+        return stateAction(kind:kind,phase:.working,at:date) ?? explicitGenericPreview
     }
     func explicitLegacyScenePreview(original:NativePetSpecies,at date:Date)->NativePetAction? {
         if original == .otter { return self == .penguin ? .penguinRain:explicitGenericPreview }
@@ -235,6 +248,25 @@ extension NativePetSpecies {
 // intervals. This schedules a small finite native timeline; the OS chooses
 // delivery and there are no private refresh loops.
 enum NativePetStateTimeline {
+    /// Deterministic candidates for the Rabbit off-duty timeline only.
+    /// Actual shift boundaries remain responsible for late short shifts whose
+    /// 30-minute threshold falls within a break. The current provider's
+    /// horizon, cap and ordinary refresh budget must remain authoritative.
+    static func rabbitAnticipationBoundaries(_ readout:WorkReadout,after date:Date,horizon:Date?=nil)->[Date] {
+        let calendar=CivilDay.calendar,hardEnd=date.addingTimeInterval(36*3600)
+        let limit=min(horizon ?? hardEnd,hardEnd),day=calendar.startOfDay(for:date)
+        guard limit>date else{return []}
+        var result:[Date]=[]
+        for offset in 0...2 {
+            guard let midnight=calendar.date(byAdding:.day,value:offset,to:day),
+                  let end=readout.reading(at:midnight)?.stops else{continue}
+            let candidate=end.addingTimeInterval(-NativePetSpecies.rabbitAnticipationLead)
+            guard candidate>date,candidate<=limit,
+                  let reading=readout.reading(at:candidate),reading.phase == .working,reading.stops==end else{continue}
+            result.append(candidate)
+        }
+        return Array(Set(result)).sorted()
+    }
     static func restBoundaries(after date:Date)->[Date] {
         let c=CivilDay.calendar,horizon=date.addingTimeInterval(36*3600),d=c.startOfDay(for:date)
         var candidates:[Date]=[]

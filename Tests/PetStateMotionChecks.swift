@@ -46,6 +46,38 @@ import Foundation
         expect("all six distinct weather actions and neutral fallback",WeatherScene.allCases.map(NativePetAction.weatherScene)==order)
         expect("three verified rain masks distinct",WeatherRainLevel.light.nativeMotionFont=="PetRainLight-Regular" && WeatherRainLevel.medium.nativeMotionFont=="PetRainFast-Regular" && WeatherRainLevel.heavy.nativeMotionFont=="PetRainHeavy-Regular" && WeatherRainLevel.none.nativeMotionFont==nil)
         let profile=LocalWorkProfile(weekdays:[1,2,3,4,5],seasons:[.init(month:1,day:1,segments:[.init(start:540,end:720),.init(start:780,end:1020)])])
+        // S02 is a true final shift anticipation, never just "working".
+        let monday=try CivilDay(2026,12,28).midnight
+        func workAt(_ minute:Int,_ second:Int=0)->Date {monday.addingTimeInterval(Double(minute*60+second))}
+        let weekday=try WorkReadout.make(profile:profile,monthlyPay:nil,needsPay:false,at:monday)!
+        func rabbit(_ value:WorkReadout,_ date:Date)->NativePetAction? {
+            let reading=value.reading(at:date)
+            return NativePetSpecies.rabbit.stateAction(kind:.offDutyCountdown,phase:reading?.phase,at:date,scheduledEnd:reading?.stops)
+        }
+        expect("Rabbit far from final stop stays still",rabbit(weekday,workAt(600)) == nil && rabbit(weekday,workAt(989,59)) == nil)
+        expect("Rabbit final 30 minute boundary exact inclusive",rabbit(weekday,workAt(990)) == .rabbitAnticipate && rabbit(weekday,workAt(1019,59)) == .rabbitAnticipate)
+        expect("Rabbit shift-end exactly no anticipation",rabbit(weekday,workAt(1020)) == nil && rabbit(weekday,workAt(1021)) == nil)
+        expect("Rabbit before shift or lunch remains still",rabbit(weekday,workAt(480)) == nil && rabbit(weekday,workAt(750)) == nil)
+        expect("Rabbit missing final stop cannot invent anticipation",NativePetSpecies.rabbit.stateAction(kind:.offDutyCountdown,phase:.working,at:workAt(1019)) == nil)
+        expect("Rabbit unknown or nonworking ignores an otherwise valid stop",([WorkPhase.unknown,.beforeWork,.onBreak,.afterWork,.dayOff].allSatisfy{NativePetSpecies.rabbit.stateAction(kind:.offDutyCountdown,phase:$0,at:workAt(1000),scheduledEnd:workAt(1020)) == nil}))
+        expect("Rabbit actual future shift end private readout selects exact scene only",NativePetSpecies.rabbit.stateAction(kind:.earnedToday,phase:.working,at:workAt(1000),scheduledEnd:workAt(1020)) == .rabbitSalary)
+        expect("Rabbit explicit countdown preview is distinct from generic hop and pay",NativePetSpecies.rabbit.explicitScenePreview(kind:.offDutyCountdown,at:workAt(480)) == .rabbitAnticipate && NativePetSpecies.rabbit.explicitLegacyScenePreview(original:.penguin,at:workAt(480)) == .rabbitAnticipate && NativePetSpecies.rabbit.explicitGenericPreview == .rabbitHop && NativePetSpecies.rabbit.explicitScenePreview(kind:.earnedToday,at:workAt(480)) == .rabbitSalary)
+        expect("Rabbit editable countdown labels never switch live animation",NativePetSpecies.rabbit.replacementAction(original:.penguin,title:"马上下班",metric:"01:00",subtitle:"工作中",at:workAt(1000),weather:nil) == nil)
+        let overtimeProfile=LocalWorkProfile(weekdays:[1,2,3,4,5],seasons:profile.seasons,overrides:[.init(date:"2026-12-28",working:true,overtimeSegments:[.init(start:1020,end:1140)])])
+        let overtime=try WorkReadout.make(profile:overtimeProfile,monthlyPay:nil,needsPay:false,at:monday)!
+        expect("Final actual end includes approved overtime, not normal shift end",overtime.reading(at:workAt(1019))?.stops==workAt(1140) && rabbit(overtime,workAt(1000)) == nil && rabbit(overtime,workAt(1109,59)) == nil)
+        expect("Rabbit anticipates actual overtime final 30 min",rabbit(overtime,workAt(1110)) == .rabbitAnticipate && rabbit(overtime,workAt(1139,59)) == .rabbitAnticipate && rabbit(overtime,workAt(1140)) == nil)
+        let candidates=NativePetStateTimeline.rabbitAnticipationBoundaries(weekday,after:workAt(989,59))
+        expect("Rabbit exact threshold is preplanned from actual readout",candidates.first==workAt(990) && candidates.contains(workAt(1440+990)) && candidates.count<=3)
+        expect("Rabbit threshold respects caller's smaller evaluation horizon",NativePetStateTimeline.rabbitAnticipationBoundaries(weekday,after:workAt(960),horizon:workAt(989)).isEmpty)
+        expect("Rabbit cross-midnight candidate is next day not stale previous shift",NativePetStateTimeline.rabbitAnticipationBoundaries(weekday,after:workAt(1439)).first==workAt(1440+990))
+        expect("Rabbit candidate honors strict future and hard 36h horizon",NativePetStateTimeline.rabbitAnticipationBoundaries(weekday,after:workAt(990),horizon:workAt(4000)).allSatisfy{$0>workAt(990) && $0<=workAt(990).addingTimeInterval(36*3600)})
+        expect("Overtime preplanned threshold follows later final shift end",NativePetStateTimeline.rabbitAnticipationBoundaries(overtime,after:workAt(980)).first==workAt(1110))
+        let splitProfile=LocalWorkProfile(weekdays:[1,2,3,4,5],seasons:[.init(month:1,day:1,segments:[.init(start:540,end:720),.init(start:1005,end:1020)])])
+        let split=try WorkReadout.make(profile:splitProfile,monthlyPay:nil,needsPay:false,at:monday)!
+        expect("Rabbit 30-minute threshold during break is not an anticipated shift",split.reading(at:workAt(990))?.phase == .onBreak && rabbit(split,workAt(990)) == nil && !NativePetStateTimeline.rabbitAnticipationBoundaries(split,after:workAt(980),horizon:workAt(1020)).contains(workAt(990)))
+        expect("Original short final segment start remains available and eligible",NativePetTimeline.upcoming(split,after:workAt(980)).contains(workAt(1005)) && rabbit(split,workAt(1005)) == .rabbitAnticipate)
+        expect("Existing pig penguin otter route is untouched by Rabbit scheduledEnd parameter",NativePetSpecies.pig.stateAction(kind:.earnedToday,phase:.working,at:workAt(600),scheduledEnd:workAt(1020)) == .pig && NativePetSpecies.penguin.stateAction(kind:.offDutyCountdown,phase:.working,at:workAt(600),scheduledEnd:workAt(1020)) == .penguinStep && NativePetSpecies.otter.stateAction(kind:.offDutyCountdown,phase:.working,at:workAt(600),scheduledEnd:workAt(1020)) == .otterAnticipate)
         let readout=try WorkReadout.make(profile:profile,monthlyPay:nil,needsPay:false,at:day)!
         let plan=NativePetStateTimeline.upcoming(readout,after:at(300))
         expect("preplanned sleep transitions",plan.contains(at(510)) && plan.contains(at(1410)) && plan.count<=12 && plan==plan.sorted())

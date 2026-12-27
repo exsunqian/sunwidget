@@ -23,10 +23,16 @@ final class HostStore:ObservableObject {
         pendingPublication=s.pending?.request;lastRequest=s.lastRequest
         currentlyPlacedPackageIDs.formIntersection(Set(s.packages.map(\.id)))
         if selectedInstanceID==nil || s.instance(selectedInstanceID!)==nil {selectedInstanceID=s.selected ?? s.instances.first?.id}
-        error=nil
+        error=HostRepository.storageNeedsReduction
+            ? "旧数据超出结构预算，当前仅允许减少记录或导出，自动同步暂停；减量到安全范围后恢复。":nil
     }
     func refresh(){
-        do {apply(try HostRepository.load())} catch {self.error=error.localizedDescription}
+        do {
+            let loaded=try HostRepository.load()
+            apply(loaded)
+            do{try WorkshopFile.purgeKnownDeleted(active:Set(loaded.packages.map(\.id)),deletedOwners:Set((loaded.deletedComponents ?? [:]).keys))}
+            catch{self.error="本机孤立草稿清理失败；不会加载到其他组件。"}
+        } catch {self.error=error.localizedDescription}
     }
     private func mutate(_ change:(inout HostState)throws->Void)throws {
         let s=try HostRepository.update(change)
@@ -144,27 +150,34 @@ final class HostStore:ObservableObject {
         plan.appearance=state.appearances?[i.id];plan.legacyPackageID=state.legacyIdentity?[i.id]?.packageID;plan.weatherStation=state.weatherStations?[i.id]
         return applyingSavedBackground ? plan.withDesktopBackground(plan.appearance?.background):plan
     }
-    // Editor-only hypothetical value. Compile from a copied local record
-    // and the identical current globals/component/work/appearance inputs.
-    // No writes, repository mutation, bridge delivery or network requests.
-    func previewRenderPlan(for instanceID:UUID,parameterID:String,value:ParameterValue?)->RenderPlan?{
-        guard var draft=state.instance(instanceID),let p=state.package(draft.packageID),
-              let definition=(p.parameters+draft.customDefinitions).first(where:{$0.id==parameterID}) else{return nil}
-        do{
-            if let value{
-                try SchemaValidator.value(value,definition:definition)
-                draft.overrides[parameterID]=value
-            }else{
-                draft.overrides.removeValue(forKey:parameterID)
-            }
-            var plan=try WidgetCompiler.compile(package:p,instance:draft,globals:state.effectiveGlobals(for:p),
-                component:state.componentValues[p.id] ?? [:],revision:max(1,draft.revision),publicationID:draft.id,
-                createdAt:Date(timeIntervalSinceReferenceDate:0),workProfile:state.instanceWorkProfiles?[draft.id] ?? state.sharedWorkProfile,
-                monthlyPay:state.privateMonthlyPay?[draft.id],workDate:Date())
-            plan.appearance=state.appearances?[draft.id];plan.legacyPackageID=state.legacyIdentity?[draft.id]?.packageID
-            plan.weatherStation=state.weatherStations?[draft.id]
-            return plan.withDesktopBackground(plan.appearance?.background)
-        }catch{return nil}
+    // Hypothetical value uses the same complete real instance and exact
+    // encoded publication budget as the repository. No write, revision
+    // exposure, bridge delivery, or network request on the preview path.
+    func previewRenderPlan(for instanceID:UUID,parameterID:String,value:ParameterValue?)throws->RenderPlan{
+        var candidate=state
+        guard let j=candidate.instances.firstIndex(where:{$0.id==instanceID}),
+              let p=candidate.package(candidate.instances[j].packageID),
+              let definition=(p.parameters+candidate.instances[j].customDefinitions).first(where:{$0.id==parameterID})
+        else{throw HostError.unavailable("组件或参数已变化，请重新打开编辑")}
+        if let value{
+            try SchemaValidator.value(value,definition:definition)
+            candidate.instances[j].overrides[parameterID]=value
+        }else{candidate.instances[j].overrides.removeValue(forKey:parameterID)}
+        let staged=try candidate.prepareBridge(instanceID,now:Date())
+        let plan=try WidgetCodec.decodePlan(staged.data)
+        return plan.withDesktopBackground(plan.appearance?.background)
+    }
+    func previewWorkshopPackage(_ proposed:ComponentPackage,authority:WorkshopSaveAuthority)throws->RenderPlan{
+        var candidate=try authority.applying(proposed,to:state)
+        let staged=try candidate.prepareBridge(authority.instanceID,now:Date())
+        let plan=try WidgetCodec.decodePlan(staged.data)
+        return plan.withDesktopBackground(plan.appearance?.background)
+    }
+    func replaceWorkshopPackage(_ proposed:ComponentPackage,authority:WorkshopSaveAuthority)throws{
+        // The authority is checked against the freshly loaded disk state
+        // inside the same serialized update as the declaration replacement.
+        // Never accept an ID (or a version) chosen by the edited JSON.
+        try mutate{s in s=try authority.applying(proposed,to:s)}
     }
     func importPackage(_ p:ComponentPackage)throws{
         try SchemaValidator.package(p)
@@ -178,6 +191,10 @@ final class HostStore:ObservableObject {
             s.instances.append(.init(id:id,packageID:copy.id,name:copy.name,overrides:[:],customDefinitions:[],revision:0))
             s.selected=id
         }
+        // A declaration can be imported with a formerly deleted package
+        // UUID. Its newly generated row identity must not inherit an old
+        // uncommitted workbench file. The import itself already succeeded.
+        do{try WorkshopFile.purge(p.id)}catch{self.error="组件已导入，但旧草稿清理失败；旧身份草稿不会恢复。"}
         selectedInstanceID=id
     }
     func applyPractical(_ id:UUID,action:PracticalTheme.Action,at:Date=Date())throws{
@@ -225,7 +242,12 @@ final class HostStore:ObservableObject {
             if s.packages[index].name != name{s.packages[index].name=name;s.instances[row].name=name;s.packages[index].version+=1}
         }
     }
-    func deletePackage(_ id:UUID)throws{apply(try HostRepository.deleteComponent(id))}
+    func deletePackage(_ id:UUID)throws{
+        let updated=try HostRepository.deleteComponent(id)
+        apply(updated)
+        // Do not delete a draft on a failed host transaction/tombstone.
+        do{try WorkshopFile.purge(id)}catch{self.error="组件已删除，但本机草稿清理失败；旧身份草稿不会恢复。"}
+    }
     func retryAutomatic(_ id:UUID)throws{apply(try HostRepository.retryBridge(id))}
     func bridgeReceipt(_ id:UUID)->LocalBridgeReceipt?{LocalSnapshotBridge.receipt(id)}
     func bridgeSent(_ id:UUID)->PublicationReceipt?{state.bridgeSent?[id]}
@@ -280,9 +302,12 @@ final class HostStore:ObservableObject {
             s.instances[j].customDefinitions.append(definition)
         }
     }
-    func removeCustomParameter(instanceID:UUID,id:String)throws{
+    func removeCustomParameter(instanceID:UUID,expectedDefinition:ParameterDefinition)throws{
         try edited{s in
-            guard let j=s.instances.firstIndex(where:{$0.id==instanceID}),s.instances[j].customDefinitions.contains(where:{$0.id==id}) else{throw HostError.invalid("不是实例自定义字段")}
+            let id=expectedDefinition.id
+            guard let j=s.instances.firstIndex(where:{$0.id==instanceID}),
+                  s.instances[j].customDefinitions.contains(expectedDefinition)
+            else{throw HostError.conflict("自定义字段已变化，请重新确认删除")}
             s.instances[j].customDefinitions.removeAll{$0.id==id};s.instances[j].overrides.removeValue(forKey:id)
         }
     }

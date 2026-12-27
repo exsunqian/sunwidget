@@ -184,6 +184,35 @@ enum NMCWeatherParser {
     }
 }
 
+/// Tracks intent, not the arrival order of concurrent city requests.
+struct WeatherChoiceEpoch {
+    private(set) var current=UUID()
+    @discardableResult mutating func begin()->UUID{current=UUID();return current}
+    func accepts(_ token:UUID)->Bool{token==current}
+}
+
+/// Validate response headers before consuming data, and cap the *decoded*
+/// stream even when Content-Length is unknown or compression understates it.
+enum WeatherResponseLimit {
+    static let maximum=524_288
+    static func validate(_ response:URLResponse)throws{
+        guard let http=response as? HTTPURLResponse,http.statusCode==200,
+              http.url?.scheme=="https",http.url?.host=="www.nmc.cn",
+              http.expectedContentLength<=Int64(maximum) else{throw NMCWeatherError.invalidResponse}
+    }
+    static func collect<S:AsyncSequence>(_ stream:S,expectedLength:Int64 = -1)async throws->Data where S.Element==UInt8{
+        guard expectedLength<=Int64(maximum) else{throw NMCWeatherError.invalidResponse}
+        var result=Data()
+        if expectedLength>0{result.reserveCapacity(Int(expectedLength))}
+        for try await byte in stream{
+            try Task.checkCancellation()
+            guard result.count<maximum else{throw NMCWeatherError.invalidResponse}
+            result.append(byte)
+        }
+        return result
+    }
+}
+
 private final class NMCNoRedirect:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
     func urlSession(_ session:URLSession,task:URLSessionTask,willPerformHTTPRedirection response:HTTPURLResponse,newRequest request:URLRequest,completionHandler:@escaping (URLRequest?)->Void){completionHandler(nil)}
 }
@@ -217,10 +246,12 @@ actor WeatherService {
         var r=URLRequest(url:url);r.httpMethod="GET";r.setValue("application/json",forHTTPHeaderField:"Accept");return r
     }
     private static func fetched(_ request:URLRequest,session:URLSession)async throws->Data {
-        let (data,response)=try await session.data(for:request)
-        guard let http=response as? HTTPURLResponse,http.statusCode==200,http.url?.scheme=="https",http.url?.host=="www.nmc.cn",
-              data.count<=524_288 else{throw NMCWeatherError.invalidResponse}
-        return data
+        let (stream,response)=try await session.bytes(for:request)
+        // Explicitly cancel the underlying task on a rejected header,
+        // overflow, cancellation or transport error. No whole-body .data(for:).
+        defer{stream.task.cancel()}
+        try WeatherResponseLimit.validate(response)
+        return try await WeatherResponseLimit.collect(stream,expectedLength:response.expectedContentLength)
     }
     private func persist() {
         if cache.count>32 {let sorted=cache.values.sorted{$0.fetchedAt>$1.fetchedAt};cache=Dictionary(uniqueKeysWithValues:sorted.prefix(32).map{($0.station.code,$0)})}

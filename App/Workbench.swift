@@ -135,27 +135,88 @@ enum WorkshopCodec {
     }
 }
 
-private struct WorkshopDraft: Codable {var baseVersion:Int;var snapshot:WorkshopCodec.Snapshot}
-private enum WorkshopFile {
-    static func url(_ id:UUID)throws->URL {
-        let dir=try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true).appendingPathComponent("WorkshopDrafts",isDirectory:true)
-        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+struct WorkshopDraft: Codable {
+    var baseVersion:Int
+    var ownerInstanceID:UUID? // nil is legacy/unverified; never auto-restored
+    var baseDeclarationSHA:String?
+    var snapshot:WorkshopCodec.Snapshot
+    func belongs(to authority:WorkshopSaveAuthority)->Bool{
+        ownerInstanceID==authority.instanceID
+    }
+    func matches(_ authority:WorkshopSaveAuthority)->Bool{
+        belongs(to:authority) && baseVersion==authority.baseVersion &&
+        baseDeclarationSHA==authority.baseDeclarationSHA
+    }
+    var hasVerifiedBase:Bool{baseDeclarationSHA.map(WidgetCodec.validSHA)==true}
+}
+enum WorkshopFile {
+    static func url(_ id:UUID,root:URL?=nil,create:Bool=false)throws->URL {
+        let dir:URL
+        if let root{dir=root}
+        else{
+            dir=try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:create)
+                .appendingPathComponent("WorkshopDrafts",isDirectory:true)
+        }
+        if create{try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)}
         return dir.appendingPathComponent(id.uuidString+".json")
     }
-    static func save(_ snap:WorkshopCodec.Snapshot,version:Int,id:UUID)throws{
+    static func save(_ snap:WorkshopCodec.Snapshot,authority:WorkshopSaveAuthority,root:URL?=nil)throws{
         let images=snap.moduleImages ?? [:]
         guard snap.text.utf8.count<=HostLimits.packageBytes,(snap.attachment?.count ?? 0)<=HostLimits.imageBytes,
               images.count<=12,images.values.allSatisfy({$0.count<=HostLimits.imageBytes}),
               images.values.reduce(0,{$0+$1.count})<=HostLimits.packageBytes else{throw PackageImportError.tooLarge}
-        let bytes=try JSONEncoder().encode(WorkshopDraft(baseVersion:version,snapshot:snap))
+        if hasFile(authority.componentID,root:root){
+            guard let existing=retrieve(authority.componentID,root:root) else{
+                throw HostError.conflict("旧草稿无法核验，请先明确清除或保留；不会覆盖")
+            }
+            guard existing.belongs(to:authority),existing.hasVerifiedBase,existing.baseVersion<=authority.baseVersion,
+                  existing.baseVersion != authority.baseVersion || existing.matches(authority)
+            else{throw HostError.conflict("检测到其他归属或新版本草稿；不会覆盖")}
+        }
+        let bytes=try JSONEncoder().encode(WorkshopDraft(baseVersion:authority.baseVersion,ownerInstanceID:authority.instanceID,baseDeclarationSHA:authority.baseDeclarationSHA,snapshot:snap))
         guard bytes.count<=2*HostLimits.packageBytes else{throw PackageImportError.tooLarge}
-        try bytes.write(to:url(id),options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
+        try bytes.write(to:url(authority.componentID,root:root,create:true),options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
     }
-    static func retrieve(_ id:UUID)->WorkshopDraft?{
-        guard let u=try? url(id),let n=try? u.resourceValues(forKeys:[.fileSizeKey]).fileSize,n<=2*HostLimits.packageBytes,let d=try? Data(contentsOf:u) else{return nil}
+    static func retrieve(_ id:UUID,root:URL?=nil)->WorkshopDraft?{
+        guard let u=try? url(id,root:root),
+              let d=try? AtomicFiles.read(u,maxBytes:2*HostLimits.packageBytes) else{return nil}
         return try? JSONDecoder().decode(WorkshopDraft.self,from:d)
     }
-    static func clear(_ id:UUID){if let u=try? url(id){try? FileManager.default.removeItem(at:u)}}
+    // Only an explicit discard or a successful host deletion/import may
+    // purge every record for this UUID. Ordinary close/commit is owner- and
+    // revision-scoped, so a stale editor cannot remove a newer draft.
+    static func purge(_ id:UUID,root:URL?=nil)throws{
+        let file=try url(id,root:root)
+        do{try FileManager.default.removeItem(at:file)}
+        catch let e as NSError where e.domain==NSCocoaErrorDomain && e.code==NSFileNoSuchFileError{return}
+        catch{throw error}
+    }
+    static func clear(_ authority:WorkshopSaveAuthority,root:URL?=nil){
+        guard let d=retrieve(authority.componentID,root:root),d.matches(authority) else{return}
+        try? purge(authority.componentID,root:root)
+    }
+    // Reconcile only explicit durable deletion evidence. A component
+    // missing from a freshly seeded or restored host file is not by itself
+    // permission to delete an unknown unsaved draft. If a tombstone has
+    // already been consumed the file may remain for recovery, but the
+    // owner/fingerprint checks and successful reimport cleanup prevent use.
+    static func purgeKnownDeleted(active:Set<UUID>,deletedOwners:Set<UUID>,root:URL?=nil)throws{
+        guard !deletedOwners.isEmpty else{return}
+        let dir=try url(UUID(),root:root).deletingLastPathComponent()
+        guard FileManager.default.fileExists(atPath:dir.path) else{return}
+        let files=try FileManager.default.contentsOfDirectory(at:dir,includingPropertiesForKeys:[.isRegularFileKey],options:[.skipsHiddenFiles])
+        for file in files where file.pathExtension=="json" {
+            guard let id=UUID(uuidString:file.deletingPathExtension().lastPathComponent),!active.contains(id),
+                  (try? file.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile)==true,
+                  let owner=retrieve(id,root:root)?.ownerInstanceID,deletedOwners.contains(owner) else{continue}
+            try purge(id,root:root)
+        }
+    }
+    static func hasFile(_ id:UUID,root:URL?=nil)->Bool{
+        guard let path=try? url(id,root:root) else{return false}
+        return FileManager.default.fileExists(atPath:path.path) ||
+            (try? FileManager.default.destinationOfSymbolicLink(atPath:path.path)) != nil
+    }
 }
 
 @MainActor private enum WorkshopThumbnails {
@@ -176,27 +237,6 @@ private enum WorkshopFile {
         let image=UIImage(cgImage:cg);cache.setObject(image,forKey:key as NSString);return image
     }
 }
-extension HostStore {
-    func replaceWorkshopPackage(_ p:ComponentPackage,expectedVersion:Int)throws{
-        try SchemaValidator.package(p)
-        _=try HostRepository.update{s in
-            guard let j=s.packages.firstIndex(where:{$0.id==p.id}),s.packages[j].version==expectedVersion,
-                  p.version==expectedVersion,expectedVersion<999_999 else{throw HostError.conflict("版本已变化，请重开工作台；草稿仍保留。")}
-            if s.packages[j]==p{return}
-            guard s.availableName(p.name,except:p.id)==p.name,let i=s.instances.firstIndex(where:{$0.packageID==p.id}) else{throw HostError.conflict("组件名称重复或已删除")}
-            var next=p;next.version=expectedVersion+1;s.packages[j]=next;s.instances[i].name=p.name;s.pending=nil
-            // If new declaration cannot continue using current private inputs,
-            // validation rejects rather than silently discarding their values.
-            // Keep user-created IDs and ordinary overrides; only revoke orphaned private work inputs.
-            try s.validate()
-            for i in s.instances where i.packageID==p.id {
-                _=try WidgetCompiler.compile(package:next,instance:i,globals:s.effectiveGlobals(for:next),component:s.componentValues[p.id] ?? [:],revision:max(1,i.revision),publicationID:i.id,createdAt:Date())
-            }
-        }
-        refresh()
-    }
-}
-
 @MainActor struct WorkshopEditorView:View {
     @ObservedObject var store:HostStore
     let componentID:UUID
@@ -209,6 +249,14 @@ extension HostStore {
     @State private var plan:RenderPlan?
     @State private var problem:WorkshopCodec.Issue?
     @State private var base=0
+    @State private var ownerInstanceID:UUID?
+    @State private var baseDeclarationSHA:String?
+    @State private var approvedSnapshot:WorkshopCodec.Snapshot?
+    @State private var unverifiedDraft=false
+    private var authority:WorkshopSaveAuthority?{
+        guard let ownerInstanceID,let baseDeclarationSHA else{return nil}
+        return .init(componentID:componentID,instanceID:ownerInstanceID,baseVersion:base,baseDeclarationSHA:baseDeclarationSHA)
+    }
     @State private var undo:[WorkshopCodec.Snapshot]=[]
     @State private var action=""
     @State private var library=false
@@ -256,7 +304,7 @@ extension HostStore {
                             newName=package?.name ?? "";editName=true
                         } label: {
                             HStack{Text(package?.name ?? "本地项目").font(.subheadline.weight(.medium));Image(systemName:"pencil").font(.caption);Spacer();Text("修改组件名称").font(.caption)}
-                        }.buttonStyle(AppEditorPressStyle()).foregroundStyle(.secondary).disabled(package == nil || problem != nil)
+                        }.buttonStyle(AppEditorPressStyle()).foregroundStyle(.secondary).disabled(package == nil || problem != nil || staleDraft)
                         Picker("工作模式",selection:$mode){Text("可视组装").tag(0);Text("JSON 代码").tag(1)}.pickerStyle(.segmented)
                             .onChange(of:mode){_,_ in AppMotion.feedback(reduce)}
                         preview(availableWidth:max(1,g.size.width-36),height:max(80,min(mode==0 ? 155:110,g.size.height*0.23)))
@@ -265,17 +313,30 @@ extension HostStore {
                     Divider()
                     ScrollView{
                         VStack(alignment:.leading,spacing:17){
-                            if staleDraft {VStack(alignment:.leading){Text("另有基于旧版本的本机草稿，并未覆盖现有内容。").font(.caption);Button("查看旧草稿"){if let draft=WorkshopFile.retrieve(componentID){doc=draft.snapshot;mode=1;staleDraft=false;check()}};Button("以当前版本为准",role:.destructive){WorkshopFile.clear(componentID);staleDraft=false}}}
+                            if staleDraft {
+                                VStack(alignment:.leading,spacing:8){
+                                    Text(unverifiedDraft ? "另有无法核验归属的旧草稿，未自动载入，文件仍保留。" : "另有基于旧版本的本机草稿，并未覆盖现有内容。").font(.caption)
+                                    if !unverifiedDraft{
+                                        Button("查看旧草稿"){if let draft=WorkshopFile.retrieve(componentID),let authority,draft.belongs(to:authority){doc=draft.snapshot;mode=1;staleDraft=false;check()}}
+                                    }
+                                    Button("以当前版本为准，清除旧草稿",role:.destructive){
+                                        do{try WorkshopFile.purge(componentID);staleDraft=false;unverifiedDraft=false}
+                                        catch{action="旧草稿未清除："+error.localizedDescription}
+                                    }
+                                }
+                            }
                             if let issue=problem {
                                 VStack(alignment:.leading,spacing:5){
                                     Label(issue.message,systemImage:"exclamationmark.triangle").font(.footnote)
                                     if let line=issue.line{Button("定位到第 \(line) 行"){mode=1;jump=line;jumpID+=1}.font(.caption)}
                                 }.foregroundStyle(.orange)
                             }
-                            if mode==0{
-                                if problem==nil,let p=package{if let composition=p.template.composition{compositionEditor(p,composition)}else{assembly(p)}}
-                                else{Button("返回代码修正草稿"){mode=1}.buttonStyle(.glass)}
-                            }else{sourceEditor}
+                            if !staleDraft{
+                                if mode==0{
+                                    if problem==nil,let p=package{if let composition=p.template.composition{compositionEditor(p,composition)}else{assembly(p)}}
+                                    else{Button("返回代码修正草稿"){mode=1}.buttonStyle(.glass)}
+                                }else{sourceEditor}
+                            }
                             if !action.isEmpty{Text(action).foregroundStyle(.secondary).font(.footnote)}
                         }.padding(18).frame(maxWidth:680)
                     }.scrollDismissesKeyboard(.interactively)
@@ -286,17 +347,16 @@ extension HostStore {
                 ToolbarItem(placement:.cancellationAction){Button("关闭"){close()}}
                 ToolbarItemGroup(placement:.primaryAction){
                     Button{popUndo()}label:{Image(systemName:"arrow.uturn.backward")}.disabled(undo.isEmpty).accessibilityLabel("撤销")
-                    Button("保存"){
-                        do{let next=try WorkshopCodec.decode(doc);cleanupMessage=store.package(for:componentID).flatMap{WorkshopWorkPrivacy.warning(before:$0,after:next)};confirm=true}catch{action=error.localizedDescription}
-                    }.disabled(problem != nil || !dirty).buttonStyle(.glassProminent)
+                    Button("保存"){beginConfirmation()}
+                        .disabled(problem != nil || !dirty || staleDraft).buttonStyle(.glassProminent)
                 }
             }
             .onAppear{boot()}
             .onDisappear{persist()}
             .task(id:doc){guard base>0 else{return};try? await Task.sleep(nanoseconds:380_000_000);guard !Task.isCancelled else{return};check();persist()}
             .confirmationDialog("保存到当前组件？",isPresented:$confirm,titleVisibility:.visible){
-                if cleanupMessage != nil{Button("清除相关私有设置并保存",role:.destructive){commit()}}else{Button("保存修改"){commit()}}
-                Button("取消",role:.cancel){}
+                Button("保存修改"){commit()}
+                Button("取消",role:.cancel){approvedSnapshot=nil}
             }message:{Text(cleanupMessage ?? "保存后仍保留当前组件及其独立设置。组件已经设置的参数优先使用。")}
             .sheet(isPresented:$library){assets.presentationDetents([.medium,.large]).presentationDragIndicator(.visible).presentationContentInteraction(.scrolls)}
             .sheet(isPresented:$moduleLibrary,onDismiss:{if let pendingRecipe{recipeSelection=pendingRecipe;self.pendingRecipe=nil}}){moduleCatalog.presentationDetents([.medium,.large]).presentationDragIndicator(.visible).presentationContentInteraction(.scrolls)}
@@ -323,16 +383,16 @@ extension HostStore {
                 Button("取消",role:.cancel){}
             }message:{Text("这是组件库及桌面选择器中的名称，不会更改组件画面中的文字。点击保存后才生效。")}
             .alert("跳到第几行？",isPresented:$lineBox){TextField("行号",text:$lineInput).keyboardType(.numberPad);Button("定位"){jump=max(1,Int(lineInput) ?? 1);jumpID+=1};Button("取消",role:.cancel){}}
-            .alert("已保存到组件",isPresented:$saved){Button("完成"){dismiss()};Button("继续编辑",role:.cancel){}}message:{Text(cleanupMessage == nil ? "当前组件及其独立设置均已保留。桌面将随系统自动更新，此提示不代表刷新已完成。":"组件已保存，相关私有设置已按保存确认处理。桌面将随系统自动更新，暂时可能仍显示旧画面。")}
+            .alert("已保存到组件",isPresented:$saved){Button("完成"){dismiss()};Button("继续编辑",role:.cancel){}}message:{Text("当前组件及其独立设置均已保留。桌面将随系统自动更新，此提示不代表刷新已完成。")}
         }
     }
     private func preview(availableWidth:CGFloat,height:CGFloat)->some View{
         VStack(alignment:.leading,spacing:6){
             AppEditorSizePicker(size:$previewFamily)
             AppEditorPreview(plan:plan,size:previewFamily,availableWidth:availableWidth,height:height,
-                animate:false,caption:problem==nil ? "模板草稿 · 参考尺寸，独立参数以实际选择为准":"草稿有误 · 保留上次有效预览")
-            if let c=plan?.composition,c.layout != .petScene,
-               CompositionGeometry.fit(c,width:Double(previewFamily.logicalSize.width-40),height:Double(previewFamily.logicalSize.height-54))==nil {
+                animate:false,caption:problem==nil ? "当前组件有效参数草稿 · 参考尺寸":"草稿有误 · 保留上次有效预览")
+            if let c=plan?.composition,
+               !CompositionGeometry.fitsDesktop(c,width:Double(previewFamily.logicalSize.width),height:Double(previewFamily.logicalSize.height)) {
                 Label("当前参考尺寸容纳不了这些模块；请减少内容或改用更大参考尺寸。",systemImage:"exclamationmark.triangle").font(.caption2).foregroundStyle(.orange)
             }
         }
@@ -453,7 +513,7 @@ extension HostStore {
     private func moduleThumbnail(_ recipe:WorkshopRecipe)->some View{
         Group{
             if let p=package,let new=try? recipe.applying(to:p,photo:samplePhoto),let render=try? WorkshopCodec.preview(new){
-                NativeRenderView(plan:render,mode:.appPreview).frame(width:148,height:148).scaleEffect(0.50).frame(width:74,height:74).clipped().allowsHitTesting(false)
+                NativeRenderView(plan:render,mode:.appPreview).environment(\.desktopVisualMotionAllowed,false).frame(width:148,height:148).scaleEffect(0.50).frame(width:74,height:74).clipped().allowsHitTesting(false)
             }else{
                 Image(systemName:recipe.icon).font(.title2).foregroundStyle(ThemeColor.color(recipe.colors.1)).frame(width:74,height:74).background(ThemeColor.color(recipe.colors.0),in:RoundedRectangle(cornerRadius:14))
             }
@@ -617,37 +677,93 @@ extension HostStore {
     }
     func rain(_ level:String){change{p in p.poster=nil;p.template.kind = .rainWindow;p.template.composition=nil;WorkshopCodec.set(&p,\.intensity,.choice(level));WorkshopCodec.set(&p,\.animated,.flag(true))};library=false}
     func boot(){
-        guard base==0,let p=store.package(for:componentID) else{return}
-        do{initial=try WorkshopCodec.encode(p);base=p.version;doc=initial
-            if let draft=WorkshopFile.retrieve(componentID){if draft.baseVersion==base{doc=draft.snapshot;action="已恢复本机草稿。"}else{staleDraft=true}}
+        guard base==0,let p=store.package(for:componentID),
+              let row=store.instances.first(where:{$0.packageID==componentID}) else{return}
+        do{
+            let captured=try WorkshopSaveAuthority(package:p,instanceID:row.id)
+            initial=try WorkshopCodec.encode(p);base=p.version;ownerInstanceID=row.id;baseDeclarationSHA=captured.baseDeclarationSHA;doc=initial
+            if let draft=WorkshopFile.retrieve(componentID),let authority{
+                if draft.matches(authority){doc=draft.snapshot;action="已恢复本机草稿。"}
+                else{staleDraft=true;unverifiedDraft = !draft.belongs(to:authority) || !draft.hasVerifiedBase}
+            }else if WorkshopFile.hasFile(componentID){staleDraft=true;unverifiedDraft=true}
             check()
         }catch{problem=WorkshopCodec.issue(error,doc.text)}
     }
-    func persist(){guard base>0 && !staleDraft else{return};if !dirty{WorkshopFile.clear(componentID);return};do{try WorkshopFile.save(doc,version:base,id:componentID)}catch{action="草稿未保存："+error.localizedDescription}}
+    private func ownerStillPresent(_ authority:WorkshopSaveAuthority)->Bool{
+        store.instances.contains(where:{$0.id==authority.instanceID && $0.packageID==authority.componentID})
+    }
+    func persist(){
+        guard let authority,base>0,!staleDraft,ownerStillPresent(authority) else{return}
+        if !dirty{WorkshopFile.clear(authority);return}
+        do{try WorkshopFile.save(doc,authority:authority)}
+        catch{action="草稿未保存："+error.localizedDescription}
+    }
     func close(){
-        if dirty && !staleDraft {do{try WorkshopFile.save(doc,version:base,id:componentID)}catch{action="草稿未保存："+error.localizedDescription;return}}
+        if dirty && !staleDraft,let authority,ownerStillPresent(authority){
+            do{try WorkshopFile.save(doc,authority:authority)}catch{action="草稿未保存："+error.localizedDescription;return}
+        }
         dismiss()
     }
+    private func validated(_ snap:WorkshopCodec.Snapshot)throws->(ComponentPackage,RenderPlan){
+        guard let authority else{throw HostError.unavailable("组件不存在，请重开工作台")}
+        let p=try WorkshopCodec.decode(snap)
+        try authority.checkDeclaration(p)
+        _=try WorkshopCodec.preview(p) // declaration/defaults also remain valid
+        return (p,try store.previewWorkshopPackage(p,authority:authority))
+    }
     func check(){
-        do{let p=try WorkshopCodec.decode(doc)
-            guard p.id==componentID,p.version==base else{throw HostError.invalid("编辑时不能更改组件 ID 或版本号；保存后版本自动递增。")}
-            let next=try WorkshopCodec.preview(p);package=p;plan=next;problem=nil
-        }catch{problem=WorkshopCodec.issue(error,doc.text)}
+        do{let (p,next)=try validated(doc);package=p;plan=next;problem=nil}
+        catch{problem=WorkshopCodec.issue(error,doc.text)}
     }
     func checkpoint(){if undo.last != doc {undo.append(doc);if undo.count>8{undo.removeFirst()}}}
-    func popUndo(){guard let prior=undo.popLast() else{return};doc=prior;check();action="已撤销上一次组装或格式化。"}
+    func popUndo(){guard !staleDraft,let prior=undo.popLast() else{return};doc=prior;check();action="已撤销上一次组装或格式化。"}
     func format(){
-        do{let p=try WorkshopCodec.decode(doc);let next=try WorkshopCodec.encode(p);checkpoint();doc=next;check();action="已格式化。"}catch{problem=WorkshopCodec.issue(error,doc.text)}
+        do{let (p,validPlan)=try validated(doc);let next=try WorkshopCodec.encode(p);checkpoint();doc=next;package=p;plan=validPlan;problem=nil;action="已格式化。"}
+        catch{problem=WorkshopCodec.issue(error,doc.text)}
     }
     @discardableResult func change(_ edit:(inout ComponentPackage)throws->Void)->Bool{
-        do{var p=try WorkshopCodec.decode(doc);try edit(&p);let newPlan=try WorkshopCodec.preview(p);let next=try WorkshopCodec.encode(p);checkpoint();doc=next;package=p;plan=newPlan;problem=nil;action="已更新预览，尚未保存。";return true}
-        catch{action="未应用修改："+error.localizedDescription;return false}
+        do{
+            guard let authority else{throw HostError.unavailable("组件不存在，请重开工作台")}
+            var p=try WorkshopCodec.decode(doc)
+            try authority.checkDeclaration(p)
+            try edit(&p)
+            let next=try WorkshopCodec.encode(p)
+            let (checked,newPlan)=try validated(next)
+            checkpoint();doc=next;package=checked;plan=newPlan;problem=nil;action="已更新预览，尚未保存。";return true
+        }catch{action="未应用修改："+error.localizedDescription;return false}
+    }
+    private func beginConfirmation(){
+        approvedSnapshot=nil
+        do{
+            let (next,_)=try validated(doc)
+            cleanupMessage=store.package(for:componentID).flatMap{WorkshopWorkPrivacy.warning(before:$0,after:next)}
+            approvedSnapshot=doc;confirm=true
+        }catch{
+            problem=WorkshopCodec.issue(error,doc.text);action=error.localizedDescription;persist()
+            AppEditorFeedback.failure(reduce)
+        }
     }
     func commit(){
-        do{let p=try WorkshopCodec.decode(doc);_=try WorkshopCodec.preview(p);try store.replaceWorkshopPackage(p,expectedVersion:base)
-            guard let updated=store.package(for:componentID) else{throw HostError.unavailable("保存后未找到组件")}
-            base=updated.version;initial=try WorkshopCodec.encode(updated);doc=initial;undo=[];WorkshopFile.clear(componentID);check();AppEditorFeedback.success(reduce);saved=true
-        }catch{action=error.localizedDescription;AppEditorFeedback.failure(reduce)}
+        defer{approvedSnapshot=nil}
+        do{
+            guard let snapshot=approvedSnapshot,snapshot==doc,let authority else{
+                throw HostError.conflict("草稿已变化，请重新校验及确认保存")
+            }
+            // A pending debounce is presentation only; validate the exact
+            // confirmed bytes again synchronously, then repository owner,
+            // base version and renderability under its serialized update.
+            let (p,_)=try validated(snapshot)
+            try store.replaceWorkshopPackage(p,authority:authority)
+            guard let updated=store.package(for:componentID),ownerStillPresent(authority) else{throw HostError.unavailable("保存后未找到组件")}
+            WorkshopFile.clear(authority)
+            let updatedAuthority=try WorkshopSaveAuthority(package:updated,instanceID:authority.instanceID)
+            base=updated.version;baseDeclarationSHA=updatedAuthority.baseDeclarationSHA
+            initial=try WorkshopCodec.encode(updated);doc=initial;undo=[];check()
+            AppEditorFeedback.success(reduce);saved=true
+        }catch{
+            action=error.localizedDescription;problem=WorkshopCodec.issue(error,doc.text);persist()
+            AppEditorFeedback.failure(reduce)
+        }
     }
 }
 

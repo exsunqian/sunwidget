@@ -9,12 +9,16 @@ enum RenderMode:Equatable {case appPreview,widget}
 private struct DesktopMaterialKey:EnvironmentKey {static let defaultValue=DesktopMaterial.ordinary}
 private struct DesktopCustomSurfaceKey:EnvironmentKey {static let defaultValue=false}
 private struct DesktopPetMotionKey:EnvironmentKey {static let defaultValue=DesktopPetMotion.automatic}
+/// App thumbnails and quiet preview slots explicitly opt out of every visual
+/// loop, not just the known pet glyph. Desktop entry rendering defaults true.
+private struct DesktopVisualMotionAllowedKey:EnvironmentKey {static let defaultValue=true}
 private struct DesktopNativeCanvasKey:EnvironmentKey {static let defaultValue=false}
 private struct DesktopArtworkFooterKey:EnvironmentKey {static let defaultValue:CGFloat=0}
 extension EnvironmentValues {
     var desktopMaterial:DesktopMaterial {get {self[DesktopMaterialKey.self]} set {self[DesktopMaterialKey.self]=newValue}}
     var desktopCustomSurface:Bool {get {self[DesktopCustomSurfaceKey.self]} set {self[DesktopCustomSurfaceKey.self]=newValue}}
     var desktopPetMotion:DesktopPetMotion {get {self[DesktopPetMotionKey.self]} set {self[DesktopPetMotionKey.self]=newValue}}
+    var desktopVisualMotionAllowed:Bool {get {self[DesktopVisualMotionAllowedKey.self]} set {self[DesktopVisualMotionAllowedKey.self]=newValue}}
     var desktopNativeCanvas:Bool {get {self[DesktopNativeCanvasKey.self]} set {self[DesktopNativeCanvasKey.self]=newValue}}
     var desktopArtworkFooterInset:CGFloat {get {self[DesktopArtworkFooterKey.self]} set {self[DesktopArtworkFooterKey.self]=newValue}}
 }
@@ -65,12 +69,14 @@ private struct NativePetMotionView:View {
     var play:Bool=true
     @Environment(\.desktopMaterial) private var material
     @Environment(\.desktopPetMotion) private var motionAllowed
+    @Environment(\.desktopVisualMotionAllowed) private var visualMotionAllowed
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.widgetRenderingMode) private var renderingMode
     @Environment(\.desktopRainLevel) private var rainLevel
     private var rainFont:String?{rainLevel.nativeMotionFont}
     private var active:Bool {
-        play && action.hasMotionGlyph && motionAllowed != .still && !reduceMotion && !ProcessInfo.processInfo.isLowPowerModeEnabled
+        VisualMotionPermission.permits(allowed:visualMotionAllowed,available:play && action.hasMotionGlyph && motionAllowed != .still,
+                                       reduced:reduceMotion,lowPower:ProcessInfo.processInfo.isLowPowerModeEnabled,appPreview:false)
             && renderingMode == .fullColor && NativeMotionFonts.ready(action.font)
             && (!action.drawsRain || rainFont == nil || (rainFont.map{NativeMotionFonts.ready($0)} == true && NativeMotionFonts.rain != nil))
     }
@@ -770,7 +776,7 @@ private struct CompositionNativeView:View {
     }
     var body:some View{
         GeometryReader{g in
-            let inset:CGFloat=mode == .appPreview ? 10:4
+            let inset:CGFloat=mode == .appPreview ? 10:CGFloat(CompositionGeometry.desktopInset)
             let w=max(1,g.size.width-2*inset)
             let h=max(1,g.size.height-2*inset)
             if composition.layout == .petScene,composition.modules.count==2,
@@ -840,6 +846,7 @@ struct NativeRenderView:View {
     @Environment(\.desktopMaterial) private var material
     @Environment(\.desktopCustomSurface) private var customSurface
     @Environment(\.desktopPetMotion) private var petMotion
+    @Environment(\.desktopVisualMotionAllowed) private var visualMotionAllowed
     @Environment(\.desktopWeather) private var liveWeather
     @Environment(\.desktopPetSelection) private var petSelection
     private var visibleTitle:String{plan.weatherStation?.city ?? plan.title}
@@ -850,7 +857,9 @@ struct NativeRenderView:View {
     @Environment(\.desktopArtworkFooterInset) private var footerInset
     private let anchor=Date(timeIntervalSinceReferenceDate:floor(Date().timeIntervalSinceReferenceDate)-60)
     private var animate:Bool{
-        plan.animationAvailable && !reducedMotion && (mode == .appPreview || !ProcessInfo.processInfo.isLowPowerModeEnabled)
+        VisualMotionPermission.permits(allowed:visualMotionAllowed,available:plan.animationAvailable,
+                                       reduced:reducedMotion,lowPower:ProcessInfo.processInfo.isLowPowerModeEnabled,
+                                       appPreview:mode == .appPreview)
     }
     private var foreground:Color {
         if mode == .widget && (material != .ordinary || renderingMode != .fullColor) {return .primary}

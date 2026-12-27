@@ -243,8 +243,30 @@ enum NativePetStateTimeline {
         }
         return candidates.sorted()
     }
-    static func upcoming(_ readout:WorkReadout,after date:Date)->[Date] {
-        let candidates=NativePetTimeline.upcoming(readout,after:date)+restBoundaries(after:date).filter{readout.reading(at:$0) != nil}
-        return Array(Set(candidates)).sorted().prefix(12).map{$0}
+    struct Schedule:Equatable {
+        let boundaries:[Date]
+        /// Reload from the last delivered boundary, before any omitted one.
+        /// WidgetKit schedules the request; exact-time reload is not promised.
+        let refreshAfter:Date?
+        /// A capped schedule already owns that last valid entry. If the cap
+        /// leads the normal earnings refresh, retain the entry while asking
+        /// WidgetKit to reload. A real earnings expiry takes precedence at
+        /// equality: preserve the original strict before-refresh policy.
+        func salaryWindow(refresh:Date)->(boundaries:[Date],refreshAfter:Date){
+            if let cap=refreshAfter,cap<refresh{
+                return (boundaries.filter{$0<=cap},cap)
+            }
+            return (boundaries.filter{$0<refresh},refresh)
+        }
+    }
+    static func schedule(_ readout:WorkReadout,after date:Date)->Schedule{
+        let work=NativePetTimeline.upcoming(readout,after:date)
+        let sleep=restBoundaries(after:date).filter{readout.reading(at:$0) != nil}
+        let candidates=Array(Set(work+sleep)).sorted()
+        let first=Array(candidates.prefix(12))
+        return .init(boundaries:first,refreshAfter:candidates.count>first.count ? first.last:nil)
+    }
+    static func upcoming(_ readout:WorkReadout,after date:Date)->[Date]{
+        schedule(readout,after:date).boundaries
     }
 }

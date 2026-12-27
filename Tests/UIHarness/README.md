@@ -1,6 +1,22 @@
 # Independent iOS simulator UI regression
 Source baseline: 7e7e0d17be8570101655f143aac42847574e376c (identical source tree to local build 21), SunWidget 0.7.0 build 21. Only a temporary test target/project copy; no product files modified. Test bundle ID is unique, no physical device target.
 
+## Default current UI harness (Build41 onward)
+
+Create a disposable archive of the **current exact candidate tree**, then invoke
+`python3 "$HARNESS/prepare.py" "$QA"` without pre-copying a test file. The script
+includes AppMotion40UITests, AppMotionEditorUITests, PreviewFamilyMotionUITests,
+and MotionDeckUITests; existing explicit standalone copies still work for
+historical or fixture-based runs. It refuses preparation in the repository root.
+Run `python3 "$HARNESS/check-default.py"` to validate assembly without an emulator.
+
+Use only the named isolated synthetic simulator/bundle below. Run navigation,
+editor, reference-size and reduced-motion scenarios on clean fixture state,
+capture actual screenshots/transition recording, and restore system accessibility
+settings; explicit user/device testing remains separate. No product XCTest code,
+device installation, or GitHub Actions is introduced. The original exact
+standalone baseline and fixture recipes below remain available.
+
 ## Reproduction on Xcode 27.3, an isolated iOS 27.3 simulator
 Use a separate simulator without real data. The test creates fake local components, and does NOT insert a salary or use location. Do not run against a physical device or real app.
 ```sh

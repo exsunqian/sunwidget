@@ -48,6 +48,38 @@ import Foundation
         let plan=NativePetStateTimeline.upcoming(readout,after:at(300))
         expect("preplanned sleep transitions",plan.contains(at(510)) && plan.contains(at(1410)) && plan.count<=12 && plan==plan.sorted())
         expect("sleep crossing midnight no unbounded entries",NativePetStateTimeline.restBoundaries(after:at(1410)).first==at(1440+510))
+        // Previously the eight work-boundary prefix silently skipped the
+        // fifth segment and let later sleep entries overtake real work.
+        let dense=(0..<8).map{LocalWorkSegment(start:540+$0*50,end:570+$0*50)}
+        let denseReadout=WorkReadout(start:"2026-12-26",days:[
+            .init(date:"2026-12-26",shifts:dense,dailyEstimate:nil),
+            .init(date:"2026-12-27",shifts:dense,dailyEstimate:nil),
+            .init(date:"2026-12-28",shifts:dense,dailyEstimate:nil)],salaryEnabled:false)
+        try denseReadout.validate(needsPay:false)
+        let work=NativePetTimeline.upcoming(denseReadout,after:at(500))
+        expect("past original eight-boundary cap: fifth shift retained",work.contains(at(740)) && work.contains(at(770)) && work.count>16)
+        let all=Array(Set(work+NativePetStateTimeline.restBoundaries(after:at(500)))).sorted()
+        let schedule=NativePetStateTimeline.schedule(denseReadout,after:at(500))
+        expect("sort before cap (no future sleep leap over work)",schedule.boundaries==Array(all.prefix(12)) && schedule.boundaries.contains(at(740)))
+        expect("explicit reload at last delivered, before omitted work",schedule.refreshAfter==schedule.boundaries.last && schedule.refreshAfter!<all[12])
+        let continuation=NativePetStateTimeline.schedule(denseReadout,after:schedule.refreshAfter!)
+        expect("continuation sees immediate omitted boundary",continuation.boundaries.first==all[12])
+        let cap=schedule.refreshAfter!
+        let capFirst=schedule.salaryWindow(refresh:cap.addingTimeInterval(60))
+        expect("cap-leading financial window keeps its last precomputed entry",capFirst.refreshAfter==cap && capFirst.boundaries==schedule.boundaries && capFirst.boundaries.last==cap)
+        let equal=schedule.salaryWindow(refresh:cap)
+        expect("earnings expiry tied with cap preserves strict prior entries",equal.refreshAfter==cap && equal.boundaries==Array(schedule.boundaries.dropLast()))
+        let earlier=schedule.boundaries[3]
+        let early=schedule.salaryWindow(refresh:earlier)
+        expect("earnings refresh first excludes the expiring boundary",early.refreshAfter==earlier && early.boundaries==Array(schedule.boundaries.prefix(3)))
+        let uncapped=NativePetStateTimeline.Schedule(boundaries:[earlier,cap],refreshAfter:nil)
+        let normal=uncapped.salaryWindow(refresh:cap)
+        expect("uncapped financial window retains original strict policy",normal.refreshAfter==cap && normal.boundaries==[earlier])
+        for allowed in [false,true]{for available in [false,true]{for reduced in [false,true]{for low in [false,true]{for preview in [false,true]{
+            let got=VisualMotionPermission.permits(allowed:allowed,available:available,reduced:reduced,lowPower:low,appPreview:preview)
+            expect("shared pet/rain preview permission",got == (allowed && available && !reduced && (!low || preview)))
+        }}}}}
+
         for action in NativePetAction.allCases {
             for (w,h,header) in [(153.0,153.0,43.0),(169,169,51),(344,169,0),(344,356,67)] {
                 let rw=header==0 ? w*0.54:w,rh=h-header

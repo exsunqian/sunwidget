@@ -17,7 +17,57 @@ import Foundation
         let node:[String:Any]=["code":0,"data":["real":real,"predict":predict]]
         return try! JSONSerialization.data(withJSONObject:node)
     }
+    // An on-demand synthetic stream: it can prove the iterator is no longer
+    // consumed after the cap rather than pre-buffering an oversized fixture.
+    final class ByteCounter {var requested=0}
+    struct CountedBytes:AsyncSequence {
+        typealias Element=UInt8
+        let length:Int,counter:ByteCounter
+        struct AsyncIterator:AsyncIteratorProtocol{
+            let length:Int,counter:ByteCounter
+            mutating func next()async->UInt8?{
+                guard counter.requested<length else{return nil}
+                counter.requested+=1;return 65
+            }
+        }
+        func makeAsyncIterator()->AsyncIterator{.init(length:length,counter:counter)}
+    }
     static func main() async throws {
+        let limit=WeatherResponseLimit.maximum
+        let exactCounter=ByteCounter()
+        let exact=try await WeatherResponseLimit.collect(CountedBytes(length:limit,counter:exactCounter))
+        expect("exact body cap allowed",exact.count==limit && exactCounter.requested==limit)
+        for declared in [-1,1,limit]{
+            let count=ByteCounter()
+            do{
+                _=try await WeatherResponseLimit.collect(CountedBytes(length:limit*4,counter:count),expectedLength:Int64(declared))
+                fatalError("oversized streaming response should reject")
+            }catch{
+                expect("stop at first overflow even unknown/falsely small length",count.requested==limit+1)
+            }
+        }
+        let before=ByteCounter()
+        do{
+            _=try await WeatherResponseLimit.collect(CountedBytes(length:limit,counter:before),expectedLength:Int64(limit+1))
+            fatalError("declared oversized response should reject")
+        }catch{expect("reject header before any body",before.requested==0)}
+        func header(_ url:String,_ code:Int,_ length:String)->HTTPURLResponse {
+            HTTPURLResponse(url:URL(string:url)!,statusCode:code,httpVersion:"HTTP/1.1",headerFields:["Content-Length":length])!
+        }
+        try WeatherResponseLimit.validate(header("https://www.nmc.cn/rest/weather",200,String(limit)))
+        passes+=1
+        reject("header oversize before body"){try WeatherResponseLimit.validate(header("https://www.nmc.cn/rest/weather",200,String(limit+1)))}
+        reject("retain no insecure scheme"){try WeatherResponseLimit.validate(header("http://www.nmc.cn/rest/weather",200,"12"))}
+        reject("retain official host only"){try WeatherResponseLimit.validate(header("https://example.com/rest/weather",200,"12"))}
+        reject("retain status rejection"){try WeatherResponseLimit.validate(header("https://www.nmc.cn/rest/weather",302,"12"))}
+        var epoch=WeatherChoiceEpoch()
+        let provinceA=epoch.begin(),provinceB=epoch.begin()
+        expect("out-of-order old province response rejected",!epoch.accepts(provinceA) && epoch.accepts(provinceB))
+        let locating=epoch.begin(),manualCity=epoch.begin()
+        expect("manual city supersedes location and prior province",!epoch.accepts(locating) && !epoch.accepts(provinceB) && epoch.accepts(manualCity))
+        let dismissed=epoch.begin()
+        expect("disable or dismissal invalidates all requests",!epoch.accepts(manualCity) && epoch.accepts(dismissed))
+
         let city=WeatherStation(code:"Abc12",province:"测试省",city:"测试城市"),now=NMCWeatherParser.stamp("2026-06-14 11:00")!
         let model=try NMCWeatherParser.parse(fixture(),station:city,at:now)
         expect("observation temperature retained",model.temperatureC==24.6 && model.temperatureText(at:now)=="25°")

@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 #if os(iOS)
 import Security
 import WidgetKit
@@ -46,6 +47,17 @@ enum PersonalGlassDeployment{
     }
 }
 
+enum AtomicFileReadError:LocalizedError,Equatable{
+    case notRegularFile,tooLarge,changed,io
+    var errorDescription:String?{
+        switch self{
+        case .notRegularFile:return "请选择普通文件（空文件或链接不支持）"
+        case .tooLarge:return "文件超限"
+        case .changed:return "文件读取期间长度变化或与清单不一致，请重试"
+        case .io:return "文件读取失败"
+        }
+    }
+}
 enum AtomicFiles {
     static func directory(_ url:URL,create:Bool=true)throws {
         if create {try FileManager.default.createDirectory(at:url,withIntermediateDirectories:true)}
@@ -53,21 +65,51 @@ enum AtomicFiles {
         guard attrs.isDirectory==true,attrs.isSymbolicLink != true else{throw HostError.io("目录不可用")}
     }
     static func read(_ url:URL,maxBytes:Int,exact:Int?=nil)throws->Data {
-        let p=try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
-        guard p.isRegularFile==true,p.isSymbolicLink != true,
-              let size=p.fileSize,size>0,size<=maxBytes,exact==nil || size==exact
-        else{throw HostError.invalid("文件类型或大小")}
-        let handle=try FileHandle(forReadingFrom:url)
+        do{return try readChecked(url,maxBytes:maxBytes,exact:exact)}
+        catch let e as AtomicFileReadError{
+            if e == .io{throw HostError.io(e.errorDescription ?? "文件读取失败")}
+            throw HostError.invalid(e == .tooLarge ? "文件超限":(e.errorDescription ?? "文件无效"))
+        }
+    }
+    static func readChecked(_ url:URL,maxBytes:Int,exact:Int?=nil)throws->Data {
+        // Open the inode first; resourceValues(path) followed by open(path)
+        // races the host's perfectly legal atomic replacement during a query.
+        // NOFOLLOW rejects a substituted final symlink; NONBLOCK never hangs
+        // on a FIFO before fstat confirms this is an ordinary file.
+        guard url.isFileURL,maxBytes>0,maxBytes<Int.max else{throw AtomicFileReadError.notRegularFile}
+        let fd=url.path.withCString{Darwin.open($0,O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)}
+        if fd<0{
+            let code=errno
+            throw [ELOOP,ENOENT,ENOTDIR].contains(code) ? AtomicFileReadError.notRegularFile:AtomicFileReadError.io
+        }
+        let handle=FileHandle(fileDescriptor:fd,closeOnDealloc:true)
         defer{try? handle.close()}
-        var bytes=Data()
-        bytes.reserveCapacity(size)
+        var info=stat()
+        guard Darwin.fstat(fd,&info)==0 else{throw AtomicFileReadError.io}
+        guard (info.st_mode & mode_t(S_IFMT))==mode_t(S_IFREG),info.st_size>0 else{throw AtomicFileReadError.notRegularFile}
+        guard info.st_size<=Int64(maxBytes) else{throw AtomicFileReadError.tooLarge}
+        guard exact==nil || Int(info.st_size)==exact else{throw AtomicFileReadError.changed}
+        let size=Int(info.st_size)
+        var bytes=Data();bytes.reserveCapacity(size)
         while bytes.count<=maxBytes {
             let left=maxBytes+1-bytes.count
-            guard let chunk=try handle.read(upToCount:min(65_536,left)),!chunk.isEmpty else{break}
+            let piece:Data?
+            do{piece=try handle.read(upToCount:min(65_536,left))}catch{throw AtomicFileReadError.io}
+            guard let chunk=piece,!chunk.isEmpty else{break}
             bytes.append(chunk)
-            guard bytes.count<=maxBytes,bytes.count<=size else{throw HostError.invalid("文件长度变化或超限")}
+            guard bytes.count<=maxBytes else{throw AtomicFileReadError.tooLarge}
+            guard bytes.count<=size else{throw AtomicFileReadError.changed}
         }
-        guard bytes.count==size else{throw HostError.invalid("文件读取不完整")}
+        var after=stat()
+        // Atomic replacement changes the directory entry, not the already
+        // opened inode's content mtime. Detect ordinary in-place modification
+        // too, including same-length writes (not a cryptographic snapshot of
+        // an actively adversarial file that forges timestamps).
+        guard Darwin.fstat(fd,&after)==0,after.st_size==info.st_size,bytes.count==size,
+              after.st_dev==info.st_dev,after.st_ino==info.st_ino,
+              after.st_mtimespec.tv_sec==info.st_mtimespec.tv_sec,after.st_mtimespec.tv_nsec==info.st_mtimespec.tv_nsec else{
+            throw AtomicFileReadError.changed
+        }
         return bytes
     }
     static func write(_ data:Data,to url:URL,maxBytes:Int)throws {
@@ -181,6 +223,49 @@ struct LocalBridgeReceipt:Codable,Equatable{
     func matches(_ envelope:LocalBridgeEnvelope)->Bool{
         instanceID==envelope.instanceID && revision==envelope.revision && sha256==envelope.sha256 && deleted==envelope.tombstone
     }
+    func validate()throws{
+        guard BuiltinCatalog.canPublish(instanceID),(1...999_999).contains(revision),
+              WidgetCodec.validSHA(sha256),receivedAt.timeIntervalSince1970.isFinite,
+              !deleted || (!BuiltinCatalog.isReservedInstance(instanceID) && sha256==WidgetCodec.sha256(Data()))
+        else{throw HostError.invalid("本地桥回执不合法")}
+    }
+    // A verified receipt for an actually applied newer revision can retire an
+    // older live payload. A deletion requires EXACT deleted revision and hash.
+    func consumes(_ envelope:LocalBridgeEnvelope)->Bool{
+        matches(envelope) || (instanceID==envelope.instanceID && revision>envelope.revision && !envelope.tombstone)
+    }
+    func confirmsDeletion(instance:UUID,revision expected:Int,pending:LocalBridgeEnvelope?)->Bool{
+        (try? validate()) != nil && instanceID==instance && revision==expected && deleted &&
+            (pending == nil || pending.map{ $0.tombstone && (try? $0.validate()) != nil && matches($0) }==true)
+    }
+    func supersedes(_ previous:LocalBridgeReceipt)->Bool{
+        instanceID==previous.instanceID &&
+            (revision>previous.revision || (revision==previous.revision && sha256==previous.sha256 && deleted==previous.deleted)) &&
+            (!previous.deleted || deleted)
+    }
+}
+// A bounded host-published index: the small directory is neither a deletion
+// command nor a receipt. Consumers must still load and verify the exact
+// independently signed envelope, commit the deletion and verify files gone.
+struct PendingBridgeDeletions:Codable,Equatable{
+    static let capacity=512
+    static let batchLimit=16
+    let revisions:[UUID:Int]
+    func validate()throws{
+        guard revisions.count<=Self.capacity,revisions.allSatisfy({!BuiltinCatalog.isReservedInstance($0.key) && (1...999_999).contains($0.value)}) else{
+            throw HostError.invalid("删除目录不合法")
+        }
+    }
+    var ordered:[UUID]{revisions.keys.sorted{$0.uuidString<$1.uuidString}}
+    func batch(after cursor:UUID?)->[UUID]{
+        let ids=ordered
+        guard let cursor else{return Array(ids.prefix(Self.batchLimit))}
+        let start=ids.firstIndex(where:{$0.uuidString>cursor.uuidString}) ?? 0
+        return Array((Array(ids[start...])+Array(ids[..<start])).prefix(Self.batchLimit))
+    }
+    func accepts(_ e:LocalBridgeEnvelope)->Bool{
+        (try? e.validate()) != nil && e.tombstone && revisions[e.instanceID]==e.revision
+    }
 }
 enum LocalSnapshotBridge{
     static let queueLimit=12*1_048_576
@@ -276,20 +361,65 @@ enum LocalSnapshotBridge{
     static func acknowledge(_ receipt:LocalBridgeReceipt)throws{
         #if os(iOS)
         guard ProcessIdentity.isWidget else{throw HostError.unavailable("仅扩展可回执")}
+        try receipt.validate()
+        if let prior=try read(LocalBridgeReceipt.self,key("ack",receipt.instanceID),max:2048){
+            try prior.validate()
+            guard prior.instanceID==receipt.instanceID else{throw HostError.invalid("本地桥回执身份")}
+            // A delayed file relay must never lower, replace or resurrect a real receipt.
+            if !receipt.supersedes(prior){return}
+        }
         try store(receipt,key("ack",receipt.instanceID),max:2048)
         #endif
     }
     static func receipt(_ id:UUID)->LocalBridgeReceipt?{
         #if os(iOS)
-        guard let r=try? read(LocalBridgeReceipt.self,key("ack",id),max:2048),r.instanceID==id,(1...999_999).contains(r.revision),WidgetCodec.validSHA(r.sha256) else{return nil};return r
+        guard let r=try? read(LocalBridgeReceipt.self,key("ack",id),max:2048),r.instanceID==id,(try? r.validate()) != nil else{return nil};return r
         #else
         return nil
         #endif
     }
     static func cleanupAcknowledged(_ id:UUID)throws{
         #if os(iOS)
-        guard ProcessIdentity.isHost,let e=try envelope(id),let r=receipt(id),r.matches(e) else{return}
+        guard ProcessIdentity.isHost,let e=try envelope(id),let r=receipt(id),r.consumes(e) else{return}
         try remove(key("plan",id)) // retain the tiny receipt, never delete another component
+        #endif
+    }
+    static func cleanupDeletionAcknowledged(_ id:UUID,revision:Int)throws{
+        #if os(iOS)
+        guard ProcessIdentity.isHost,let r=receipt(id) else{throw HostError.unavailable("删除尚无真实回执")}
+        let pending=try envelope(id)
+        guard r.confirmsDeletion(instance:id,revision:revision,pending:pending) else{
+            throw HostError.conflict("删除回执与当前信封不一致")
+        }
+        if pending != nil{
+            try remove(key("plan",id))
+            guard try envelope(id)==nil else{throw HostError.io("删除信封仍存在")}
+        }
+        #else
+        throw HostError.unavailable("非iOS共享环境")
+        #endif
+    }
+    @discardableResult static func publishPendingDeletions(_ revisions:[UUID:Int])throws->Bool{
+        let pending=PendingBridgeDeletions(revisions:revisions);try pending.validate()
+        #if os(iOS)
+        guard ProcessIdentity.isHost else{throw HostError.unavailable("仅主应用可发送删除目录")}
+        // An unchanged directory does not need another global WidgetKit
+        // reload. On upgrade, publishing old pending deletes for the first
+        // time wakes any still-configured consumer.
+        if let previous=try? read(PendingBridgeDeletions.self,"pending-deletions",max:65_536),previous==pending{return false}
+        try store(pending,"pending-deletions",max:65_536)
+        return !revisions.isEmpty
+        #else
+        return false
+        #endif
+    }
+    static func pendingDeletions()throws->PendingBridgeDeletions?{
+        #if os(iOS)
+        guard ProcessIdentity.isWidget else{throw HostError.unavailable("仅扩展可接收删除目录")}
+        guard let pending=try read(PendingBridgeDeletions.self,"pending-deletions",max:65_536) else{return nil}
+        try pending.validate();return pending
+        #else
+        return nil
         #endif
     }
     static func publishCatalog(_ records:[CatalogRecord])throws{
@@ -363,8 +493,10 @@ struct WidgetEntityRecovery {
 // Duplicate requests before the deadline share it and don't burn the budget.
 struct WidgetRecoveryWindow:Codable,Equatable {
     enum Reason:String {case configuration,delivery}
-    static func reason(selection:WidgetSelectionIdentity.Reason,hasPlan:Bool,hasID:Bool,canSync:Bool,isPreview:Bool=false)->Reason?{
-        if isPreview || hasPlan{return nil} // healthy or previously verified cache keeps old timeline behavior
+    static func reason(selection:WidgetSelectionIdentity.Reason,hasPlan:Bool,hasID:Bool,canSync:Bool,isPreview:Bool=false,deliveryFailed:Bool=false)->Reason?{
+        if isPreview{return nil}
+        if deliveryFailed && hasID && canSync{return .delivery} // a verified older cache must not suppress bounded recovery
+        if hasPlan{return nil} // healthy cached plans keep their ordinary timelines
         if selection == .missing{return .configuration}
         if hasID && canSync{return .delivery}
         return nil // malformed, deleted or mismatched selections never retry
@@ -531,6 +663,8 @@ struct HostState:Codable,Equatable {
         let t=package.template
         var bindings=[t.title,t.metric,t.subtitle,t.footer,t.accent,t.background,t.intensity,t.animated]
         for module in t.composition?.modules ?? []{bindings.append(contentsOf:[module.value,module.caption,module.tint].compactMap{$0})}
+        // Composition backgrounds are render inputs too (not merely editor decorations).
+        bindings.append(contentsOf:t.composition?.appearance?.gradient ?? [])
         return Set(bindings.compactMap(\.parameterID))
     }
     func usage(of entry:UserGlobalParameter)->GlobalParameterUsage{
@@ -764,17 +898,45 @@ struct HostState:Codable,Equatable {
         bridgeOutbox?.remove(i.id);bridgeSent?.removeValue(forKey:i.id)
         pending=nil;pruneGlobals()
     }
-    mutating func markBridgeChanges(from old:Self){
-        var dirty=bridgeOutbox ?? []
+    // Shared dependency comparison: the exact same affected set drives the
+    // eager render validation and the subsequent publication outbox.
+    func affectedRenderIDs(from old:Self)->Set<UUID> {
+        var changed=Set<UUID>()
         for i in instances{
             var now=i,prior=old.instance(i.id);now.revision=0;prior?.revision=0
+            let needsWork=package(i.packageID)?.template.composition?.modules.contains(where:{$0.kind.isWork})==true
+            let usedWorkProfile=needsWork ? (instanceWorkProfiles?[i.id] ?? sharedWorkProfile):nil
+            let oldWorkProfile=needsWork ? (old.instanceWorkProfiles?[i.id] ?? old.sharedWorkProfile):nil
             if prior != now || package(i.packageID) != old.package(i.packageID) ||
-                inheritedRenderValues(i) != old.inheritedRenderValues(i) || componentValues[i.packageID] != old.componentValues[i.packageID] ||
-                sharedWorkProfile != old.sharedWorkProfile || instanceWorkProfiles?[i.id] != old.instanceWorkProfiles?[i.id] ||
-                privateMonthlyPay?[i.id] != old.privateMonthlyPay?[i.id] || appearances?[i.id] != old.appearances?[i.id] || weatherStations?[i.id] != old.weatherStations?[i.id]{
-                dirty.insert(i.id)
+                inheritedRenderValues(i) != old.inheritedRenderValues(i) ||
+                componentValues[i.packageID] != old.componentValues[i.packageID] ||
+                usedWorkProfile != oldWorkProfile || privateMonthlyPay?[i.id] != old.privateMonthlyPay?[i.id] ||
+                appearances?[i.id] != old.appearances?[i.id] || weatherStations?[i.id] != old.weatherStations?[i.id] ||
+                legacyIdentity?[i.id]?.packageID != old.legacyIdentity?[i.id]?.packageID{
+                changed.insert(i.id)
             }
         }
+        return changed
+    }
+    // Validate the actual resolved declaration, including render-specific
+    // semantic constraints and the receiver's size/JSON shape gate, BEFORE
+    // any disk write, version/history update or publication side effect.
+    // Do not recompile an unrelated, unchanged legacy widget.
+    func validateRenderableChanges(from previous:Self,now:Date=Date())throws {
+        try validate()
+        for id in affectedRenderIDs(from:previous).sorted(by:{$0.uuidString<$1.uuidString}){
+            guard let i=instance(id),let p=package(i.packageID),i.revision<999_999 else{
+                throw HostError.invalid("受影响组件的发布修订号已达上限")
+            }
+            var plan=try WidgetCompiler.compile(package:p,instance:i,globals:effectiveGlobals(for:p),component:componentValues[p.id] ?? [:],
+                revision:i.revision+1,publicationID:UUID(),createdAt:now,workProfile:instanceWorkProfiles?[id] ?? sharedWorkProfile,monthlyPay:privateMonthlyPay?[id])
+            plan.appearance=appearances?[id];plan.legacyPackageID=legacyIdentity?[id]?.packageID;plan.weatherStation=weatherStations?[id]
+            let bytes=try WidgetCodec.encodePlan(plan)
+            _=try WidgetCodec.decodePlan(bytes)
+        }
+    }
+    mutating func markBridgeChanges(from old:Self){
+        let dirty=(bridgeOutbox ?? []).union(affectedRenderIDs(from:old))
         bridgeOutbox=Set(dirty.filter{instance($0) != nil})
     }
     mutating func prepareBridge(_ id:UUID,now:Date=Date())throws->StagedPublication{
@@ -861,6 +1023,12 @@ struct HostState:Codable,Equatable {
 }
 
 struct HostDiskStore {
+    // Save and the ordinary loading path share the exact same node/byte
+    // budget. A bounded legacy read admits previously persisted valid
+    // states that exceeded the old read gate; it never authorizes new writes.
+    static let writeNodeLimit=720_000
+    static let recoveryNodeLimit=1_600_000
+    struct Loaded { let state:HostState;let requiresReduction:Bool }
     let root:URL
     var featuredDefaults:[BuiltinExample]=[]
     private var file:URL{root.appendingPathComponent("host-state.json")}
@@ -875,7 +1043,7 @@ struct HostDiskStore {
     func readConfigurationCatalog()throws->[CatalogRecord]{
         guard FileManager.default.fileExists(atPath:file.path) else{return []}
         let data=try AtomicFiles.read(file,maxBytes:HostLimits.maxHostStateBytes)
-        try WidgetCodec.inspectJSON(data,maxNodes:720_000)
+        try WidgetCodec.inspectJSON(data,maxNodes:Self.recoveryNodeLimit)
         let projection=try WidgetCodec.decoder().decode(CatalogProjection.self,from:data)
         guard projection.packages.count<=HostLimits.maxPackages,projection.instances.count<=HostLimits.maxInstances,
               Set(projection.packages.map(\.id)).count==projection.packages.count,
@@ -892,35 +1060,75 @@ struct HostDiskStore {
             return .init(packageID:r.packageID,packageName:name,instanceID:r.id,instanceName:r.name)
         }
     }
-    func load()throws->HostState {
+    func load()throws->HostState{try loadWithStatus().state}
+    func loadWithStatus()throws->Loaded {
         try AtomicFiles.directory(root)
         if !FileManager.default.fileExists(atPath:file.path){
-            // Only three real editable built-ins are seeded by the production
-            // repository; never create a user copy or personal business data.
             var initial=HostState();initial.singleComponentModel=true
-            try initial.migrateEditableFeatured(featuredDefaults);try save(initial);return initial
+            try initial.migrateEditableFeatured(featuredDefaults);try save(initial)
+            return .init(state:initial,requiresReduction:false)
         }
         let data=try AtomicFiles.read(file,maxBytes:HostLimits.maxHostStateBytes)
-        try WidgetCodec.inspectJSON(data,maxNodes:720_000)
+        let nodes=try WidgetCodec.inspectJSON(data,maxNodes:Self.recoveryNodeLimit)
         var state=try WidgetCodec.decoder().decode(HostState.self,from:data)
+        // These states were validly written by earlier builds but could not
+        // pass their normal read gate. Never auto-migrate or overwrite their
+        // bytes, nor enqueue automatic publication until size is reduced.
+        if nodes>Self.writeNodeLimit{
+            try state.validate()
+            return .init(state:state,requiresReduction:true)
+        }
         let migrated=try state.migrateTitleScopes()
         try state.validate()
         let split=try state.migrateSingleComponents()
         let featured=try state.migrateEditableFeatured(featuredDefaults)
         if migrated || split || featured {try save(state)}
-        return state
+        return .init(state:state,requiresReduction:false)
     }
-    func save(_ state:HostState)throws {
+    struct Prepared {
+        let data:Data
+        let requiresReduction:Bool
+    }
+    func preflight(_ state:HostState,allowLegacyReduction:Bool=false)throws->Prepared {
         try state.validate()
-        try AtomicFiles.directory(root)
         let data=try WidgetCodec.encoder().encode(state)
-        // Single host-state transaction: parameters and staged bytes commit
-        // together. Corrupt state is never replaced by seeded defaults.
-        try AtomicFiles.write(data,to:file,maxBytes:HostLimits.maxHostStateBytes)
+        guard !data.isEmpty,data.count<=HostLimits.maxHostStateBytes else{
+            throw HostError.invalid("宿主状态文件超限，请先减少数据；原记录未修改")
+        }
+        // Read and save the identical serialized node structure. A normal
+        // write must pass 720k. Only an explicit user reduction of a real
+        // validated legacy file can remain within the wider recovery gate.
+        let nodes=try WidgetCodec.inspectJSON(data,maxNodes:Self.recoveryNodeLimit)
+        if nodes<=Self.writeNodeLimit {return .init(data:data,requiresReduction:false)}
+        guard allowLegacyReduction,FileManager.default.fileExists(atPath:file.path) else{
+            throw HostError.invalid("宿主结构节点超限，请减少数据；原记录未修改")
+        }
+        let previous=try AtomicFiles.read(file,maxBytes:HostLimits.maxHostStateBytes)
+        let priorNodes=try WidgetCodec.inspectJSON(previous,maxNodes:Self.recoveryNodeLimit)
+        let old=try WidgetCodec.decoder().decode(HostState.self,from:previous);try old.validate()
+        guard priorNodes>Self.writeNodeLimit,nodes<priorNodes,data.count<=previous.count else{
+            throw HostError.invalid("旧数据超结构预算。请逐步减少班表或数据、或导出备份；本次未写入")
+        }
+        return .init(data:data,requiresReduction:true)
     }
+    @discardableResult func save(_ state:HostState,allowLegacyReduction:Bool=false)throws->Bool {
+        let prepared=try preflight(state,allowLegacyReduction:allowLegacyReduction)
+        try AtomicFiles.directory(root)
+        try AtomicFiles.write(prepared.data,to:file,maxBytes:HostLimits.maxHostStateBytes)
+        return prepared.requiresReduction
+    }
+
 }
 enum HostRepository {
     private static let q=DispatchQueue(label:"WidgetHostMVP.host.transactions")
+    private static let recoveryLock=NSLock()
+    private static var recoveringLargeState=false
+    static var storageNeedsReduction:Bool{
+        recoveryLock.lock();defer{recoveryLock.unlock()};return recoveringLargeState
+    }
+    private static func recordReduction(_ value:Bool){
+        recoveryLock.lock();defer{recoveryLock.unlock()};recoveringLargeState=value
+    }
     private static let builtinDefaults=Result{try BuiltinCatalog.editableDefaults()}
     private static func store()throws->HostDiskStore {
         guard ProcessIdentity.isHost else{throw HostError.unavailable("仅主应用可读取宿主数据")}
@@ -939,8 +1147,9 @@ enum HostRepository {
     static func backupSnapshot()throws->HostState{try q.sync{try store().load()}}
     private static var lastAutoPass=Date.distantPast
     static func load()throws->HostState { try q.sync{
-        let disk=try store();var s=try disk.load()
-        if Date().timeIntervalSince(lastAutoPass)>30{syncBridge(&s,disk:disk)}
+        let disk=try store();let loaded=try disk.loadWithStatus();var s=loaded.state
+        recordReduction(loaded.requiresReduction)
+        if !loaded.requiresReduction,Date().timeIntervalSince(lastAutoPass)>30{syncBridge(&s,disk:disk)}
         return s
     } }
     private static func syncBridge(_ s:inout HostState,disk:HostDiskStore,priority:UUID?=nil){
@@ -955,16 +1164,23 @@ enum HostRepository {
         // Cleanup only payloads whose exact revision+hash were consumed.
         for id in Array(s.bridgeSent?.keys ?? Dictionary<UUID,PublicationReceipt>().keys){try? LocalSnapshotBridge.cleanupAcknowledged(id)}
         for (id,revision) in s.deletedComponents ?? [:]{
-            if let ack=LocalSnapshotBridge.receipt(id),ack.revision==revision,ack.deleted{
-                try? LocalSnapshotBridge.cleanupAcknowledged(id);s.deletedComponents?.removeValue(forKey:id)
+            if let ack=LocalSnapshotBridge.receipt(id),ack.revision==revision,ack.deleted,
+               ack.sha256==WidgetCodec.sha256(Data()){
+                // Never release a pending deletion when acknowledged-payload
+                // cleanup failed. The consumer must have verified removal.
+                do{try LocalSnapshotBridge.cleanupDeletionAcknowledged(id,revision:revision);s.deletedComponents?.removeValue(forKey:id)}catch{}
             }
         }
         let records=s.instances.compactMap{i -> CatalogRecord? in
             guard let p=s.package(i.packageID) else{return nil}
             return .init(packageID:p.id,packageName:p.name,instanceID:i.id,instanceName:i.name)
         }
-        do{try LocalSnapshotBridge.publishCatalog(records);LocalSnapshotBridge.recordCatalogFailure(false)}catch{LocalSnapshotBridge.recordCatalogFailure(true)}
         var changed=false
+        do{
+            try LocalSnapshotBridge.publishCatalog(records)
+            changed=try LocalSnapshotBridge.publishPendingDeletions(s.deletedComponents ?? [:])
+            LocalSnapshotBridge.recordCatalogFailure(false)
+        }catch{LocalSnapshotBridge.recordCatalogFailure(true)}
         let ready=(s.bridgeOutbox ?? []).sorted{a,b in
             if a==priority{return b != priority}
             if b==priority{return false}
@@ -989,7 +1205,7 @@ enum HostRepository {
                 HostPublicationDiagnostics.record(.init(attemptID:attempt,instanceID:id,startedAt:now,updatedAt:Date(),phase:reason == .capacity ? .capacity:.bridgeFailed))
             }
         }
-        try? disk.save(s)
+        _=try? disk.save(s)
         if changed{LocalSnapshotBridge.requestReloads()}
     }
     static func retryBridge(_ id:UUID)throws->HostState{
@@ -1014,15 +1230,19 @@ enum HostRepository {
             // If the eventual atomic disk write fails, the same revision/digest
             // can be retried safely; do not claim the host record was removed.
             var updated=s
-            try updated.removeComponent(componentID);try updated.validate()
-            guard try WidgetCodec.encoder().encode(updated).count<=HostLimits.maxHostStateBytes else{throw HostError.invalid("本机删除状态容量")}
+            try updated.removeComponent(componentID)
+            _=try disk.preflight(updated,allowLegacyReduction:true)
             try LocalSnapshotBridge.publish(deletion)
-            do{try disk.save(updated)}
+            let reduction:Bool
+            do{reduction=try disk.save(updated,allowLegacyReduction:true)}
             catch{
                 LocalSnapshotBridge.requestReloads()
                 throw HostError.io("桌面删除已请求，但本机记录未保存。请重试删除；不会恢复旧桌面数据")
             }
-            s=updated;syncBridge(&s,disk:disk);LocalSnapshotBridge.requestReloads();return s
+            s=updated;recordReduction(reduction)
+            if !reduction{syncBridge(&s,disk:disk)}
+            else{_=try? LocalSnapshotBridge.publishPendingDeletions(s.deletedComponents ?? [:])}
+            LocalSnapshotBridge.requestReloads();return s
         }
     }
     @discardableResult static func update(_ mutate:(inout HostState)throws->Void)throws->HostState {
@@ -1030,10 +1250,12 @@ enum HostRepository {
             let disk=try store()
             var s=try disk.load();let previous=s
             try mutate(&s)
+            try s.validateRenderableChanges(from:previous)
             try s.recordVersions(from:previous)
             s.markBridgeChanges(from:previous)
-            try disk.save(s)
-            syncBridge(&s,disk:disk)
+            let reduction=try disk.save(s,allowLegacyReduction:true)
+            recordReduction(reduction)
+            if !reduction{syncBridge(&s,disk:disk)}
             return s
         }
     }

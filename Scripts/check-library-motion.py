@@ -34,7 +34,7 @@ for view in [CGSize(width:320,height:600),CGSize(width:375,height:667),CGSize(wi
     expect(large.height*l<=view.height*0.48+0.001,"L constrained only in L")
     expect(close(large.width*l/(large.height*l),338/354),"L never squashed")
     for reduce in [false,true] {
-      let stride=LibraryMotionGeometry.slotWidth(viewportWidth:view.width,reduced:reduce)+8
+      let stride=LibraryMotionGeometry.slotWidth(viewportWidth:view.width)+LibraryMotionGeometry.spacing(reduced:reduce)
       for center in [small,medium,large]{
         for neighbor in [small,medium,large]{
             let factor=same(center,large) || same(neighbor,large) ? l:s
@@ -51,17 +51,55 @@ for view in [CGSize(width:320,height:600),CGSize(width:375,height:667),CGSize(wi
                 expect(close(mirror.x,-t.x) && abs(mirror.yaw+t.yaw)<0.0001 && close(mirror.scale,t.scale),"left/right continuous symmetric")
             }
             let t=LibraryMotionGeometry.transform(raw:1,stride:stride,artWidth:nw,neighboringWidth:cw,viewportWidth:view.width,reduced:reduce)
+            // The accessible deck uses actual variable slot widths:
+            // geometrically adjacent surfaces never overlap, even M/M L/L.
+            let accessibleStride=(LibraryMotionGeometry.slotWidth(viewportWidth:view.width,artWidth:cw,reduced:true)+LibraryMotionGeometry.slotWidth(viewportWidth:view.width,artWidth:nw,reduced:true))/2+LibraryMotionGeometry.spacing(reduced:true)
+            if reduce{
+                expect(close(accessibleStride-(cw+nw)/2,4),"accessible physical gap")
+                expect(close(LibraryMotionGeometry.endInset(viewportWidth:view.width,slotWidth:cw)+cw/2,view.width/2),"first endpoint centered")
+                expect(close(LibraryMotionGeometry.endInset(viewportWidth:view.width,slotWidth:nw)+nw/2,view.width/2),"last endpoint centered")
+                // Absolute x targets for heterogeneous slots with physical
+                // edge padding; native ID anchor formerly moved only part way.
+                let widths:[CGFloat]=[CGFloat(cw),CGFloat(nw),CGFloat(cw),CGFloat(nw)]
+                let spacing=LibraryMotionGeometry.spacing(reduced:true)
+                let lead=LibraryMotionGeometry.endInset(viewportWidth:view.width,slotWidth:widths[0])
+                let trail=LibraryMotionGeometry.endInset(viewportWidth:view.width,slotWidth:widths.last!)
+                let total=lead+widths.reduce(0,+)+CGFloat(widths.count-1)*spacing+trail
+                for i in widths.indices{
+                    let offset=LibraryMotionGeometry.accessibleOffset(index:i,widths:widths,spacing:spacing)!
+                    let physical=lead+widths[..<i].reduce(0,+)+CGFloat(i)*spacing+widths[i]/2
+                    expect(close(physical-offset,view.width/2),"exact heterogeneous absolute center")
+                    expect(offset>=0 && offset<=total-view.width+0.001,"target inside bounded real content")
+                }
+                expect(close(LibraryMotionGeometry.accessibleOffset(index:widths.count-1,widths:widths,spacing:spacing)!,total-view.width),"last content endpoint")
+
+            }
             // Analytical peek estimate, not an accessibility hit-test. The
             // real UI test checks actual transformed AX/hittable geometry.
             let projected=nw*t.scale*cos(CGFloat(t.yaw)*CGFloat.pi/180)
-            let sideCenter=stride+t.x
+            let sideCenter=reduce ? accessibleStride:stride+t.x
             let peek=max(0,min(view.width/2,sideCenter+projected/2)-max(cw/2,sideCenter-projected/2))
-            expect(peek>=15,"side neighbor visible on actual family geometry: \(view), \(center), \(neighbor), \(reduce), peek=\(peek)")
+            expect(peek>=15-0.001,"side neighbor visible on actual family geometry: \(view), \(center), \(neighbor), \(reduce), peek=\(peek)")
         }
       }
     }
 }
 let a=UUID(),b=UUID(),c=UUID(),d=UUID()
+private let stalled=LibraryMotionGeometry.recoveryAfterTimeout(physical:nil,nearest:a,order:[a,b])
+expect(stalled.exhausted && stalled.requested==nil,"timeout with no physical center releases stale request")
+expect(!LibraryMotionGeometry.canSnap(mounted:true,scrolling:false,requested:stalled.requested,physical:nil,nearest:a,order:[a,b],exhausted:stalled.exhausted),"cannot retry itself forever")
+expect(!LibraryMotionGeometry.canEdit(mounted:true,scrolling:false,requested:stalled.requested,selection:a,physical:nil,nearest:a),"requested selection is not actual geometry proof")
+expect(LibraryMotionGeometry.canSnap(mounted:true,scrolling:false,requested:nil,physical:nil,nearest:a,order:[a,b],exhausted:false),"manual re-align or new swipe re-arms finite retry")
+private let mismatch=LibraryMotionGeometry.recoveryAfterTimeout(physical:b,nearest:a,order:[a,b])
+expect(mismatch.exhausted && mismatch.requested==nil,"unmatched proof cannot unlock")
+private let stale=LibraryMotionGeometry.recoveryAfterTimeout(physical:c,nearest:c,order:[a,b])
+expect(stale.exhausted,"stale physical sample cannot unlock")
+private let valid=LibraryMotionGeometry.recoveryAfterTimeout(physical:b,nearest:b,order:[a,b])
+expect(!valid.exhausted && valid.requested==nil,"fresh matching proof usable")
+expect(!LibraryMotionGeometry.canEdit(mounted:true,scrolling:false,requested:valid.requested,selection:a,physical:b,nearest:b),"different physical item remains locked until proven selection publication")
+expect(LibraryMotionGeometry.canEdit(mounted:true,scrolling:false,requested:valid.requested,selection:b,physical:b,nearest:b),"fresh aligned proof and selection enable editor")
+expect(!LibraryMotionGeometry.canEdit(mounted:false,scrolling:false,requested:nil,selection:b,physical:b,nearest:b),"old epoch cannot unlock")
+expect(!LibraryMotionGeometry.canEdit(mounted:true,scrolling:true,requested:nil,selection:b,physical:b,nearest:b),"move phase cannot unlock")
 expect(LibraryMotionGeometry.focusAfterDeletion(removed:b,previous:b,old:[a,b,c,d],remaining:[a,c,d])==c,"remove center -> successor")
 expect(LibraryMotionGeometry.focusAfterDeletion(removed:d,previous:d,old:[a,b,c,d],remaining:[a,b,c])==c,"remove last -> predecessor")
 expect(LibraryMotionGeometry.focusAfterDeletion(removed:a,previous:a,old:[a,b,c,d],remaining:[b,c,d])==b,"remove first -> next")
@@ -82,6 +120,17 @@ for required in ['library.deck','library.pageIndicator','library.viewMode','libr
                  'tabBarMinimizeBehavior(.never)','forceStill:true,refreshWeather:refreshWeather']:
     assert required in lib,required
 assert lib.count('accessibilityIdentifier("library.pageIndicator")')==1
+assert 'outcome=LibraryMotionGeometry.recoveryAfterTimeout(' in lib
+assert 'requestedID=outcome.requested\n                        updateInteraction()' in lib
+assert 'exhausted:proof.exhausted' in lib and 'accessibilityIdentifier("library.realign")' in lib
+assert '.frame(width:slotWidths[i],height:geometryHeight)' in lib
+assert '.contentMargins(.leading,reduce ? 0:leadingInset,for:.scrollContent)' in lib
+assert 'Color.clear.frame(width:max(0,leadingInset-slotSpacing)' in lib
+assert 'Color.clear.frame(width:max(0,trailingInset-slotSpacing)' in lib
+assert 'accessiblePosition=ScrollPosition(x:offset)' in lib
+assert '.scrollTargetLayout(isEnabled:!reduce)' in lib
+assert 'content.scrollPosition($accessible)' in lib
+assert 'content.scrollTargetBehavior(.viewAligned(limitBehavior:.alwaysByOne,anchor:.center))' in lib
 assert not any(x in lib for x in ['.navigationTransition(.zoom(sourceID:scrollID','ScrollView.matchedTransitionSource'])
 assert 'zoomOpenID = grid &&' in lib
 assert 'if grid,!reducedMotion,zoomOpenID==p.id' in lib

@@ -12,7 +12,7 @@ enum PackageImportError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unsupported: return "仅支持 .wpack 或 .json 声明式组件包。SWT、ZIP、JS、JSX 不会被执行或导入。"
-        case .tooLarge: return "组件包超过 1 MiB 本地导入预算。"
+        case .tooLarge: return "组件包超过 \(HostLimits.packageBytes / 1_048_576) MiB 本地导入预算。"
         case .notFile: return "请选一个普通的本地文件，不支持目录或符号链接。"
         case .badJSON: return "JSON 无法解析，请检查格式。"
         case .unknownField(let key): return "不支持的字段：\(key)。请移除后重新导入。"
@@ -110,16 +110,13 @@ enum PackageImport {
         guard ext == "wpack" || ext == "json" else { throw PackageImportError.unsupported }
         let granted = url.startAccessingSecurityScopedResource()
         defer { if granted { url.stopAccessingSecurityScopedResource() } }
-        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-        guard values.isRegularFile == true, values.isSymbolicLink != true else { throw PackageImportError.notFile }
-        if let size = values.fileSize, size > limit { throw PackageImportError.tooLarge }
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        var data = Data()
-        while data.count <= limit {
-            guard let chunk = try handle.read(upToCount: min(65_536, limit + 1 - data.count)), !chunk.isEmpty else { break }
-            data.append(chunk)
-        }
+        // Shared AtomicFiles opens once with no-follow/nonblocking and
+        // validates type, length and metadata on that same fd. Never
+        // authorize a second pathname open using pre-open resource values.
+        let data:Data
+        do{data=try AtomicFiles.readChecked(url,maxBytes:limit)}
+        catch AtomicFileReadError.tooLarge{throw PackageImportError.tooLarge}
+        catch AtomicFileReadError.notRegularFile{throw PackageImportError.notFile}
         return try decode(data)
     }
 
@@ -545,6 +542,59 @@ struct WorkExceptionDraft:Identifiable{
         let o=try overtime.map{try $0.segment()}
         if !o.isEmpty{_=try LocalWorkException.multiplier(multiplier)}
         return .init(date:Self.formatter.string(from:date),working:working,regularSegments:r,overtimeSegments:o.isEmpty ? nil:o,overtimeMultiplier:o.isEmpty ? nil:multiplier)
+    }
+}
+
+/// The owner and base revision are captured from the component that opened
+/// the editor; JSON can never grant authority to write another component.
+struct WorkshopSaveAuthority: Equatable {
+    let componentID: UUID
+    let instanceID: UUID
+    let baseVersion: Int
+    let baseDeclarationSHA:String
+
+    init(package:ComponentPackage,instanceID:UUID)throws{
+        self.init(componentID:package.id,instanceID:instanceID,baseVersion:package.version,
+            baseDeclarationSHA:WidgetCodec.sha256(try WidgetCodec.encodePackage(package)))
+    }
+    init(componentID:UUID,instanceID:UUID,baseVersion:Int,baseDeclarationSHA:String){
+        self.componentID=componentID;self.instanceID=instanceID;self.baseVersion=baseVersion
+        self.baseDeclarationSHA=baseDeclarationSHA
+    }
+    func checkDeclaration(_ proposed: ComponentPackage) throws {
+        guard proposed.id == componentID, proposed.version == baseVersion else {
+            throw HostError.conflict("编辑时不能更改组件 ID 或版本；草稿仍保留。")
+        }
+    }
+
+    // Pure candidate. Call inside HostRepository.update on its freshly
+    // loaded state, not on the preview snapshot. The instance ID also
+    // prevents a deleted package re-imported with the same UUID and V1
+    // from accepting an earlier editor's draft (ABA).
+    func applying(_ proposed: ComponentPackage, to current: HostState) throws -> HostState {
+        try checkDeclaration(proposed)
+        try SchemaValidator.package(proposed)
+        guard let j = current.packages.firstIndex(where: { $0.id == componentID }),
+              current.packages[j].version == baseVersion, baseVersion < 999_999,
+              let i = current.instances.firstIndex(where: { $0.id == instanceID && $0.packageID == componentID })
+        else { throw HostError.conflict("组件已删除、重新导入或版本已变化；请重开工作台，草稿仍保留。") }
+        guard WidgetCodec.validSHA(baseDeclarationSHA),
+              WidgetCodec.sha256(try WidgetCodec.encodePackage(current.packages[j])) == baseDeclarationSHA
+        else{throw HostError.conflict("原始声明已变化，请重新打开工作台；草稿仍保留。")}
+        if current.packages[j] == proposed { return current }
+        guard current.availableName(proposed.name, except: componentID) == proposed.name else {
+            throw HostError.conflict("组件名称重复")
+        }
+        var candidate = current
+        var next = proposed
+        next.version = baseVersion + 1
+        candidate.packages[j] = next
+        candidate.instances[i].name = next.name
+        candidate.pending = nil
+        // Keep existing work/privacy semantics: a declaration that would
+        // orphan local settings is rejected rather than deleting data.
+        try candidate.validate()
+        return candidate
     }
 }
 

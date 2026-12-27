@@ -1,5 +1,21 @@
 import plistlib, pathlib, subprocess, sys, json
-p=pathlib.Path(sys.argv[1])/'WidgetHostMVP.xcodeproj'; f=p/'project.pbxproj'
+
+# A current checkout defaults to the verified modern standalone suites.
+# Explicit pre-copied UIRegression.swift remains the historical/custom
+# workflow (including fixture scenarios); never mix duplicate XCTest classes.
+source_dir=pathlib.Path(__file__).resolve().parent
+qa=pathlib.Path(sys.argv[1]).resolve()
+default_sources=("AppMotion40UITests.swift","AppMotionEditorUITests.swift",
+                 "PreviewFamilyMotionUITests.swift","MotionDeckUITests.swift")
+test_source=qa/'UIRegression.swift'
+p=qa/'WidgetHostMVP.xcodeproj'; f=p/'project.pbxproj'
+if qa==source_dir.parent.parent:
+    raise SystemExit("Prepare only a disposable copy, never the source/product project")
+if not test_source.exists():
+    test_source.write_text("\n\n".join((source_dir/name).read_text() for name in default_sources))
+    print("Default modern UI harness:",", ".join(default_sources))
+else:
+    print("Using explicitly copied standalone UIRegression.swift")
 proj=json.loads(subprocess.check_output(['plutil','-convert','json','-o','-',str(f)])); o=proj['objects']; root=o[proj['rootObject']]; host=next(k for k,v in o.items() if v.get('isa')=='PBXNativeTarget' and v.get('productType')=='com.apple.product-type.application')
 ids={v:'C970000000000000000000%02X'%i for i,v in enumerate(['file','buildfile','product','sources','frameworks','resources','config','configlist','target','dep','proxy'],1)}
 assert all(len(v)==24 for v in ids.values()); I=ids

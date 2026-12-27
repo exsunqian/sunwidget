@@ -17,7 +17,8 @@ struct HostEntry:TimelineEntry{
     var deliveryReason:DeliveryReason = .notAttempted
     enum DeliveryReason:String {case notAttempted,builtin,deleted,identityMismatch,noEnvelope,acknowledged,receiveFailed,cacheFailed}
     func recoveryReason(isPreview:Bool)->WidgetRecoveryWindow.Reason?{
-        WidgetRecoveryWindow.reason(selection:selectionReason,hasPlan:plan != nil,hasID:id != nil,canSync:canSync,isPreview:isPreview)
+        WidgetRecoveryWindow.reason(selection:selectionReason,hasPlan:plan != nil,hasID:id != nil,canSync:canSync,isPreview:isPreview,
+            deliveryFailed:deliveryReason == .receiveFailed || deliveryReason == .cacheFailed)
     }
     var ordinaryColor:String? = nil
     var petMotion:DesktopPetMotion = .automatic
@@ -43,9 +44,12 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
         WidgetSelectionIdentity.resolve(selected:config.selectedComponent?.id,parent:config.component?.id,
                                         instance:config.instance?.id,fallback:config.fallbackID)
     }
-    private func entry(_ config:HostWidgetConfiguration)->HostEntry{
+    private func entry(_ config:HostWidgetConfiguration,isPreview:Bool)->HostEntry{
+        // Any real provider invocation can consume bounded verified deletion
+        // work, even when the removed widget no longer has a configuration.
+        if !isPreview{try? WidgetRepository.consumePendingDeletions()}
         let chosen=identity(config)
-        var result=selectedEntry(chosen)
+        var result=selectedEntry(chosen,consume:!isPreview)
         result.selectionReason=chosen.reason
         let app=result.plan?.appearance
         result.ordinaryColor=app != nil ? app?.background:config.resolvedDesktopColor
@@ -54,7 +58,7 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
         result.materialPreference=PersonalGlassPolicy.ordinaryPreference(explicit:config.materialChoice?.preference,component:app?.material,personalThreeKinds:PersonalGlassDeployment.isThreeKindBuild)
         return result
     }
-    private func selectedEntry(_ chosen:WidgetSelectionIdentity)->HostEntry{
+    private func selectedEntry(_ chosen:WidgetSelectionIdentity,consume:Bool)->HostEntry{
         let componentID=chosen.packageID
         if chosen.reason == .invalidLegacyParent{return .init(message:"组件身份无效，请重选")}
         guard let id=chosen.instanceID else {
@@ -81,8 +85,10 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
             return outcome(.init(id:id,componentID:componentID,message:"所选组件身份不匹配，请重选组件"),.identityMismatch)
         }
         let delivery:HostEntry.DeliveryReason
-        do{delivery=try WidgetRepository.receiveLocalBridge(id) ? .acknowledged:.noEnvelope}
-        catch{delivery = .receiveFailed}
+        if consume{
+            do{delivery=try WidgetRepository.receiveLocalBridge(id) ? .acknowledged:.noEnvelope}
+            catch{delivery = .receiveFailed}
+        }else{delivery = .notAttempted}
         do{
             if WidgetRepository.isDeleted(id){return outcome(.init(id:id,componentID:componentID,message:"组件已删除，请长按重新选择"),.deleted)}
             let cached=try WidgetRepository.display(id)
@@ -118,14 +124,14 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
         return window.due
     }
     func snapshot(for configuration:HostWidgetConfiguration,in context:Context) async->HostEntry{
-        var e=entry(configuration)
+        var e=entry(configuration,isPreview:context.isPreview)
         report(context.isPreview ? "preview":"snapshot",e)
         if let station=e.plan?.weatherStation,!context.isPreview{e.weather=await WeatherService.shared.cached(station:station)}
         return e
     }
     func timeline(for configuration:HostWidgetConfiguration,in context:Context) async->Timeline<HostEntry>{
         // No polling, no private API, no unauthorized host container access.
-        var current=entry(configuration)
+        var current=entry(configuration,isPreview:context.isPreview)
         report("timeline",current)
         if let next=recoveryDate(current,family:context.family,isPreview:context.isPreview){
             return Timeline(entries:[current],policy:.after(next))
@@ -139,12 +145,16 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
            let animal=NativeCompanionCatalog.choice(image:c.modules[1].image,requested:current.animal.species).motionSpecies,
            ((animal == .penguin && c.modules[0].kind == .offDutyCountdown) || (animal == .pig && c.modules[0].kind == .earnedToday)),
            let readout=c.workReadout{
-            let boundaries=NativePetStateTimeline.upcoming(readout,after:current.date)
+            let schedule=NativePetStateTimeline.schedule(readout,after:current.date)
+            let boundaries=schedule.boundaries
             if c.modules[0].kind == .earnedToday,let refresh=CompositionClock.nextRefresh(c,after:current.date){
-                let safe=boundaries.filter{$0<refresh}
-                return Timeline(entries:[current]+safe.map{current.at($0)},policy:.after(refresh))
+                let window=schedule.salaryWindow(refresh:refresh)
+                return Timeline(entries:[current]+window.boundaries.map{current.at($0)},policy:.after(window.refreshAfter))
             }
-            if !boundaries.isEmpty{return Timeline(entries:[current]+boundaries.map{current.at($0)},policy:.atEnd)}
+            if !boundaries.isEmpty{
+                let policy:TimelineReloadPolicy=schedule.refreshAfter.map{.after($0)} ?? .atEnd
+                return Timeline(entries:[current]+boundaries.map{current.at($0)},policy:policy)
+            }
         }
         if let c=current.plan?.composition,let refresh=CompositionClock.nextRefresh(c,after:current.date){
             // A public request, not an entitlement to exact-time reloads.
@@ -171,11 +181,8 @@ struct HostEntryView:View {
     private var material:DesktopMaterial {DesktopGlassGate.effective(requested)}
     private var awaitingGlass:Bool {requested != .ordinary && material != requested}
     private var color:String? {
-        guard material == .ordinary else{return nil}
-        if entry.materialPreference == .system && renderingMode == .fullColor{
-            return colorScheme == .dark ? "#1C1C1E":"#F2F2F7"
-        }
-        return entry.ordinaryColor
+        DesktopSurfacePolicy.ordinaryColor(material:material,preference:entry.materialPreference,customColor:entry.ordinaryColor,
+            fullColor:renderingMode == .fullColor,dark:colorScheme == .dark)
     }
     @Environment(\.colorScheme) private var colorScheme
     private var displayPlan:RenderPlan? {entry.plan?.withDesktopBackground(color)}

@@ -170,15 +170,40 @@ struct PlanCache {
         cleanup(idx)
         return receipt
     }
+    private func deletionFiles(_ id:UUID)throws->[URL]{
+        let prefix="plan-"+id.uuidString.lowercased()+"-"
+        return try FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:[.isRegularFileKey,.isSymbolicLinkKey]).filter{
+            $0.lastPathComponent.hasPrefix(prefix) && ownedPlanName($0.lastPathComponent)
+        }
+    }
+    // Idempotent strict removal: a successfully committed tombstone is not by
+    // itself proof that its private plan files are gone. Never ACK a failed or
+    // partial deletion, including a subsequent retry of the same revision.
+    private func discardDeletedPlans(_ id:UUID)throws{
+        for file in try deletionFiles(id){
+            let attrs=try file.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey])
+            guard attrs.isRegularFile==true,attrs.isSymbolicLink != true else{throw HostError.io("删除缓存存在非普通文件，保留删除重试")}
+            try FileManager.default.removeItem(at:file)
+        }
+        guard try deletionFiles(id).isEmpty else{throw HostError.io("组件快照文件清理未完成")}
+    }
+    func confirmedDeletion(instanceID:UUID,revision:Int)throws->Bool{
+        let idx=try index()
+        guard idx.items[instanceID]==nil,(idx.tombstones?[instanceID] ?? 0)>=revision else{return false}
+        return try deletionFiles(instanceID).isEmpty
+    }
     func delete(instanceID:UUID,revision:Int)throws{
         guard !BuiltinCatalog.isReservedInstance(instanceID) else{throw HostError.conflict("内置组件不可删除")}
-        var index=try index()
-        if let prior=index.tombstones?[instanceID],prior>=revision{return}
-        if let live=index.items[instanceID],revision<=live.maxRevision{throw HostError.conflict("旧删除修订")}
         guard (1...999_999).contains(revision) else{throw HostError.invalid("删除修订")}
+        var index=try index()
+        if let prior=index.tombstones?[instanceID],prior>=revision{
+            try discardDeletedPlans(instanceID);return
+        }
+        if let live=index.items[instanceID],revision<=live.maxRevision{throw HostError.conflict("旧删除修订")}
         index.items.removeValue(forKey:instanceID)
         index.tombstones=index.tombstones ?? [:];index.tombstones?[instanceID]=revision
-        try saveIndex(index);cleanup(index)
+        try saveIndex(index)
+        try discardDeletedPlans(instanceID)
     }
     @discardableResult
     func rollback(instanceID:UUID)throws->PublishedReceipt{
@@ -203,16 +228,61 @@ enum WidgetRepository {
         guard let root=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first else{throw HostError.io("扩展目录")}
         return PlanCache(root:root.appendingPathComponent("WidgetHostMVP",isDirectory:true).appendingPathComponent("Published",isDirectory:true))
     }
-    // True only after the envelope was applied and the matching receipt saved.
+    // Apply the exact pending deletion even if its old desktop placement
+    // has been removed. The caller provides a signed small directory, NOT a
+    // list of UUIDs to trust as deletion instructions.
+    private static func applyDeletion(_ e:LocalBridgeEnvelope,cache c:PlanCache)throws{
+        try e.validate()
+        guard e.tombstone else{throw HostError.invalid("非删除信封")}
+        try c.delete(instanceID:e.instanceID,revision:e.revision)
+        guard try c.confirmedDeletion(instanceID:e.instanceID,revision:e.revision) else{
+            throw HostError.io("删除尚未真实生效")
+        }
+        try LocalSnapshotBridge.acknowledge(.init(instanceID:e.instanceID,revision:e.revision,sha256:e.sha256,deleted:true,receivedAt:Date()))
+    }
+    static func consumePendingDeletions()throws{
+        try q.sync{
+            guard let list=try LocalSnapshotBridge.pendingDeletions() else{return}
+            let c=try cache()
+            let idx=try c.index()
+            // Bound the TOTAL scan, including missing/corrupt entries. A
+            // rotating private cursor prevents a stale first page from
+            // monopolizing recovery when the host has not reopened yet.
+            let defaults=UserDefaults.standard,key="sunwidget.bridge.deletionSweepCursor"
+            let cursor=defaults.string(forKey:key).flatMap(UUID.init(uuidString:))
+            let batch=list.batch(after:cursor)
+            for id in batch {
+                defer{defaults.set(id.uuidString,forKey:key)}
+                guard let revision=list.revisions[id] else{continue}
+                if (idx.tombstones?[id] ?? 0)>=revision,
+                   let ack=LocalSnapshotBridge.receipt(id),ack.deleted,ack.revision==revision,
+                   ack.sha256==WidgetCodec.sha256(Data()),
+                   (try? c.confirmedDeletion(instanceID:id,revision:revision))==true{continue}
+                do{
+                    guard let e=try LocalSnapshotBridge.envelope(id),list.accepts(e) else{continue}
+                    try applyDeletion(e,cache:c)
+                }catch{continue}
+            }
+        }
+    }
+    // True only after applying/checking the real envelope and writing a
+    // truthful receipt. A verified newer file-relay cache can truthfully
+    // acknowledge its own revision and allow retiring a stale live payload.
     @discardableResult static func receiveLocalBridge(_ id:UUID)throws->Bool{
         try q.sync{
             guard let e=try LocalSnapshotBridge.envelope(id) else{return false}
             let c=try cache()
-            if e.tombstone{try c.delete(instanceID:id,revision:e.revision)}
+            if e.tombstone{try applyDeletion(e,cache:c)}
             else if let data=e.data,let publication=e.publicationID{
-                _=try c.commit(data,expectedSHA:e.sha256,expectedInstance:id,expectedRevision:e.revision,expectedPublication:publication)
+                if let current=try? c.display(instanceID:id),!current.isFallback,
+                   current.receipt.revision>e.revision{
+                    let r=current.receipt
+                    try LocalSnapshotBridge.acknowledge(.init(instanceID:r.instanceID,revision:r.revision,sha256:r.sha256,deleted:false,receivedAt:r.receivedAt))
+                }else{
+                    let r=try c.commit(data,expectedSHA:e.sha256,expectedInstance:id,expectedRevision:e.revision,expectedPublication:publication)
+                    try LocalSnapshotBridge.acknowledge(.init(instanceID:r.instanceID,revision:r.revision,sha256:r.sha256,deleted:false,receivedAt:r.receivedAt))
+                }
             }else{throw HostError.invalid("本地桥数据")}
-            try LocalSnapshotBridge.acknowledge(.init(instanceID:id,revision:e.revision,sha256:e.sha256,deleted:e.tombstone,receivedAt:Date()))
             return true
         }
     }
@@ -238,7 +308,10 @@ enum WidgetRepository {
     }
     static func commit(_ data:Data,sha:String,instance:UUID,revision:Int,publication:UUID)throws{
         try q.sync{
-            _=try cache().commit(data,expectedSHA:sha,expectedInstance:instance,expectedRevision:revision,expectedPublication:publication)
+            let r=try cache().commit(data,expectedSHA:sha,expectedInstance:instance,expectedRevision:revision,expectedPublication:publication)
+            // The file relay is useful even without shared Keychain access;
+            // persist the REAL committed receipt where sharing is available.
+            try? LocalSnapshotBridge.acknowledge(.init(instanceID:r.instanceID,revision:r.revision,sha256:r.sha256,deleted:false,receivedAt:r.receivedAt))
             UserDefaults.standard.removeObject(forKey:"widgethost.mvp.error."+instance.uuidString)
         }
     }

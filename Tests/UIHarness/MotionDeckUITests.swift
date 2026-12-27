@@ -73,7 +73,7 @@ final class MotionDeckUITests:XCTestCase {
     private func findSystemCell(_ settings:XCUIApplication,labels:[String])->XCUIElement{
         settings.descendants(matching:.any).matching(NSPredicate(format:"label IN %@",labels)).firstMatch
     }
-    func testReducedMotionStillUsable()throws{
+    private func withReducedMotion(_ run:()throws->Void)throws{
         #if !targetEnvironment(simulator)
         throw XCTSkip("This settings mutation is permitted only in the isolated synthetic simulator")
         #endif
@@ -108,7 +108,9 @@ final class MotionDeckUITests:XCTestCase {
                 _=XCTWaiter.wait(for:[w],timeout:4)
             }
         }
-        defer{
+        // XCTest stops the test on fatal assertion; register actual settings
+        // cleanup as teardown, not a fallthrough/defer in the failing body.
+        addTeardownBlock{[app] in
             app.terminate();settings.activate()
             if control.waitForExistence(timeout:5){toggle(to:prior)}
             print("MOTION QA restored system Reduce Motion="+String(prior))
@@ -117,14 +119,75 @@ final class MotionDeckUITests:XCTestCase {
         toggle(to:true)
         XCTAssertEqual(control.value as? String,"1","system switch must actually be enabled")
         print("MOTION QA actual system Reduce Motion enabled")
+        try run()
+    }
+    func testReducedMotionStillUsable()throws{
+        try withReducedMotion {
         app.launch()
         focus("小猪存钱罐",1);chromeIsMinimal();capture("motion-reduced-first")
         drag(true,velocity:.slow)
         focus("小企鹅回家",2);capture("motion-reduced-second")
         tapNeighbor("水獭天气日记")
         focus("水獭天气日记",3);capture("motion-reduced-wide")
+        // Both directions of the original mixed family are required; the
+        // initial S→M native snap failure must not be hidden by equal-width
+        // previews. The M→S leading neighbor must be an operable real card.
+        tapNeighbor("小企鹅回家");focus("小企鹅回家",2);capture("motion-reduced-mixed-back")
+        tapNeighbor("水獭天气日记");focus("水獭天气日记",3)
+        // Two actual adjacent wide cards in accessible mode need real slots,
+        // not the old 0.62*viewport stride (which overlaps 90+ points).
+        func choosePreview(_ id:String,_ title:String){
+            let menu=app.descendants(matching:.any)["library.sizeMenu"].firstMatch
+            XCTAssertTrue(menu.waitForExistence(timeout:5));menu.tap()
+            let identified=app.buttons["library.previewSize."+id]
+            let choice=identified.exists ? identified:btn(title)
+            XCTAssertTrue(choice.waitForExistence(timeout:5));choice.tap()
+        }
+        for (id,title,ratio) in [("medium","中号",338.0/158.0),("large","大号",338.0/354.0)]{
+            choosePreview(id,title)
+            focus("水獭天气日记",3)
+            let wide=btn("水獭天气日记").frame,neighbor=btn("小企鹅回家").frame
+            XCTAssertEqual(Double(wide.width/wide.height),ratio,accuracy:0.05)
+            XCTAssertLessThanOrEqual(neighbor.maxX,wide.minX+1,"untransformed accessible cards must not overlap")
+            capture("motion-reduced-adjacent-"+id)
+            tapNeighbor("小企鹅回家");focus("小企鹅回家",2)
+            let centered=btn("小企鹅回家").frame
+            XCTAssertLessThanOrEqual(centered.maxX,btn("水獭天气日记").frame.minX+1)
+            tapNeighbor("水獭天气日记");focus("水獭天气日记",3)
+        }
+        choosePreview("designed","按设计尺寸")
+        focus("水獭天气日记",3)
         btn("编辑水獭天气日记").tap()
         XCTAssertTrue(app.navigationBars["水獭天气日记"].waitForExistence(timeout:8))
+        }
+    }
+    // Run against the isolated Build40 migration fixture with the actual
+    // previously-created QA-Drag-Wide, not by changing preview family.
+    func testReducedMotionExistingWidePair()throws{
+        try withReducedMotion {
+            app.launch()
+            let menu=app.descendants(matching:.any)["library.sizeMenu"].firstMatch
+            XCTAssertTrue(menu.waitForExistence(timeout:8));menu.tap()
+            let wideFilter=btn("横向")
+            XCTAssertTrue(wideFilter.waitForExistence(timeout:5));wideFilter.tap()
+            let primary=btn("水獭天气日记"),neighbor=btn("QA-Drag-Wide")
+            XCTAssertTrue(primary.waitForExistence(timeout:8))
+            guard neighbor.waitForExistence(timeout:8) else{throw XCTSkip("Requires the real isolated Build40 QA-Drag-Wide fixture")}
+            focus("水獭天气日记",1,2)
+            let first=primary.frame,second=neighbor.frame
+            XCTAssertEqual(first.width/first.height,338.0/158.0,accuracy:0.05)
+            XCTAssertEqual(second.width/second.height,338.0/158.0,accuracy:0.05)
+            XCTAssertGreaterThanOrEqual(second.minX,first.maxX-1,"actual original M/M gaps")
+            capture("motion-reduced-existing-wide-1")
+            tapNeighbor("QA-Drag-Wide");focus("QA-Drag-Wide",2,2)
+            XCTAssertLessThanOrEqual(primary.frame.maxX,neighbor.frame.minX+1,"actual original M/M return gap")
+            neighbor.tap()
+            XCTAssertTrue(app.navigationBars["QA-Drag-Wide"].waitForExistence(timeout:8))
+            capture("motion-reduced-existing-wide-detail")
+            app.navigationBars.buttons.element(boundBy:0).tap()
+            focus("QA-Drag-Wide",2,2);capture("motion-reduced-existing-wide-detail-return")
+            tapNeighbor("水獭天气日记");focus("水獭天气日记",1,2)
+        }
     }
     func testZZArtworkUpdatesAfterAppearance()throws{
         app.launch()

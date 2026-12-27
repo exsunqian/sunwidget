@@ -59,7 +59,8 @@ import SwiftUI
             manual.template.composition?.modules[j].samples=dataPoints
             let prepared=try WorkshopCodec.decode(WorkshopCodec.encode(manual))
             _=try WorkshopCodec.preview(prepared)
-            try store.replaceWorkshopPackage(prepared,expectedVersion:manual.version)
+            let manualAuthority=try WorkshopSaveAuthority(package:store.package(for:manual.id)!,instanceID:store.instances.first(where:{$0.packageID==manual.id})!.id)
+            try store.replaceWorkshopPackage(prepared,authority:manualAuthority)
             let freshStore=HostStore()
             guard let refreshed=freshStore.package(for:manual.id) else{throw HostError.invalid("重开没有找到保存的组件")}
             let fresh=try WorkshopCodec.decode(WorkshopCodec.encode(refreshed))
@@ -86,17 +87,75 @@ import SwiftUI
             obj["onClickJavaScript"]="ignored?"
             var blocked=false;do{_=try WorkshopCodec.decode(.init(text:try WorkshopCodec.json(obj),attachment:nil))}catch{blocked=true}
             try expect(blocked,"unknown scripts/fields rejected")
-            p=PackageImport.blank(name:"测试组件");try store.importPackage(p)
+            p=PackageImport.blank(name:"测试组件")
+            let metricField=ParameterDefinition(id:"scene.metric",key:"metric",label:"数值",type:.text,defaultValue:.string("初始"),allowsGlobal:false,constraint:.init(maxLength:36))
+            p.parameters.append(metricField);p.template.metric = .init(parameterID:metricField.id,fallback:metricField.defaultValue)
+            try store.importPackage(p)
             let ids=store.instances.filter{$0.packageID==p.id}.map(\.id)
-            WorkshopCodec.set(&p,\.metric,.string("同一实例"));try store.replaceWorkshopPackage(p,expectedVersion:p.version)
+            let initialAuthority=try WorkshopSaveAuthority(package:p,instanceID:ids[0])
+            WorkshopCodec.set(&p,\.metric,.string("同一实例"));try store.replaceWorkshopPackage(p,authority:initialAuthority)
             try expect(store.package(for:p.id)?.version==p.version+1 && ids==store.instances.filter{$0.packageID==p.id}.map(\.id),"save preserves instance UUID")
-            blocked=false;do{try store.replaceWorkshopPackage(p,expectedVersion:p.version)}catch{blocked=true}
+            blocked=false;do{try store.replaceWorkshopPackage(p,authority:initialAuthority)}catch{blocked=true}
             try expect(blocked,"stale save conflict")
             let newP=store.package(for:p.id)!
             try store.setInstance(instanceID:ids[0],id:"scene.metric",value:.string("私有"))
             var malformed=newP;malformed.parameters.removeAll{$0.id=="scene.metric"};malformed.template.metric.parameterID=nil
-            blocked=false;do{try store.replaceWorkshopPackage(malformed,expectedVersion:newP.version)}catch{blocked=true}
+            blocked=false;do{try store.replaceWorkshopPackage(malformed,authority:try WorkshopSaveAuthority(package:newP,instanceID:ids[0]))}catch{blocked=true}
             try expect(blocked && store.package(for:p.id)?.version==newP.version,"orphaned override rejected atomically")
+            // Equal version is not authority: the exact A draft must not
+            // replace B even when its JSON ID and V1 both look valid.
+            let first=PackageImport.blank(name:"身份测试 A"),second=PackageImport.blank(name:"身份测试 B")
+            try store.importPackage(first);try store.importPackage(second)
+            let firstRow=store.instances.first{$0.packageID==first.id}!
+            let firstAuthority=try WorkshopSaveAuthority(package:first,instanceID:firstRow.id)
+            var injected=first;injected.id=second.id;injected.name=second.name
+            injected.template.title.fallback = .string("不得污染B")
+            let beforeSwap=try HostRepository.backupSnapshot()
+            blocked=false;do{try store.replaceWorkshopPackage(try WorkshopCodec.decode(WorkshopCodec.encode(injected)),authority:firstAuthority)}catch{blocked=true}
+            let afterSwap=try HostRepository.backupSnapshot()
+            try expect(blocked && beforeSwap==afterSwap && afterSwap.package(first.id)==first && afterSwap.package(second.id)==second,"actual repository same-version JSON ID swap denied without history/outbox mutation")
+            // Draft file identity safety, using an isolated synthetic directory.
+            let dir=FileManager.default.temporaryDirectory.appendingPathComponent("workshop-proof-"+UUID().uuidString)
+            defer{try? FileManager.default.removeItem(at:dir)}
+            let snap=try WorkshopCodec.encode(first)
+            try WorkshopFile.save(snap,authority:firstAuthority,root:dir)
+            let wrongOwner=try WorkshopSaveAuthority(package:first,instanceID:UUID())
+            try expect(WorkshopFile.retrieve(first.id,root:dir)?.matches(firstAuthority)==true &&
+                       WorkshopFile.retrieve(first.id,root:dir)?.belongs(to:wrongOwner)==false,"draft owner distinguishes UUID reuse")
+            blocked=false;do{try WorkshopFile.save(snap,authority:wrongOwner,root:dir)}catch{blocked=true}
+            try expect(blocked,"old/new row cannot overwrite other owner's draft")
+            WorkshopFile.clear(wrongOwner,root:dir)
+            try expect(WorkshopFile.retrieve(first.id,root:dir) != nil,"stale editor cannot erase current draft")
+            try WorkshopFile.purgeKnownDeleted(active:[first.id],deletedOwners:[firstRow.id],root:dir)
+            try expect(WorkshopFile.retrieve(first.id,root:dir) != nil,"successful refresh preserves active component draft")
+            try WorkshopFile.purgeKnownDeleted(active:[],deletedOwners:[],root:dir)
+            try expect(WorkshopFile.retrieve(first.id,root:dir) != nil,"missing host record alone does not delete draft")
+            try WorkshopFile.purgeKnownDeleted(active:[],deletedOwners:[firstRow.id],root:dir)
+            try expect(WorkshopFile.retrieve(first.id,root:dir)==nil,"post-delete crash recovery purges exact owner tombstone")
+            try WorkshopFile.purge(first.id,root:dir)
+            try expect(WorkshopFile.retrieve(first.id,root:dir)==nil,"idempotent deletion cleanup")
+            let malformedDraft=Data("not valid JSON".utf8)
+            try malformedDraft.write(to:WorkshopFile.url(first.id,root:dir,create:true))
+            blocked=false;do{try WorkshopFile.save(snap,authority:firstAuthority,root:dir)}catch{blocked=true}
+            try expect(blocked && (try Data(contentsOf:WorkshopFile.url(first.id,root:dir)))==malformedDraft,"invalid unverified existing draft never overwritten")
+            // Actual HostStore save should reject a parameter accepted by its
+            // generic constraint but impossible in the final RenderPlan.
+            var footer=PackageImport.blank(name:"附注长度回归")
+            let definition=ParameterDefinition(id:"qa.footer",key:"foot",label:"附注",type:.text,defaultValue:.string("saved"),allowsGlobal:true,constraint:.init(maxLength:160))
+            footer.parameters.append(definition)
+            footer.template.footer = .init(parameterID:definition.id,fallback:.string("saved"))
+            try store.importPackage(footer)
+            let footerRow=store.instances.first{$0.packageID==footer.id}!
+            let before=try HostRepository.backupSnapshot()
+            let overlong=ParameterValue.string(String(repeating:"x",count:101))
+            blocked=false;do{_=try store.previewRenderPlan(for:footerRow.id,parameterID:definition.id,value:overlong)}catch{blocked=true}
+            try expect(blocked,"parameter real instance preview rejects 101 characters")
+            blocked=false;do{try store.setInstance(instanceID:footerRow.id,id:definition.id,value:overlong)}catch{blocked=true}
+            let after=try HostRepository.backupSnapshot()
+            try expect(blocked && before==after,"actual 101-character save rejected without state or queue mutation")
+            try store.setInstance(instanceID:footerRow.id,id:definition.id,value:.string(String(repeating:"x",count:100)))
+            try expect(store.renderPlan(for:footerRow.id)?.footer.count==100,"valid 100-character parameter saved")
+
         }catch{lines.append("FAIL "+String(describing:error))}
         try? lines.joined(separator:"\n").write(to:dest,atomically:true,encoding:.utf8)
     }

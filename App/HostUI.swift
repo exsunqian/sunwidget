@@ -114,21 +114,28 @@ struct HostCompositionSample:View {
     var forceStill:Bool = false
     var refreshWeather:Bool = true
     @ObservedObject private var weather=HostWeatherPreview.shared
+    @Environment(\.colorScheme) private var colorScheme
     var body:some View{
+        let preference=PersonalGlassPolicy.ordinaryPreference(
+            explicit:nil,component:plan.appearance?.material,personalThreeKinds:PersonalGlassDeployment.isThreeKindBuild)
+        let color=DesktopSurfacePolicy.ordinaryColor(material:material,preference:preference,
+            customColor:plan.appearance?.background,fullColor:true,dark:colorScheme == .dark)
+        let displayPlan=plan.withDesktopBackground(color)
         let w=logicalSize.width,h=logicalSize.height
         Color.clear.aspectRatio(w/h,contentMode:.fit)
             .overlay{GeometryReader{g in
                 let scale=min(g.size.width/w,g.size.height/h)
-                NativeRenderView(plan:plan,mode:.widget)
+                NativeRenderView(plan:displayPlan,mode:.widget)
                     .environment(\.desktopNativeCanvas,true)
                     .environment(\.desktopArtworkFooterInset,0)
                     .environment(\.desktopMaterial,material)
-                    .environment(\.desktopCustomSurface,customSurface || plan.appearance?.background != nil)
+                    .environment(\.desktopCustomSurface,color != nil || (material == .ordinary && customSurface))
                     .environment(\.desktopPetMotion,forceStill ? .still:(plan.appearance?.motion.motion ?? .automatic))
+                    .environment(\.desktopVisualMotionAllowed,!forceStill)
                     .environment(\.desktopPetSelection,plan.appearance?.animal ?? .inherit)
                     .environment(\.desktopWeather,weather.reading(for:plan.weatherStation))
                     .frame(width:w,height:h)
-                    .background(material == .ordinary ? ThemeColor.color(plan.background):Color.clear)
+                    .background(material == .ordinary ? ThemeColor.color(displayPlan.background):Color.clear)
                     .clipShape(RoundedRectangle(cornerRadius:24))
                     .scaleEffect(scale,anchor:.topLeading)
             }}
@@ -177,8 +184,42 @@ private enum LibraryMotionGeometry {
     static func magnification(viewport:CGSize,maximumLogicalHeight:CGFloat)->CGFloat{
         max(0.40,min(viewport.width*0.88/338,500/338,viewport.height*0.48/max(158,maximumLogicalHeight)))
     }
-    static func slotWidth(viewportWidth:CGFloat,reduced:Bool)->CGFloat{
-        max(150,min(420,viewportWidth*(reduced ? 0.62:0.76)))
+    static func slotWidth(viewportWidth:CGFloat)->CGFloat{
+        max(150,min(420,viewportWidth*0.76))
+    }
+    // In the accessible, untransformed deck each target owns its actual art
+    // width. A fixed shorter stride overlaps two medium/large cards.
+    static func slotWidth(viewportWidth:CGFloat,artWidth:CGFloat,reduced:Bool)->CGFloat{
+        reduced ? artWidth:slotWidth(viewportWidth:viewportWidth)
+    }
+    static func endInset(viewportWidth:CGFloat,slotWidth:CGFloat)->CGFloat{
+        max(0,(viewportWidth-slotWidth)/2)
+    }
+    static func spacing(reduced:Bool)->CGFloat{reduced ? 4:8}
+    /// Absolute content offsets relative to the first centered card. With
+    /// actual edge spacers the physical center lies at viewport/2+offset.
+    static func accessibleOffset(index:Int,widths:[CGFloat],spacing:CGFloat)->CGFloat?{
+        guard widths.indices.contains(index),widths.allSatisfy({$0.isFinite && $0>0}) else{return nil}
+        if index==0{return 0}
+        return widths[..<index].reduce(0,+)-widths[0]/2+widths[index]/2+CGFloat(index)*spacing
+    }
+    // Exhausted recovery always releases stale requests, but never makes a
+    // guessed selection editable. A fresh user action can re-arm the retry.
+    struct RecoveryOutcome {
+        let requested:UUID?
+        let exhausted:Bool
+    }
+    static func recoveryAfterTimeout(physical:UUID?,nearest:UUID?,order:[UUID])->RecoveryOutcome{
+        let proven=physical.map{order.contains($0) && $0==nearest} ?? false
+        return .init(requested:nil,exhausted:!proven)
+    }
+    static func canSnap(mounted:Bool,scrolling:Bool,requested:UUID?,physical:UUID?,
+                        nearest:UUID?,order:[UUID],exhausted:Bool)->Bool{
+        mounted && !scrolling && requested==nil && physical==nil && !exhausted
+            && (nearest.map{order.contains($0)} ?? false)
+    }
+    static func canEdit(mounted:Bool,scrolling:Bool,requested:UUID?,selection:UUID?,physical:UUID?,nearest:UUID?)->Bool{
+        mounted && !scrolling && requested==nil && selection != nil && physical==selection && nearest==selection
     }
     static func transform(raw:CGFloat,stride:CGFloat,artWidth:CGFloat,
                           neighboringWidth:CGFloat,viewportWidth:CGFloat,reduced:Bool)->Transform{
@@ -221,6 +262,7 @@ private struct PackageThumb: View {
     let package:ComponentPackage
     var instanceID:UUID? = nil
     var size:CGFloat = 66
+    @Environment(\.colorScheme) private var colorScheme
     var body:some View {
         let wide=isWidePackage(package)
         ZStack {
@@ -234,7 +276,13 @@ private struct PackageThumb: View {
                     HostCompositionSample(plan:thumbnailPlan(plan),logicalSize:hostSampleSize(wide:wide),forceStill:true)
                         .frame(width:size)
                 } else {
-                NativeRenderView(plan:thumbnailPlan(plan),mode:.appPreview)
+                let preference=PersonalGlassPolicy.ordinaryPreference(explicit:nil,component:plan.appearance?.material,
+                    personalThreeKinds:PersonalGlassDeployment.isThreeKindBuild)
+                let color=DesktopSurfacePolicy.ordinaryColor(material:.ordinary,preference:preference,
+                    customColor:plan.appearance?.background,fullColor:true,dark:colorScheme == .dark)
+                NativeRenderView(plan:thumbnailPlan(plan).withDesktopBackground(color),mode:.appPreview)
+                    .environment(\.desktopCustomSurface,color != nil)
+                    .environment(\.desktopVisualMotionAllowed,false)
                     .frame(width:wide ? 316:158,height:158)
                     .scaleEffect(size/(wide ? 316:158))
                     .frame(width:size,height:wide ? size/2:size)
@@ -1082,6 +1130,23 @@ private struct LibrarySlotCenterPreference:PreferenceKey{
 /// scrollTransition visibility phase (a wholly visible neighbor could have an
 /// identity phase). The editor is still guarded by an independent physical
 /// center, an idle scroll phase, and the UUID actually rendered.
+private struct LibraryDeckPosition:ViewModifier{
+    let reduced:Bool
+    @Binding var normalID:UUID?
+    @Binding var accessible:ScrollPosition
+    @ViewBuilder func body(content:Content)->some View{
+        if reduced{
+            // Variable-width slots broke the native alwaysByOne id-anchor
+            // snap for square→wide on actual iOS 27.3. Use point position,
+            // native free deceleration, and our physical nearest correction.
+            content.scrollPosition($accessible)
+        }else{
+            content.scrollTargetBehavior(.viewAligned(limitBehavior:.alwaysByOne,anchor:.center))
+                .scrollPosition(id:$normalID,anchor:.center)
+        }
+    }
+}
+
 @MainActor
 private struct LibraryCoverFlow:View{
     @ObservedObject var store:HostStore
@@ -1103,6 +1168,7 @@ private struct LibraryCoverFlow:View{
     // old ScrollView can re-emit a position while being rebuilt or reordered;
     // it must never directly change the parent's confirmed selection.
     @State private var scrollID:UUID?
+    @State private var accessiblePosition=ScrollPosition(x:0)
     @State private var layoutEpoch=UUID()
     @State private var physicalID:UUID?
     @State private var nearestID:UUID?
@@ -1110,6 +1176,7 @@ private struct LibraryCoverFlow:View{
     @State private var scrolling=false
     @State private var revealedTitleID:UUID?
     @State private var userSelectionPending=false
+    @State private var recoveryExhausted=false
 
     private struct Alignment:Equatable{
         let epoch:UUID
@@ -1129,14 +1196,16 @@ private struct LibraryCoverFlow:View{
         let physical:UUID?
         let requested:UUID?
         let scrolling:Bool
+        let exhausted:Bool
     }
     private var mounted:Bool{
         activeMount?.epoch==layoutEpoch && activeMount?.order==packages.map(\.id) && activeMount?.preview==previewFamily
     }
     private var alignment:Alignment{.init(epoch:layoutEpoch,selected:selection,physical:physicalID,requested:requestedID,scrolling:scrolling)}
     private var recoveryGate:RecoveryGate{.init(epoch:layoutEpoch,requested:requestedID,scrolling:scrolling)}
-    private var snapGate:SnapGate{.init(epoch:layoutEpoch,nearest:nearestID,physical:physicalID,requested:requestedID,scrolling:scrolling)}
-    private var ready:Bool{mounted && !scrolling && requestedID==nil && selection != nil && physicalID==selection && nearestID==selection}
+    private var snapGate:SnapGate{.init(epoch:layoutEpoch,nearest:nearestID,physical:physicalID,requested:requestedID,scrolling:scrolling,exhausted:recoveryExhausted)}
+    private var ready:Bool{LibraryMotionGeometry.canEdit(mounted:mounted,scrolling:scrolling,requested:requestedID,
+                                                        selection:selection,physical:physicalID,nearest:nearestID)}
     private func confirmedCenter(_ p:ComponentPackage)->Bool{
         ready && !moving && physicalID==p.id && selection==p.id
     }
@@ -1173,8 +1242,11 @@ private struct LibraryCoverFlow:View{
         var tx=Transaction(animation:nil);tx.disablesAnimations=true
         withTransaction(tx){
             layoutEpoch=epoch;activeMount=LibraryDeckMount(epoch:epoch,order:order,preview:previewFamily)
-            nearestID=nil;physicalID=nil;revealedTitleID=nil;userSelectionPending=false
+            nearestID=nil;physicalID=nil;revealedTitleID=nil;userSelectionPending=false;recoveryExhausted=false
             scrolling=false;requestedID=target;scrollID=target
+            if reducedMotion,let target,let offset=accessibleOffset(target){
+                accessiblePosition=ScrollPosition(x:offset)
+            }
             if selection != target{selection=target}
             moving=target != nil
         }
@@ -1186,9 +1258,23 @@ private struct LibraryCoverFlow:View{
         activeMount=nil
         moving=true
     }
+    private func accessibleOffset(_ target:UUID)->CGFloat?{
+        guard let index=packages.firstIndex(where:{$0.id==target}) else{return nil}
+        let widths:[CGFloat]=packages.map{CGFloat(previewFamily.logicalSize(wide:isWidePackage($0)).width*previewScale)}
+        return LibraryMotionGeometry.accessibleOffset(index:index,widths:widths,spacing:slotSpacing)
+    }
+    private func positionTarget(_ target:UUID,with proxy:ScrollViewProxy){
+        if reducedMotion,let offset=accessibleOffset(target){
+            // Explicit in-content edge spacers, no content-inset ambiguity
+            // and no simultaneous ScrollViewReader id anchor in this mode.
+            accessiblePosition=ScrollPosition(x:offset)
+        }else{
+            proxy.scrollTo(target,anchor:.center)
+        }
+    }
     private func scrollWithoutAnimation(_ target:UUID,with proxy:ScrollViewProxy){
         var tx=Transaction(animation:nil);tx.disablesAnimations=true
-        withTransaction(tx){proxy.scrollTo(target,anchor:.center)}
+        withTransaction(tx){positionTarget(target,with:proxy)}
     }
     // Names belong to the physically settled card only. The common
     // real-widget preview scale makes the stage height identical for both
@@ -1214,6 +1300,7 @@ private struct LibraryCoverFlow:View{
     private func updateInteraction(){
         guard mounted else{return}
         if !scrolling,requestedID != nil,requestedID==physicalID{requestedID=nil}
+        if !scrolling,let physicalID,physicalID==nearestID{recoveryExhausted=false}
         let locked = !ready
         if moving != locked{moving=locked}
         if locked{hideTitle()}
@@ -1230,10 +1317,9 @@ private struct LibraryCoverFlow:View{
     // The invisible native slots retain a common stride for exact alignment;
     // the actual button and artwork use the genuine family size. Side cards
     // have continuous spatial compression so even a small neighbor is visible.
-    // Reduce Motion uses a slightly closer *static* slot stride so even
-    // a small neighbor remains visible without animated compression.
-    private var slotWidth:CGFloat{LibraryMotionGeometry.slotWidth(viewportWidth:viewport.width,reduced:reducedMotion)}
-    private var slotSpacing:CGFloat{8}
+    // Reduce Motion uses each card's actual width, not compressed fixed slots.
+    private var slotWidth:CGFloat{LibraryMotionGeometry.slotWidth(viewportWidth:viewport.width)}
+    private var slotSpacing:CGFloat{LibraryMotionGeometry.spacing(reduced:reducedMotion)}
     private var stride:CGFloat{slotWidth+slotSpacing}
     private var geometryHeight:CGFloat{artHeight+66}
     private var stageTint:Color{
@@ -1249,10 +1335,10 @@ private struct LibraryCoverFlow:View{
         // Remove the old name before the first programmatic movement frame.
         hideTitle()
         onBeginNavigation()
-        requestedID=id;userSelectionPending=true
+        recoveryExhausted=false;requestedID=id;userSelectionPending=true
         // Direct native scroll motion and its velocity are retained. A side
         // tap uses the same shared, light spring; accessible mode is instant.
-        withAnimation(AppMotion.navigation(reducedMotion)){proxy.scrollTo(id,anchor:.center)}
+        withAnimation(AppMotion.navigation(reducedMotion)){positionTarget(id,with:proxy)}
     }
     private func step(_ delta:Int,with proxy:ScrollViewProxy){
         guard let index else{return};let next=index+delta
@@ -1265,6 +1351,7 @@ private struct LibraryCoverFlow:View{
         let logicalSizes=packages.map{previewFamily.logicalSize(wide:isWidePackage($0))}
         let sizes=logicalSizes.map{CGSize(width:$0.width*previewScale,height:$0.height*previewScale)}
         let widths=sizes.map(\.width)
+        let slotWidths=widths.map{LibraryMotionGeometry.slotWidth(viewportWidth:viewWidth,artWidth:$0,reduced:reduce)}
         ScrollViewReader{scroll in
             VStack(spacing:9){
                 GeometryReader{stage in
@@ -1272,9 +1359,14 @@ private struct LibraryCoverFlow:View{
                     // ScrollView's own coordinate origin differs with content
                     // margins on iOS 27.3, which formerly skewed centered art.
                     let stageMidX=stage.frame(in:.global).midX
-                    let actualInset=max(0,(stage.size.width-width)/2)
+                    let leadingInset=LibraryMotionGeometry.endInset(viewportWidth:stage.size.width,slotWidth:slotWidths.first ?? width)
+                    let trailingInset=LibraryMotionGeometry.endInset(viewportWidth:stage.size.width,slotWidth:slotWidths.last ?? width)
                     ScrollView(.horizontal){
                         LazyHStack(spacing:slotSpacing){
+                            if reduce{
+                                Color.clear.frame(width:max(0,leadingInset-slotSpacing),height:geometryHeight)
+                                    .allowsHitTesting(false).accessibilityHidden(true)
+                            }
                             ForEach(Array(packages.enumerated()),id:\.element.id){i,p in
                                 let centered=shownID==p.id
                                 let artWidth=widths[i],artSize=sizes[i],logical=logicalSizes[i]
@@ -1338,7 +1430,7 @@ private struct LibraryCoverFlow:View{
                                             .opacity(m.opacity)
                                     }
                                 }
-                                .frame(width:width,height:geometryHeight)
+                                .frame(width:slotWidths[i],height:geometryHeight)
                                 .background{
                                     GeometryReader{slot in
                                         Color.clear.preference(key:LibrarySlotCenterPreference.self,
@@ -1349,13 +1441,17 @@ private struct LibraryCoverFlow:View{
                                 .zIndex(centered ? 2:0)
                                 .id(p.id)
                             }
-                        }.scrollTargetLayout()
+                            if reduce{
+                                Color.clear.frame(width:max(0,trailingInset-slotSpacing),height:geometryHeight)
+                                    .allowsHitTesting(false).accessibilityHidden(true)
+                            }
+                        }.scrollTargetLayout(isEnabled:!reduce)
                     }
-                    .contentMargins(.horizontal,actualInset,for:.scrollContent)
+                    .contentMargins(.leading,reduce ? 0:leadingInset,for:.scrollContent)
+                    .contentMargins(.trailing,reduce ? 0:trailingInset,for:.scrollContent)
                     .scrollIndicators(.hidden)
                     .scrollClipDisabled()
-                    .scrollTargetBehavior(.viewAligned(limitBehavior:.alwaysByOne,anchor:.center))
-                    .scrollPosition(id:$scrollID,anchor:.center)
+                    .modifier(LibraryDeckPosition(reduced:reduce,normalID:$scrollID,accessible:$accessiblePosition))
                     .onPreferenceChange(LibrarySlotCenterPreference.self){samples in
                         receiveSlotSamples(samples,order:ids)
                     }
@@ -1364,7 +1460,7 @@ private struct LibraryCoverFlow:View{
                         // An intentional user swipe supersedes an in-flight
                         // programmatic target, not the physical proof gate.
                         if phase == .interacting{
-                            requestedID=nil;userSelectionPending=true;onBeginNavigation()
+                            requestedID=nil;recoveryExhausted=false;userSelectionPending=true;onBeginNavigation()
                         }
                         scrolling=phase.isScrolling;updateInteraction()
                     }
@@ -1374,6 +1470,7 @@ private struct LibraryCoverFlow:View{
                     .onChange(of:stage.size.width){before,after in
                         if mounted,abs(after-before)>1{restoreFocus(order:ids)}
                     }
+                    .onChange(of:reduce){_,_ in if mounted{restoreFocus(order:ids)}}
                     .task(id:layoutEpoch){
                         // Set the local native binding during restore, then
                         // make one explicit no-animation request after the
@@ -1399,24 +1496,26 @@ private struct LibraryCoverFlow:View{
                         // slot despite the explicit request, use that measured
                         // identity. Never infer alignment from one item or
                         // the requested/selected flag, nor loosen tolerance.
-                        if let actual=physicalID,ids.contains(actual),nearestID==actual{
-                            requestedID=nil;updateInteraction()
-                        }
+                        let outcome=LibraryMotionGeometry.recoveryAfterTimeout(physical:physicalID,nearest:nearestID,order:ids)
+                        recoveryExhausted=outcome.exhausted
+                        requestedID=outcome.requested
+                        updateInteraction()
                     }
                     .task(id:snapGate){
                         let proof=snapGate
                         // A measured nearest slot can still stop just
                         // outside alignment tolerance; ask the native
                         // scroll to finish the actual snap while idle.
-                        guard mounted,!proof.scrolling,proof.requested==nil,proof.physical==nil,
-                              let nearest=proof.nearest,ids.contains(nearest) else{return}
+                        guard LibraryMotionGeometry.canSnap(mounted:mounted,scrolling:proof.scrolling,
+                                requested:proof.requested,physical:proof.physical,nearest:proof.nearest,
+                                order:ids,exhausted:proof.exhausted),let nearest=proof.nearest else{return}
                         do{try await Task.sleep(nanoseconds:120_000_000)}catch{return}
                         guard !Task.isCancelled,mounted,snapGate==proof else{return}
                         requestedID=nearest;updateInteraction()
                         // Native view-aligned scroll did not settle exactly.
                         // Finish the tiny correction with the shared release
                         // spring; Reduce Motion does not animate it.
-                        withAnimation(AppMotion.release(reduce)){scroll.scrollTo(nearest,anchor:.center)}
+                        withAnimation(AppMotion.release(reduce)){positionTarget(nearest,with:scroll)}
                     }
                     .task(id:alignment){
                         // Native scroll writes only scrollID. Publish focus
@@ -1503,6 +1602,16 @@ private struct LibraryCoverFlow:View{
                     .controlSize(.regular)
                     .accessibilityLabel(selectedPackage.map{"编辑"+$0.name} ?? "编辑组件")
                     .disabled(!ready || moving || draggingID != nil)
+                if recoveryExhausted && !ready && !scrolling && draggingID==nil{
+                    Button("重新对齐"){
+                        // Restart the epoch, not the stale request. Until a
+                        // fresh measured slot settles, the editor stays locked.
+                        restoreFocus(order:ids)
+                    }
+                    .buttonStyle(.glass).controlSize(.small)
+                    .accessibilityIdentifier("library.realign")
+                    .accessibilityHint("重新对齐组件后才可打开编辑")
+                }
                 if let p=selectedPackage,!store.isFeatured(packageID:p.id),ready,!moving{
                     Label("长按卡片，拖动即可删除",systemImage:"hand.draw")
                         .font(.caption).foregroundStyle(.secondary)
@@ -1724,7 +1833,7 @@ private enum CuratedPetPreview{
         let package=try PackageImport.curatedPet(name:name,animal:animal,finish:finish,kind:theme.kind,background:colors.background,accent:colors.accent)
         let instance=InstanceRecord(id:UUID(),packageID:package.id,name:package.name,overrides:[:],customDefinitions:[],revision:1)
         let plan=try WidgetCompiler.compile(package:package,instance:instance,globals:store.effectiveGlobals(for:package),component:[:],revision:1,publicationID:instance.id,createdAt:Date(timeIntervalSince1970:0),workProfile:store.sharedWorkProfile(),monthlyPay:nil,workDate:Date())
-        guard let composition=plan.composition,CompositionGeometry.fit(composition,width:118,height:104) != nil else{
+        guard let composition=plan.composition,CompositionGeometry.fitsDesktop(composition,width:158,height:158) else{
             throw HostError.invalid("该模板在代表性小号桌面尺寸下放不下，请选择另一主题")
         }
         return (package,plan)
@@ -1774,6 +1883,7 @@ private struct CuratedPetWizard:View{
     @ObservedObject var store:HostStore
     let theme:CuratedPetTheme
     let original:ComponentPackage?
+    let originalAuthority:WorkshopSaveAuthority?
     let onCreated:(UUID)->Void
     @State private var name:String
     @State private var animal:WorkshopAnimal?
@@ -1788,6 +1898,9 @@ private struct CuratedPetWizard:View{
     }
     init(store:HostStore,theme:CuratedPetTheme,original:ComponentPackage?=nil,onCreated:@escaping(UUID)->Void){
         self.store=store;self.theme=theme;self.original=original;self.onCreated=onCreated
+        self.originalAuthority=original.flatMap{p in store.instances.first(where:{$0.packageID==p.id}).flatMap{
+            try? WorkshopSaveAuthority(package:p,instanceID:$0.id)
+        }}
         _name=State(initialValue:original?.name ?? theme.label)
         // An imported, advanced-edited theme may contain custom art or colors.
         // Do not guess their origin. Only an explicit choice replaces them.
@@ -1813,15 +1926,9 @@ private struct CuratedPetWizard:View{
                 WorkshopCodec.set(&package,\.accent,.hexColor(colors.accent))
             }
             try SchemaValidator.package(package)
-            let instance=store.instances.first(where:{$0.packageID==package.id && $0.id==store.selectedInstanceID})
-                ?? store.instances.first(where:{$0.packageID==package.id})
-                ?? InstanceRecord(id:UUID(),packageID:package.id,name:package.name,overrides:[:],customDefinitions:[],revision:1)
-            let plan=try WidgetCompiler.compile(package:package,instance:instance,globals:store.effectiveGlobals(for:package),
-                component:store.componentOverrides(for:package.id),revision:max(1,instance.revision),publicationID:instance.id,
-                createdAt:Date(timeIntervalSince1970:0),
-                workProfile:store.instanceWorkProfile(instance.id) ?? store.sharedWorkProfile(),
-                monthlyPay:store.monthlyPayText(instance.id),workDate:Date())
-            guard let compiled=plan.composition,CompositionGeometry.fit(compiled,width:118,height:104) != nil else{throw HostError.invalid("当前布局不能在代表性小号桌面显示")}
+            guard let originalAuthority else{throw HostError.unavailable("原组件已删除，请返回")}
+            let plan=try store.previewWorkshopPackage(package,authority:originalAuthority)
+            guard let compiled=plan.composition,CompositionGeometry.fitsDesktop(compiled,width:158,height:158) else{throw HostError.invalid("当前布局不能在代表性小号桌面显示")}
             return (package,plan)
         }
         guard let animal,let palette else{throw HostError.invalid("请选择动物和颜色")}
@@ -1831,8 +1938,10 @@ private struct CuratedPetWizard:View{
         do{
             guard SchemaValidator.cleanName(trimmedName,max:48) else{throw HostError.invalid("名称应为 1 至 48 个字，不含控制字符")}
             let (package,_)=try build(trimmedName)
-            if let original{try store.replaceWorkshopPackage(package,expectedVersion:original.version)}
-            else{try store.importPackage(package)}
+            if original != nil {
+                guard let originalAuthority else{throw HostError.unavailable("原组件已删除，请返回")}
+                try store.replaceWorkshopPackage(package,authority:originalAuthority)
+            }else{try store.importPackage(package)}
             onCreated(package.id)
         }catch{message=error.localizedDescription}
     }
@@ -2149,6 +2258,14 @@ private struct NameSheet: View {
     }
 }
 
+private struct CustomFieldDeletion{
+    let instanceID:UUID
+    let componentName:String
+    let definition:ParameterDefinition
+    var title:String{"移除「"+definition.label+"」？"}
+    var message:String{"从「"+componentName+"」移除此自定义字段及其值；若模板引用此字段，保留声明中的回退值。"}
+}
+
 private struct EditRequest: Identifiable {
     let id=UUID()
     let definition: ParameterDefinition
@@ -2187,7 +2304,7 @@ private struct ParameterValueRow: View {
                 Text(displayOverride ?? (value.display.isEmpty ? "（空文本）" : value.display)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.trailing)
                 Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)
             }.frame(minHeight:54).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).accessibilityIdentifier("parameter.row."+definition.id)
     }
 }
 
@@ -2202,7 +2319,7 @@ private struct ParameterCenterPage: View {
     @State private var edit:EditRequest?
     @State private var custom=SimulatorPreviewSelection.page=="custom"
     @State private var message:String?
-    @State private var pendingDelete:ParameterDefinition?
+    @State private var pendingDelete:CustomFieldDeletion?
     @State private var confirmDelete=false
     @State private var renamePackage=false
     @State private var renameInstance=false
@@ -2270,10 +2387,10 @@ private struct ParameterCenterPage: View {
         .sheet(isPresented:$createInstance){if let id=chosenInstancePackage,let p=store.package(for:id){NameSheet(title:"新增独立组件",initial:p.name+" \(groupInstances.count+1)"){n in
             try store.createInstance(packageID:id,name:n);instanceID=store.selectedInstanceID
         }}}
-        .confirmationDialog("移除此自定义字段？",isPresented:$confirmDelete,titleVisibility:.visible) {
-            Button("移除",role:.destructive){if let id=chosenInstance,let def=pendingDelete {do{try store.removeCustomParameter(instanceID:id,id:def.id)}catch{message=error.localizedDescription}}}
-            Button("取消",role:.cancel){}
-        } message:{Text("移除此组件字段及其值；若模板引用此字段，保留声明中的回退值。")}
+        .confirmationDialog(pendingDelete?.title ?? "移除自定义字段？",isPresented:$confirmDelete,titleVisibility:.visible,presenting:pendingDelete) { target in
+            Button("移除",role:.destructive){do{try store.removeCustomParameter(instanceID:target.instanceID,expectedDefinition:target.definition)}catch{message=error.localizedDescription};pendingDelete=nil}
+            Button("取消",role:.cancel){pendingDelete=nil}
+        } message:{ target in Text(target.message) }
         .onAppear {
             if SimulatorPreviewSelection.page=="color",!didPreviewColor,let d=globalDefinitions.first(where:{$0.type == .color}) {
                 didPreviewColor=true
@@ -2366,7 +2483,7 @@ private struct ParameterCenterPage: View {
                     ForEach(values){item in
                         HStack {
                             ParameterValueRow(definition:item.definition,value:item.value,source:item.source){edit=EditRequest(definition:item.definition,value:item.value,source:item.source,hasOverride:r.overrides[item.definition.id] != nil,scope:.instance,ownerID:id)}
-                            if r.customDefinitions.contains(where:{$0.id==item.definition.id}){Button(role:.destructive){pendingDelete=item.definition;confirmDelete=true}label:{Image(systemName:"trash").frame(width:44,height:44)}.buttonStyle(.plain).accessibilityLabel("移除自定义字段")}
+                            if r.customDefinitions.contains(where:{$0.id==item.definition.id}){Button(role:.destructive){pendingDelete = .init(instanceID:id,componentName:package.name,definition:item.definition);confirmDelete=true}label:{Image(systemName:"trash").frame(width:44,height:44)}.buttonStyle(.plain).accessibilityLabel("移除自定义字段")}
                         }
                         if item.id != values.last?.id {Divider()}
                     }
@@ -2387,8 +2504,12 @@ private struct ParameterCenterPage: View {
     private func save(_ r:EditRequest,_ v:ParameterValue?)throws {
         switch r.scope {
         case .global:try store.setGlobal(r.definition.id,value:v)
-        case .component:if let id=r.ownerID{try store.setComponent(packageID:id,id:r.definition.id,value:v)}
-        case .instance:if let id=r.ownerID{try store.setInstance(instanceID:id,id:r.definition.id,value:v)}
+        case .component:
+            guard let id=r.ownerID else{throw HostError.unavailable("组件身份缺失")}
+            try store.setComponent(packageID:id,id:r.definition.id,value:v)
+        case .instance:
+            guard let id=r.ownerID else{throw HostError.unavailable("组件身份缺失")}
+            try store.setInstance(instanceID:id,id:r.definition.id,value:v)
         }
     }
     private func empty(_ title:String)->some View{ContentUnavailableView(title,systemImage:"slider.horizontal.3")}
@@ -2565,7 +2686,7 @@ private struct TypedValueInput: View {
                 TextField("#RRGGBB 或 #RRGGBBAA",text:$text).font(.system(.body,design:.monospaced)).textFieldStyle(.roundedBorder).autocorrectionDisabled().textInputAutocapitalization(.characters)
             }
         case .text:
-            TextField("文本",text:$text,axis:.vertical).textFieldStyle(.roundedBorder)
+            TextField("文本",text:$text,axis:.vertical).textFieldStyle(.roundedBorder).accessibilityIdentifier("parameter.input.text")
         }
     }
     private var dateFormatter: DateFormatter {
@@ -2611,6 +2732,12 @@ private struct ParameterEditSheet: View {
     @State private var message:String?
     @State private var previewSize:AppEditorPreviewSize
     @State private var sheetDetent:PresentationDetent
+    private struct DraftKey:Equatable{let text:String;let flag:Bool}
+    private struct PreviewResult{
+        let key:DraftKey;let plan:RenderPlan?;let error:String?
+    }
+    @State private var checkedPreview:PreviewResult?
+    private var draftKey:DraftKey{.init(text:text,flag:flag)}
     init(request:EditRequest,onSave:@escaping(ParameterValue)throws->Void,onReset:(()throws->Void)?,
          store:HostStore?=nil,previewInstanceID:UUID?=nil,onSaved:(()->Void)?=nil) {
         self.request=request;self.onSave=onSave;self.onReset=onReset
@@ -2621,22 +2748,54 @@ private struct ParameterEditSheet: View {
         let package=previewInstanceID.flatMap{id in store?.instances.first(where:{$0.id==id})}.flatMap{store?.package(for:$0.packageID)}
         _previewSize=State(initialValue:package.map(isWidePackage)==true ? .medium:.small)
     }
-    private var draftValue:ParameterValue?{try? editedValue(request.definition.type,text,flag)}
-    private var draftPlan:RenderPlan?{
-        guard let store,let id=previewInstanceID,let value=draftValue else{return nil}
-        return store.previewRenderPlan(for:id,parameterID:request.definition.id,value:value)
+    private func validatedDraft()throws->(ParameterValue,RenderPlan?){
+        let value=try editedValue(request.definition.type,text,flag)
+        try SchemaValidator.value(value,definition:request.definition)
+        if request.scope != .global {
+            guard let store,let id=previewInstanceID else{throw HostError.unavailable("组件已变化，请重新打开编辑")}
+            return (value,try store.previewRenderPlan(for:id,parameterID:request.definition.id,value:value))
+        }
+        return (value,nil)
+    }
+    // Preview caches only the current key, with a cancellable short delay
+    // for typing. Color and switch choices remain immediate. Save and reset
+    // always validate synchronously again; a cached preview grants no authority.
+    private var draftPlan:RenderPlan?{checkedPreview?.key==draftKey ? checkedPreview?.plan:nil}
+    private var draftIssue:String?{checkedPreview?.key==draftKey ? checkedPreview?.error:nil}
+    private var previewPending:Bool{checkedPreview?.key != draftKey}
+    private func updatePreview(_ key:DraftKey)async{
+        if request.definition.type == .text || request.definition.type == .number{
+            do{try await Task.sleep(nanoseconds:150_000_000)}catch{return}
+        }
+        guard !Task.isCancelled,key==draftKey else{return}
+        do{
+            let (_,plan)=try validatedDraft()
+            guard !Task.isCancelled,key==draftKey else{return}
+            checkedPreview = .init(key:key,plan:plan,error:nil)
+        }catch{
+            guard !Task.isCancelled,key==draftKey else{return}
+            checkedPreview = .init(key:key,plan:nil,error:error.localizedDescription)
+        }
     }
     private var savedPlan:RenderPlan?{
         guard let store,let id=previewInstanceID else{return nil}
         return store.renderPlan(for:id)
     }
     private func save(){
-        do{try onSave(editedValue(request.definition.type,text,flag));AppEditorFeedback.success(reduced);onSaved?();dismiss()}
-        catch{message=error.localizedDescription;AppEditorFeedback.failure(reduced)}
+        do{
+            let (value,_)=try validatedDraft()
+            try onSave(value)
+            AppEditorFeedback.success(reduced);onSaved?();dismiss()
+        }catch{message=error.localizedDescription;AppEditorFeedback.failure(reduced)}
     }
     private func reset(_ run:()throws->Void){
-        do{try run();AppEditorFeedback.success(reduced);onSaved?();dismiss()}
-        catch{message=error.localizedDescription;AppEditorFeedback.failure(reduced)}
+        do{
+            if request.scope != .global{
+                guard let store,let id=previewInstanceID else{throw HostError.unavailable("组件已变化，请重新打开编辑")}
+                _=try store.previewRenderPlan(for:id,parameterID:request.definition.id,value:nil)
+            }
+            try run();AppEditorFeedback.success(reduced);onSaved?();dismiss()
+        }catch{message=error.localizedDescription;AppEditorFeedback.failure(reduced)}
     }
     var body:some View {
         NavigationStack {
@@ -2648,7 +2807,7 @@ private struct ParameterEditSheet: View {
                             AppEditorSizePicker(size:$previewSize)
                             AppEditorPreview(plan:valid ?? savedPlan,size:previewSize,
                                 availableWidth:max(1,g.size.width-32),height:max(86,min(154,g.size.height*0.30)),
-                                caption:valid == nil ? "输入还未通过校验 · 保留已保存预览":"仅此组件的草稿 · 尚未保存 · 参考尺寸")
+                                caption:previewPending ? "正在校验草稿 · 保留已保存预览":(valid == nil ? "输入还未通过校验 · 保留已保存预览":"仅此组件的草稿 · 尚未保存 · 参考尺寸"))
                         }.padding(.horizontal,16).padding(.top,4).padding(.bottom,9)
                         Divider()
                     }
@@ -2663,6 +2822,10 @@ private struct ParameterEditSheet: View {
                                 Text(request.scope == .global ? "全局设置仅影响符合继承条件的组件。这里不会任意选取一个组件作预览。":"保存前不会修改组件或触发同步；模板未引用此参数时，画面不会改变。").font(.caption).foregroundStyle(.secondary)
                             }.hostPanel()
                             if let message{ErrorBanner(message:message,dismiss:{self.message=nil})}
+                            else if let draftIssue{
+                                Label(draftIssue,systemImage:"exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
+                                    .accessibilityIdentifier("parameter.draftIssue")
+                            }
                             if let onReset {
                                 Button("恢复继承"){reset(onReset)}
                                     .buttonStyle(.glass).controlSize(.regular).frame(maxWidth:.infinity)
@@ -2681,6 +2844,7 @@ private struct ParameterEditSheet: View {
             .navigationTitle("编辑参数").navigationBarTitleDisplayMode(.inline)
             .toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}}
         }
+        .task(id:draftKey){await updatePreview(draftKey)}
         .presentationDetents(request.definition.type == .color ? [.large]:[.medium,.large],selection:$sheetDetent)
         .presentationDragIndicator(.visible).presentationContentInteraction(.scrolls)
     }
@@ -2861,6 +3025,8 @@ private struct InstanceDetailPage:View{
     let instanceID:UUID
     @State private var edit:EditRequest?
     @State private var custom=false
+    @State private var pendingFieldDelete:CustomFieldDeletion?
+    @State private var confirmFieldDelete=false
     @State private var rename=false
     @State private var delete=false
     @State private var resetFeatured=false
@@ -2945,6 +3111,8 @@ private struct InstanceDetailPage:View{
                                 Label("等待自动传输",systemImage:"clock").foregroundStyle(.orange)
                                 Text("如待接收的素材已占满 12 MiB 本地队列，先把已有待接收组件添加到桌面，或对当前组件使用备用接力；不会丢弃其他内容。").font(.caption).foregroundStyle(.secondary)
                                 Button{run{try store.retryAutomatic(instanceID)}}label:{Label("重试自动更新",systemImage:"arrow.clockwise")}.buttonStyle(.glass)
+                            }else if let sent,let ack,ack.revision>sent.revision,!ack.deleted{
+                                Label("桌面已接收较新 R\(ack.revision)；旧自动快照已过期",systemImage:"checkmark.circle").foregroundStyle(.secondary)
                             }else if sent != nil{
                                 Label("自动发送成功，等待 iOS 桌面接收",systemImage:"arrow.up.circle").foregroundStyle(.secondary)
                             }else{Text("首次选择后自动显示已接收内容").font(.caption)}
@@ -2969,7 +3137,7 @@ private struct InstanceDetailPage:View{
                                         edit=EditRequest(definition:item.definition,value:item.value,source:item.source,hasOverride:record.overrides[item.definition.id] != nil,scope:.instance,ownerID:instanceID)
                                     }
                                     if record.customDefinitions.contains(where:{$0.id==item.definition.id}){
-                                        Button(role:.destructive){run{try store.removeCustomParameter(instanceID:instanceID,id:item.definition.id)}}label:{Image(systemName:"trash").frame(width:44,height:44)}.buttonStyle(.plain).accessibilityLabel("移除自定义字段")
+                                        Button(role:.destructive){pendingFieldDelete = .init(instanceID:instanceID,componentName:p.name,definition:item.definition);confirmFieldDelete=true}label:{Image(systemName:"trash").frame(width:44,height:44)}.buttonStyle(.plain).accessibilityLabel("移除自定义字段")
                                     }
                                 }
                                 if item.definition.id != resolved.last?.definition.id{Divider()}
@@ -3033,6 +3201,10 @@ private struct InstanceDetailPage:View{
                     }message:{
                         Text(featuredResetMessage)
                     }
+                    .confirmationDialog(pendingFieldDelete?.title ?? "移除自定义字段？",isPresented:$confirmFieldDelete,titleVisibility:.visible,presenting:pendingFieldDelete){target in
+                        Button("移除",role:.destructive){run{try store.removeCustomParameter(instanceID:target.instanceID,expectedDefinition:target.definition)};pendingFieldDelete=nil}
+                        Button("取消",role:.cancel){pendingFieldDelete=nil}
+                    }message:{target in Text(target.message)}
                     .confirmationDialog("删除组件？",isPresented:$delete,titleVisibility:.visible){
                         Button("删除",role:.destructive){run{try store.deletePackage(p.id);dismiss()}}
                         Button("取消",role:.cancel){}
@@ -3061,6 +3233,10 @@ private struct WeatherSettingsSheet:View{
     @ObservedObject private var weather=HostWeatherPreview.shared
     private var reading:WeatherReadout?{enabled ? weather.reading(for:station):nil}
     @State private var issue:String?
+    @State private var choiceEpoch=WeatherChoiceEpoch()
+    @State private var locationToken:UUID?
+    @State private var loadingCities=false
+    @State private var active=true
     init(store:HostStore,instanceID:UUID){
         self.store=store;self.instanceID=instanceID
         let selected=store.weatherStation(for:instanceID);_enabled=State(initialValue:selected != nil);_station=State(initialValue:selected)
@@ -3073,16 +3249,28 @@ private struct WeatherSettingsSheet:View{
                     Text("仅从中央气象台公开网页使用的城市接口获取天气，不要求账号或 API Key。默认不定位；可主动请求前台省市匹配。选择城市后保存并自动更新组件；无可靠实况时注明预报。").font(.footnote).foregroundStyle(.secondary)
                     if enabled{
                         Menu(province?.name ?? "选择省份"){
-                            ForEach(provinces){p in Button(p.name){province=p;station=nil;Task{await loadCities(p)}}}
+                            ForEach(provinces){p in Button(p.name){selectProvince(p)}}
                         }
                         Menu(station?.city ?? "选择城市"){
-                            ForEach(stations){city in Button(city.city){station=city}}
+                            ForEach(stations){city in Button(city.city){
+                                guard enabled,!loadingCities,stations.contains(city) else{return}
+                                _=startChoice();station=city
+                            }}
+                        }.disabled(loadingCities || stations.isEmpty)
+                        if loadingCities{ProgressView("正在加载城市")}
+                        Button("选择杭州"){
+                            _=startChoice();station = .hangzhou
+                            province=provinces.first{normalized($0.name)==normalized(WeatherStation.hangzhou.province)}
+                            stations=[]
+                            if let province{let token=choiceEpoch.current;loadingCities=true;Task{await loadCities(province,token:token)}}
                         }
-                        Button("选择杭州"){station = .hangzhou}
-                        Button(locator.busy ? "正在查找城市…" : "使用当前位置查找城市"){locator.locate()}.disabled(locator.busy)
+                        Button(locator.busy ? "正在查找城市…" : "使用当前位置查找城市"){
+                            let token=startChoice();locationToken=token
+                            locator.locate(requestID:token)
+                        }.disabled(locator.busy)
                         Text("仅此次请求前台位置，使用 Apple 系统地理编码匹配省市；坐标不保存，不发送给中央气象台。匹配后仍由你确认保存。").font(.caption).foregroundStyle(.secondary)
                         if let issue=locator.issue{Text(issue).font(.caption).foregroundStyle(.orange)}
-                        if provinces.isEmpty{Button("加载省市列表"){Task{await loadProvinces()}}}
+                        if provinces.isEmpty{Button("加载省市列表"){requestProvinces()}}
                         if let station{
                             Button(weather.isLoading(station) ? "正在查询天气…" : "查看真实天气"){Task{await weather.refresh(station)}}.disabled(weather.isLoading(station))
                         }
@@ -3107,41 +3295,101 @@ private struct WeatherSettingsSheet:View{
                 .task(id:enabled ? station:nil){
                     if enabled,let station{await weather.refresh(station)}
                 }
-                .task{if enabled{await loadProvinces()}}
-                .onChange(of:enabled){_,v in if v{Task{await loadProvinces()}}else{locator.cancel()}}
-                .onChange(of:locator.city){_,city in if let city{Task{await chooseLocation(city)}}}
-                .onDisappear{locator.cancel()}
+                .onAppear{active=true;if enabled{requestProvinces()}}
+                .onChange(of:enabled){_,v in
+                    if v{requestProvinces()}else{_=startChoice()}
+                }
+                .onChange(of:locator.city){_,city in
+                    if let city,city.requestID==locationToken,isCurrent(city.requestID){
+                        Task{await chooseLocation(city,token:city.requestID)}
+                    }
+                }
+                .onDisappear{active=false;_=startChoice()}
                 .toolbar{
                     ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}
                     ToolbarItem(placement:.confirmationAction){Button("保存"){
                         do{if enabled && station==nil{throw HostError.invalid("请先选择城市")}
-                            try store.setWeatherStation(instanceID,enabled ? station:nil);dismiss()
+                            try store.setWeatherStation(instanceID,enabled ? station:nil);active=false;_=startChoice();dismiss()
                         }catch{issue=error.localizedDescription}
                     }}
                 }
         }
     }
-    @MainActor private func chooseLocation(_ result:WeatherCityLocator.City)async{
-        func normalized(_ s:String)->String{
-            var t=s.trimmingCharacters(in:.whitespacesAndNewlines)
-            for suffix in ["特别行政区","维吾尔自治区","壮族自治区","回族自治区","自治区","省","市","地区","自治州"] where t.hasSuffix(suffix){t=String(t.dropLast(suffix.count));break}
-            return t
+    private func normalized(_ s:String)->String{
+        var t=s.trimmingCharacters(in:.whitespacesAndNewlines)
+        for suffix in ["特别行政区","维吾尔自治区","壮族自治区","回族自治区","自治区","省","市","地区","自治州"] where t.hasSuffix(suffix){
+            t=String(t.dropLast(suffix.count));break
         }
+        return t
+    }
+    @MainActor @discardableResult private func startChoice()->UUID{
+        let token=choiceEpoch.begin()
+        locationToken=nil;locator.cancel();loadingCities=false;issue=nil
+        return token
+    }
+    @MainActor private func isCurrent(_ token:UUID)->Bool{
+        active && enabled && choiceEpoch.accepts(token)
+    }
+    @MainActor private func selectProvince(_ p:WeatherProvince){
+        guard enabled,active,provinces.contains(p) else{return}
+        let token=startChoice()
+        province=p;station=nil;stations=[];loadingCities=true
+        Task{await loadCities(p,token:token)}
+    }
+    @MainActor private func requestProvinces(){
+        guard enabled,active else{return}
+        let token=startChoice()
+        Task{await loadProvinces(token:token)}
+    }
+    @MainActor private func chooseLocation(_ result:WeatherCityLocator.City,token:UUID)async{
+        guard isCurrent(token),locationToken==token else{return}
         do{
-            provinces=try await WeatherService.shared.provinces()
-            let matching=provinces.filter{normalized($0.name)==normalized(result.province)}
+            let list=try await WeatherService.shared.provinces()
+            guard isCurrent(token),locationToken==token else{return}
+            provinces=list
+            let matching=list.filter{normalized($0.name)==normalized(result.province)}
             guard matching.count==1,let p=matching.first else{issue="无法唯一匹配省份，请手动选择";return}
-            province=p;stations=try await WeatherService.shared.stations(in:p.code)
-            let cities=stations.filter{normalized($0.city)==normalized(result.city)}
-            guard cities.count==1,let candidate=cities.first else{issue="已找到省份；请选择城市以确认";return}
+            // Preserve the existing explicit selection until the candidate
+            // directory arrives. Commit both province and stations together.
+            loadingCities=true
+            let listCities=try await WeatherService.shared.stations(in:p.code)
+            guard isCurrent(token),locationToken==token else{return}
+            province=p;stations=listCities;loadingCities=false
+            let cities=listCities.filter{normalized($0.city)==normalized(result.city)}
+            guard cities.count==1,let candidate=cities.first else{
+                station=nil;issue="已找到省份；请选择城市以确认";return
+            }
             station=candidate;issue="已匹配 "+candidate.city+"，请确认保存"
-        }catch{issue="城市匹配失败，请手动选择"}
+        }catch{
+            guard isCurrent(token),locationToken==token else{return}
+            loadingCities=false;issue="城市匹配失败，请手动选择"
+        }
     }
-    @MainActor private func loadProvinces()async{
-        do{provinces=try await WeatherService.shared.provinces();issue=nil}catch{issue="暂时无法加载城市目录，请重试"}
+    @MainActor private func loadProvinces(token:UUID)async{
+        do{
+            let list=try await WeatherService.shared.provinces()
+            guard isCurrent(token) else{return}
+            provinces=list;issue=nil
+            if let station,province==nil{
+                let matching=list.filter{normalized($0.name)==normalized(station.province)}
+                if matching.count==1{province=matching.first}
+            }
+            if let province{
+                stations=[];loadingCities=true
+                await loadCities(province,token:token)
+            }
+        }catch{if isCurrent(token){loadingCities=false;issue="暂时无法加载城市目录，请重试"}}
     }
-    @MainActor private func loadCities(_ p:WeatherProvince)async{
-        do{stations=try await WeatherService.shared.stations(in:p.code);issue=nil}catch{stations=[];issue="暂时无法加载该省城市"}
+    @MainActor private func loadCities(_ p:WeatherProvince,token:UUID)async{
+        guard isCurrent(token),province==p else{return}
+        do{
+            let list=try await WeatherService.shared.stations(in:p.code)
+            guard isCurrent(token),province==p else{return}
+            stations=list;loadingCities=false;issue=nil
+        }catch{
+            guard isCurrent(token),province==p else{return}
+            stations=[];loadingCities=false;issue="暂时无法加载该省城市"
+        }
     }
 }
 @MainActor
@@ -3185,6 +3433,9 @@ private struct ComponentAppearanceSheet:View{
     private var previewCaption:String{
         if useColor,DesktopMaterial.rgb(custom)==nil{return "颜色尚未通过校验 · 仅已保存颜色示意"}
         if PersonalGlassDeployment.isThreeKindBuild,previewMaterial != .ordinary{return "仅前景示意 · 真实壁纸效果由 iOS 桌面渲染"}
+        if !PersonalGlassDeployment.isThreeKindBuild,value.material == .system{
+            return "普通底色按 App 明暗外观示意 · iOS 主屏着色由系统控制"
+        }
         return "App 草稿 · 动画以桌面支持为准"
     }
     private func show(_ next:OpenSelector){

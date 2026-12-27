@@ -246,6 +246,16 @@ enum PersonalGlassPolicy{
     }
 }
 
+/// Shared ordinary background computation for the real desktop and host
+/// samples; glass never uses a fabricated ordinary background.
+enum DesktopSurfacePolicy {
+    static func ordinaryColor(material:DesktopMaterial,preference:ComponentMaterialPreference,customColor:String?,fullColor:Bool,dark:Bool)->String?{
+        guard material == .ordinary else{return nil}
+        if preference == .system && fullColor{return dark ? "#1C1C1E":"#F2F2F7"}
+        return DesktopMaterial.rgb(customColor)
+    }
+}
+
 // User-facing appearance belongs to the single logical component, not the
 // system kind. Independent system glass remains isolated by the existing gate.
 enum ComponentMaterialPreference:String,Codable,CaseIterable,Identifiable,Sendable{
@@ -474,7 +484,11 @@ enum NativePetTimeline {
     static func upcoming(_ readout:WorkReadout,after date:Date)->[Date] {
         var cursor=date,result:[Date]=[]
         let horizon=date.addingTimeInterval(36*3600)
-        for _ in 0..<8 {
+        // A 36-hour horizon touches at most three civil days; each
+        // validated day has up to eight work segments (16 boundaries)
+        // plus midnight. Walk every boundary before merging/entry capping.
+        // Do not truncate early and then append a much later sleep entry.
+        for _ in 0..<(3*(8*2+1)) {
             guard let boundary=readout.reading(at:cursor)?.nextBoundary,
                   boundary>cursor,boundary<=horizon else{break}
             result.append(boundary);cursor=boundary
@@ -508,6 +522,15 @@ struct NativePetStagePlacement:Equatable {
         let mapped=NativePoseBounds(left:cx+(bounds.left-80)*scale,top:cy+(bounds.top-80)*scale,
                                     right:cx+(bounds.right-80)*scale,bottom:cy+(bounds.bottom-80)*scale)
         return .init(stage:160*scale,centerX:cx,centerY:cy,baseline:baseline,visible:mapped)
+    }
+}
+
+/// A single permission gate for both the known animal glyph path and legacy
+/// procedural rain. It does not alter desktop material, motion preference, or
+/// the existing low-power behavior of an explicitly playing App preview.
+enum VisualMotionPermission {
+    static func permits(allowed:Bool,available:Bool,reduced:Bool,lowPower:Bool,appPreview:Bool)->Bool{
+        allowed && available && !reduced && (appPreview || !lowPower)
     }
 }
 
@@ -903,6 +926,17 @@ struct CompositionGeometry:Equatable {
     let rows:[[Int]]
     let cellWidth:Double
     let rowHeights:[Double]
+    /// Native widget canvas uses exactly 4 points on all four sides;
+    /// the special pet scene receives the full canvas, not a double inset.
+    static let desktopInset:Double=4
+    static func fitsDesktop(_ c:ResolvedComposition,width:Double,height:Double)->Bool{
+        guard width.isFinite,height.isFinite,width>0,height>0 else{return false}
+        if c.layout == .petScene{
+            return c.modules.count==2 && c.modules[0].kind.isWork && c.modules[1].kind == .image
+                && PetSceneGeometry.fit(width:width,height:height,nativeMotion:true) != nil
+        }
+        return fit(c,width:max(1,width-2*desktopInset),height:max(1,height-2*desktopInset)) != nil
+    }
     static func fit(_ c:ResolvedComposition,width:Double,height:Double)->CompositionGeometry?{
         guard width.isFinite,height.isFinite,(1...10_000).contains(width),(1...10_000).contains(height),
               c.spacing.isFinite,(2...16).contains(c.spacing),(1...12).contains(c.modules.count) else{return nil}
@@ -1176,9 +1210,10 @@ private struct SharedJSONGate {
     }
 }
 enum WidgetCodec {
-    static func inspectJSON(_ data:Data,maxNodes:Int=20_000)throws{
+    @discardableResult static func inspectJSON(_ data:Data,maxNodes:Int=20_000)throws->Int{
         var gate=SharedJSONGate(bytes:Array(data),maxNodes:maxNodes)
         try gate.inspect()
+        return gate.nodes
     }
     static func encoder()->JSONEncoder {
         let e=JSONEncoder();e.outputFormatting=[.sortedKeys,.withoutEscapingSlashes];e.dateEncodingStrategy = .secondsSince1970

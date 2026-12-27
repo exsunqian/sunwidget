@@ -1,5 +1,9 @@
 # SunWidget 最新架构设计
 
+### Storage protocol R&D · isolated, not integrated
+
+Separate [storage research](../Prototypes/StorageProtocolStudy/README.md) is based on the frozen Build42 source and does not alter product code or build targets. P1-04 explores a forward-only, explicitly complete revocation authority (epoch/generation, fresh incarnation, exact head, verified cache provenance and aggregate real mock sweep receipt) to avoid permanently growing terminal IDs. Failed authorization, unknown legacy files and absent/corrupt authority are not deletion. P2-13 Stage B explores atomically linked durable publication staging and explicit exact-byte recovery for **one already-committed business edit**. Old writer, missing journal, invalidation and partial-send boundaries are fail-closed and tested in separate native Swift harnesses. The published research is a local synthetic proof, not a migration implementation, real Keychain or WidgetKit receipt, memory/power-loss/physical storage proof, or production release. Existing Build42 Stage A architecture remains authoritative until production implementation, genuine upgrade/privacy/rollback and physical device validation are separately completed.
+
 ### Build42 · Background host transaction execution (isolated Stage A)
 
 Keep all Build41 model, preflight, schema 1, Keychain transport, actual receiver and native material/renderer rules. Move the existing operations, rather than introducing a new transaction protocol:

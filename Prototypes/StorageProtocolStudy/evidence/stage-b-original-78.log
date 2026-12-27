@@ -1,0 +1,79 @@
+PASS before-business-rename old durable bytes unchanged and failed temporary bytes observed
+PASS before-business-rename child exit+stable inode+exact recovery
+PASS after-business real confirmed business data durable
+PASS after-business child exit+stable inode+exact recovery
+PASS stage-1 real confirmed business data durable
+PASS stage-1 no mock exposure before persisted revision
+PASS stage-1 child exit+stable inode+exact recovery
+PASS stage-2 real confirmed business data durable
+PASS stage-2 no mock exposure before persisted revision
+PASS stage-2 child exit+stable inode+exact recovery
+PASS stage-3 real confirmed business data durable
+PASS stage-3 no mock exposure before persisted revision
+PASS stage-3 child exit+stable inode+exact recovery
+PASS after-stage-tail real confirmed business data durable
+PASS after-stage-tail no mock exposure before persisted revision
+PASS after-stage-tail child exit+stable inode+exact recovery
+PASS after-pointer real confirmed business data durable
+PASS after-pointer no mock exposure before persisted revision
+PASS after-pointer child exit+stable inode+exact recovery
+PASS before-pointer-state-rename real confirmed business data durable
+PASS before-pointer-state-rename no mock exposure before persisted revision
+PASS before-pointer-state-rename child exit+stable inode+exact recovery
+PASS after-pointer-state real confirmed business data durable
+PASS prepared durable revisions precede first mock send
+PASS after-pointer-state child exit+stable inode+exact recovery
+PASS send-1 real confirmed business data durable
+PASS send-1 child exit+stable inode+exact recovery
+PASS send-2 real confirmed business data durable
+PASS send-2 child exit+stable inode+exact recovery
+PASS send-3 real confirmed business data durable
+PASS send-3 child exit+stable inode+exact recovery
+PASS after-fold-intent real confirmed business data durable
+PASS after-fold-intent child exit+stable inode+exact recovery
+PASS before-fold-rename real confirmed business data durable
+PASS before-fold-rename child exit+stable inode+exact recovery
+PASS after-fold-state real confirmed business data durable
+PASS after-fold-state child exit+stable inode+exact recovery
+PASS partial send keeps one dirty exact staged ref and two real mock sends
+PASS partial retry uses original complete stage bytes
+PASS uncommitted new command cannot discard previous exact stage (after-invalidate-intent)
+PASS after-invalidate-intent preserves original exact old retry
+PASS uncommitted new command cannot discard previous exact stage (before-business-rename)
+PASS before-business-rename preserves original exact old retry
+PASS new business committed before crash explicitly invalidates prior stage
+PASS new business after old stage preserves monotonic revision; no old identity replays
+PASS new business barrier first folds already actually sent exact envelope
+PASS new business cannot send earlier not-yet-sent refs
+PASS 8-row bounded pass returns with seven pending real rows
+PASS new confirmed input interleaves between finite batches
+PASS bounded subsequent batches preserve all latest rows
+PASS cancel before admission no file writes
+PASS stale real owner rejects without host write
+PASS first confirmed command durable history
+PASS second stale-name/version confirmation rejected
+PASS distinct confirmed counter commands each have real independent commit
+PASS actual effective render footer101 rejected before disk and stage
+PASS old exact definition rejects legal value after separate command
+PASS owned draft barrier sees durable newer declaration; no stale file overwrite
+PASS backup barrier reads current real committed state
+PASS actual private backup format and complete identity roundtrip
+PASS same-day exact manual retry and next-day work horizon separate
+PASS actual RenderPlan decode exact 4 MiB transport
+PASS actual RenderPlan 4 MiB+1 rejected
+PASS actual old schema1 reader can read intact business state while candidate paused
+PASS actual old writer created different authoritative bytes
+PASS old writer mismatch rejects without new state/stage/publish
+PASS corrupt known staged bytes fail closed, no regeneration or host rewrite
+PASS unreadable journal never causes new state or mock exposure
+PASS canonical stage symlink rejected; target and all durable state preserved
+PASS unrelated stage file is never swept
+PASS actual fixture is old >720k node budget
+PASS legacy recovery state cannot stage, seed or publish
+PASS real near-limit plans fit three raw queue accounts, fourth stays dirty
+PASS same-ID replacement consumes actual replace delta; fourth remains queued
+PASS synthetic capacity release only after folded exact send; fourth actual plan now sends
+PASS priority current row selected within actual near-limit capacity
+PASS exact 3 x validated 4MiB transport equals independent raw queue 12MiB
+PASS 4MiB+1 candidate skipped, exact business bytes and revision retained
+PASS 78 native orchestration checks; native-results.json

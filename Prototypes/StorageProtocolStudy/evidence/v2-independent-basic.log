@@ -1,0 +1,80 @@
+PASS mock ACL unrelated reader denied
+PASS mock ACL unrelated writer denied
+PASS mock role widget cannot publish authority
+PASS real valid RenderPlan/actual file received for two independent rows
+PASS actual display exact current payloads
+PASS mock role host cannot synthesize actual ACK
+PASS exact current real ACK clears matching valid transport accounts
+PASS empty ordinary catalog is not deletion authority
+PASS permission failure retains previously verified current
+PASS read denied prevents new admission
+PASS read denied prevents sweep
+PASS permission failure leaves cache/ack exact
+PASS actually absent table preserves previously verified current
+PASS missing authority rejects fresh receive
+PASS missing authority cannot sweep
+PASS activated host never reseeds missing authority
+PASS missing table unchanged durable host and cache
+PASS malformed authority retains verified prior
+PASS malformed authority cannot sweep
+PASS host may not overwrite malformed authority
+PASS corrupt item remains untouched
+PASS same-generation different digest does not revoke accepted display
+PASS same-generation fork cannot sweep
+PASS same-generation fork cannot become host current
+PASS unchanged exact older issuance remains admissible after other row change
+PASS stale real ACK cannot free exact new transport
+PASS R1 cannot replay after R2 authorized
+PASS actual legacy v1 envelope late wire rejected before cache
+PASS actual bare v1 IntentFile plan late wire rejected
+PASS fresh consumer same authority but no old cache still rejects R1
+PASS fresh current exact head received
+PASS R2 accepted with verified nonsensitive previous
+PASS lower authority retains R2, not R1
+PASS lower generation cannot sweep
+PASS host rejects lower authority rollback
+PASS rolled-back index rejected below durable highwater anchor
+PASS rollback index refusal preserves raw bytes
+PASS lost index with retained anchor/files cannot reseed
+PASS lost-index guard creates no replacement index
+PASS wrong decoded extension schema rejected
+PASS wrong schema not silently repaired
+PASS same-inc invalidated head retains verified current
+PASS invalidated head rejects new old R2 reception
+PASS higher-generation same-inc floor rollback independently denied
+PASS erroneous higher generation cannot downgrade view
+PASS explicit complete valid revocation stops display before physical sweep
+PASS delayed R2 after deletion denied
+PASS actual strict sweep complete
+PASS current and previous gone; unrelated component/file retained
+PASS old same logical UUID cannot revive across fresh incarnation
+PASS same UUID explicit new incarnation displays new plan
+PASS old deletion table cannot clear new incarnation
+PASS new incarnation survives old table replay
+PASS fresh bootstrap never overwrites corrupt preexisting authority
+PASS corrupt item and absent host state unchanged
+PASS missing host and shared authority with retained extension/ACK cannot bootstrap
+PASS fresh-only refusal preserves surviving exact anchor/index/ACK/payload and no reseed
+PASS 59 full heads + metadata-only ACK + migration grant independently ≤64KiB canonical roundtrip
+PASS actual work+salary+weather private plan class verified
+PASS same-inc permission shrink invalid even if head nil
+PASS invalid privacy reduction leaves durable bytes
+PASS local privacy intent committed while failed share honestly pending
+PASS local-only privacy revocation blocks host actively re-sending old head
+PASS local-only privacy revocation blocks host stale shared cleanup
+PASS pending share leaves old actual plan+shared authority unmodified with no fake clear
+PASS old current remains before actual authorized share, no fake clearance
+PASS salary opt-out retaining work+location rotates inc & hides old
+PASS old salary plan cannot return with other privacy retained
+PASS actual sensitive current physical clearance & exact sweep ACK
+PASS location opt-out retaining work rotates inc & blocks prior
+PASS removed location old actual payload physically swept
+PASS allowed actual work-only plan functions with no sensitive prior
+PASS atomic share then ambiguous error resolved by exact reread
+PASS actual second process flock cannot enter held host lock
+PASS different host/extension stable locks not a shared cross-sandbox lock
+PASS abnormal process exit releases actual flock without replacement inode
+PASS two actual concurrent processes serialize eighty real atomic counter writes
+PASS actual same-process concurrent opens serialize distinct flock FDs
+METRIC synthetic max-head metadata only authority=22932 ack=12297 grant=18430 members=59
+PASS TOTAL 78 mode=basic

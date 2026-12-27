@@ -1,0 +1,35 @@
+PASS actual schema1 reader accepts full 59-business/512 terminal fixture
+PASS v2 prepare preserves exact original schema1 main+cache bytes
+PASS cutover nested complete actual business state equals original including private/versions/legacy identity
+PASS actual unchanged v1 host load rejects schema2 fence
+PASS old schema1 reader leaves new durable cutover bytes intact
+PASS any gen1 generic update blocked until exact migration sweep complete
+PASS all 59 exact v1 current caches adopted in place, no v2 payload duplication
+PASS all 59 independently verified actual migrated views equal source bytes
+PASS verified nonsensitive current+historical prior both retained
+PASS actual unchanged v1 cache reader rejects schema2 quarantine marker
+PASS auth-only migration successful strict sweep true even without new heads
+PASS actual migrated domain delete with original512 legacy terminals succeeds
+PASS migrated actual current/previous strictly removed after authority removal
+PASS actual migrated domain create reaches59 again without terminal growth
+PASS unaffected verified old business IDs/private/custom/versions/alias/global remain
+PASS host sent-only receipt without actual verified cache not adopted
+PASS unknown legacy file not displayed or purged
+PASS unknown legacy blocks full sweep and fake aggregate ACK
+PASS unknown legacy intentionally blocks gen1 new publication or business
+PASS unresolved legacy and original payload stay present; explicit recovery still needed
+PASS real legal old host fixture exceeds720k structure gate
+PASS v2 prepare refuses over-budget old state without rewriting
+PASS over-budget original exact bytes no prepared candidate
+PASS actual cutover child crash hostAfterSave keeps complete durable original business
+PASS cutover recovery exactly displays legacy current after grant recovery
+PASS actual cutover child crash hostAfterAuthority keeps complete durable original business
+PASS cutover recovery exactly displays legacy current after grant recovery
+PASS actual migration child crash migrationAfterIndex preserves old index archive
+PASS migration index/marker retry has two exact caches without payload duplicates
+PASS actual migration child crash migrationAfterMarker preserves old index archive
+PASS migration index/marker retry has two exact caches without payload duplicates
+PASS restored old schema-one file with retained v2 anchor cannot re-prepare
+PASS refused synthetic rollback leaves raw legacy source and surviving v2 anchors intact
+METRIC old recovery fixture bytes=6622318 nodes=737420
+PASS TOTAL 33 mode=migration

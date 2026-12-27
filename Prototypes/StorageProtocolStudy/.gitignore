@@ -1,0 +1,22 @@
+# Generated local research data may have full synthetic HostState/RenderPlan
+# contents. Keep it out of source control; use run-isolated.sh scratch root.
+**/synthetic-*.json
+**/synthetic-entropy.png
+**/plan-*.json
+**/envelope-*.json
+**/exact-wire-boundary/
+**/native-results*.json
+**/benchmark-results*.json
+**/*.plan
+**/*.state
+**/stage-b-proof
+**/v2-probe
+**/*.o
+**/modules/
+**/run-*/
+**/smoke-*/
+**/compile*.log
+**/old-schema-probe
+**/legacy-quarantine-probe
+**/legal-cap-probe
+**/exact-cap-probe

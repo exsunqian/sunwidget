@@ -1,5 +1,10 @@
 # Changelog
 
+## Research snapshot — isolated storage protocol proofs (no Build42 product change)
+
+- Add standalone macOS native Swift experiments and synthetic fixture generators for P1-04 bounded complete-revocation authority and P2-13 Stage B durable publication batching. These research sources are outside the App and Widget target; no shipping storage/wire schema, signing, UI, renderer, materials, animals or phone state changes.
+- Preserve real evidence including the old v1 terminal cap/replay proof, reader-vs-writer compatibility, actual legal near-limit payloads, the final corrected 185-check V2 and 100-check Stage B fault suites, and the local 52-row IO comparison. Document unresolved production migration, privacy/Keychain, memory and actual device gates. See [isolated research](Prototypes/StorageProtocolStudy/README.md). No GitHub CI or main merge.
+
 ## 0.7.0 (Build 42) — isolated asynchronous host transactions, Stage A
 
 - Move existing App storage, backup/import/file work, and host publication operations to one background serial repository executor. The MainActor applies the actual committed state, exact session/ordered completion and observed receipts only; a queued job is not a desktop receipt. Keep the existing schema 1, publication sequence, failure semantics, file limits, and signed feature boundary. UI forms keep edits or show truthful local completion/failure instead of dismissing on a speculative save.

@@ -1,0 +1,23 @@
+PASS actual two v1 + one v2 legal exact4MiB plans fill raw12MiB
+PASS fourth legitimate actual plan exceeds combined queue
+PASS full combined queue retains original actual envelopes
+PASS actual product decoder 4MiB+1 rejected
+PASS 8MiB raw experimental payload not allowed by actual product
+PASS raw8MiB JSON/base64 envelope exceeds encoded8MiB cap
+PASS actual bounded writer refuses oversized encoded envelope
+PASS exact 4MiB actual v2 envelope below encoded8MiB
+PASS encoded byte file 8MiB+1 refuses before write
+PASS actual exact8MiB file-boundary bytes unchanged
+PASS unknown mock account fails closed rather than frees space
+PASS unknown item actually preserved
+PASS real reclaimed synthetic legacy slot opens capacity
+PASS three canonical actual near-cap RenderPlans queued
+PASS next canonical actual legitimate plan exceeds aggregate12MiB
+PASS six actual legal exact4MiB plans fill physical and logical24MiB
+PASS 7th legitimate RenderPlan denied cache capacity before immutable write
+PASS physical cache files/index unchanged after budget refusal
+PASS actual product same-fd reader rejects symlink
+PASS actual product same-fd reader rejects FIFO without block
+PASS regular file exact length/contents and sentinel intact
+METRIC exact combined peak raw=12582912 encoded remaining=13037945
+PASS TOTAL 21 mode=capacity

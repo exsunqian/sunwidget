@@ -1,0 +1,9 @@
+PASS reject 513th terminal tombstone
+PASS reject delayed pre-delete plan with retained tombstone
+PASS actual v1 replay after hypothetical unsafe eviction
+PASS reject legacy indexed cache after schema2 fence
+PASS reject legacy display after schema2 fence
+PASS reject legacy commit after schema2 fence
+PASS reject legacy HostDiskStore.load schema2
+PASS reject legacy HostDiskStore.save schema2
+LIMIT legacy catalog projection still exposes identity metadata count=1; not entire binary disabled

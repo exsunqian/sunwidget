@@ -1,0 +1,15 @@
+PASS first600 create/delete cycles executed with no consumer and exact untouched cache index
+PASS actual lifecycle >2048 fresh UUID removals without terminal growth
+PASS actual late earliest offline payload still rejected
+PASS both unrelated valid actual files byte-identical after all cycles
+PASS last exact full sweep/ACK has no accumulated cache or garbage
+PROGRESS actual lifecycle 256/2049 elapsed=7.6s
+PROGRESS actual lifecycle 512/2049 elapsed=15.2s
+PROGRESS actual lifecycle 768/2049 elapsed=27.0s
+PROGRESS actual lifecycle 1024/2049 elapsed=41.3s
+PROGRESS actual lifecycle 1280/2049 elapsed=55.6s
+PROGRESS actual lifecycle 1536/2049 elapsed=69.6s
+PROGRESS actual lifecycle 1792/2049 elapsed=83.6s
+PROGRESS actual lifecycle 2048/2049 elapsed=97.8s
+METRIC lifecycle cycles=2049 noConsumer=600 peakLive=59 peakAuthorityBytes=12906 peakPlanAccounts=2 peakAckRows=2 postSweepCacheFiles=2 finalHostBytes=12736 finalAuthorityBytes=12534 wall=97.86s
+PASS TOTAL 5 mode=lifecycle

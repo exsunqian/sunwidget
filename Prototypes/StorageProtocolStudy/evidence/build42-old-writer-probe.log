@@ -1,0 +1,9 @@
+PASS real staged plan decodes and identity matches
+PASS actual old schema1 reader accepts optional unknown stage field and preserves business model
+PASS actual old reader itself did not rewrite prepared state
+PASS actual old schema1 writer silently drops unknown transaction pointer
+PASS after old save publication revision and dirty remain; old writer did not preserve exact staged identity
+PASS real old preparation after metadata drop allocates a new revision and publication UUID
+PASS actual fsync file succeeds
+METRIC same-file fsync= 0 F_FULLFSYNC= 0 errno= 0 directory fsync= 0 errno= 0 — platform capability only, not sudden power-loss proof
+PASS 7 actual schema1 downgrade and sync-boundary checks

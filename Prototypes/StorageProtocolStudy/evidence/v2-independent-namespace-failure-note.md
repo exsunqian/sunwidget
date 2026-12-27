@@ -1,0 +1,7 @@
+# Pre-namespace-fix independent failure
+
+The first local operator's final 174-check experiment passed with a direct local path. The independent review on the same frozen source and actual product source passed basic 78, crash 37, migration 33, and separately lifecycle 5. It twice failed before the first capacity assertion with the literal decoder error recorded in v2-independent-pre-namespace-failure.log. All seven actual capacity plan file bytes matched their recorded fixture checksums; the first legacy envelope had already been written.
+
+A separate actual Foundation path probe showed that directory enumeration canonicalized the system-defined temporary-directory symbolic-path alias and redundant separators in file URLs. A string comparison to the declared legacy-directory path failed even though it referred to the same directory. Consequently the isolated mock selected the wrong wire decoder for an actual old legacy envelope. This is an isolated research-code portability defect, not a defect in the unchanged product Build42.
+
+Repair must select the transport lane by the explicitly enumerated directory, and exclude by namespace plus canonical account UUID, not textual path guessing or merely a test runner workaround. Reproduce legitimate mixed v1/v2 capacity and same-lane replacement while the supplied root has an alias or redundant separator. Retain the original failure and re-run the corrected code; do not count the earlier capacity result as an independent pass if that failure has not been corrected.

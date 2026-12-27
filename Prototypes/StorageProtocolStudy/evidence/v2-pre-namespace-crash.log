@@ -1,0 +1,38 @@
+PASS child died at hostAfterSave with durable local deletion
+PASS host-local-only pending preserves old authorized view
+PASS restart exact authority and real sweep clears old payload
+PASS child died at hostAfterAuthority with durable local deletion
+PASS actual shared publication bars old view before host marker
+PASS restart exact authority and real sweep clears old payload
+PASS child died at receiveAfterPending without fake receipt
+PASS crashed receive restarts using exact issued head
+PASS restart removes known staging temp/orphan, one actual current
+PASS child died at receiveMidTemp without fake receipt
+PASS mid-temp real partial file recorded by durable exact pending ref
+PASS crashed receive restarts using exact issued head
+PASS restart removes known staging temp/orphan, one actual current
+PASS child died at receiveAfterFile without fake receipt
+PASS crashed receive restarts using exact issued head
+PASS restart removes known staging temp/orphan, one actual current
+PASS child died at receiveAfterIndex without fake receipt
+PASS crashed receive restarts using exact issued head
+PASS restart removes known staging temp/orphan, one actual current
+PASS sweep crash authorityAfterIndexBeforeAnchor no new full clearance ACK
+PASS verified newer authority after crash bars revoked display
+PASS idempotent strict sweep after restart actually removes and ACKs
+PASS sweep crash sweepAfterAuthority no new full clearance ACK
+PASS verified newer authority after crash bars revoked display
+PASS idempotent strict sweep after restart actually removes and ACKs
+PASS sweep crash sweepAfterIndex no new full clearance ACK
+PASS verified newer authority after crash bars revoked display
+PASS idempotent strict sweep after restart actually removes and ACKs
+PASS sweep crash sweepAfterFiles no new full clearance ACK
+PASS verified newer authority after crash bars revoked display
+PASS idempotent strict sweep after restart actually removes and ACKs
+PASS nonregular blocker during strict physical sweep no ACK
+PASS blocked object and unrelated underlying sentinel preserved
+PASS strict cleanup retry physically absent and current ACK
+PASS late removed old whole plan remains blocked
+PASS concurrent receiver final-read refused revoked plan, no ACK
+PASS late immutable write never becomes effective display then strictly swept
+PASS TOTAL 37 mode=crash

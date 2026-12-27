@@ -242,5 +242,13 @@
   "PetStillSnakeAttention.png": {
     "bytes": 33425,
     "sha256": "f02bf4ce234ac174a73a7f5cbe8b25353d51d7e3f6dfda36a2f13d932981c42a"
+  },
+  "PetPoseOxSalary-Regular.ttf": {
+    "bytes": 1032160,
+    "sha256": "81dda4949fd33750076d15fa64b14ec2cc4ea2e58c8b60d93b7717e290ace650"
+  },
+  "PetStillOxSalary.png": {
+    "bytes": 34894,
+    "sha256": "e84e12a75db549c650c76a36e1021c593bd20806186dccca7d0092d47036623e"
   }
 }

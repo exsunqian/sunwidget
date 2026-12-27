@@ -1986,5 +1986,440 @@
         }
       ]
     }
+  },
+  "OxSalary": {
+    "animalID": "Ox",
+    "actionID": "S01",
+    "style": "Plush",
+    "uniquePoseCount": 9,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      0,
+      1,
+      1,
+      2,
+      3,
+      4,
+      4,
+      5,
+      5,
+      6,
+      6,
+      7,
+      7,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8
+    ],
+    "cyclesPer2Seconds": 1,
+    "sourceDurationsMS": [
+      220,
+      160,
+      140,
+      140,
+      160,
+      240,
+      180,
+      170,
+      390
+    ],
+    "sourceSHA256": [
+      "f6fd48053435d51bf635ff7c782024de6bd73fa056be8f3fc50fd9db5cebc23c",
+      "a3b4f46043765f7bcd66c1f04f745c625e223ad9e9c13f8febd80c0ec1bb0fcd",
+      "06fd9a6c4c64e802e884330f1f9c22466bb69921016970b7ad6866ea0ac91d29",
+      "cbe592ef42f26cf0d7571f703f1e2fab80d352dcd513c1e4105c7cde9970de86",
+      "acef276b795c7f6455c7342e50b4cc17b2a896ace368d18cc2f6434b06ec59d4",
+      "7a431521d53301501f63c8d2f15bc14606d4c35a84bb387b4a06f63918abc933",
+      "6a879f9ec421b27d218f5367765fcf8c84d5cdd78307968e32f65581f76cd2e1",
+      "749d27be3dbd72e2aa8df73232902d30f5500a11a66391788d2c869f0bb33982",
+      "c933fb90a1007d78d7d0f637b33cdb71a8948572d6e58e43f320150c32df2318"
+    ],
+    "glyphPoseSHA256": [
+      "e84e12a75db549c650c76a36e1021c593bd20806186dccca7d0092d47036623e",
+      "22e9c99693a30517002be743045973b5302da124071a7812e782c509874df8d2",
+      "f6c58f4e675d3f0484f67f5c4269fc2676b7dae6f31e1fe98f3e23bc139a8ac7",
+      "f9d1ca4c755974e2a099ef91069b9fd913fcd825dc33837b4e4bca566177e7fd",
+      "c92b14e2dc48d21ad49c90f43205b2b182005e7c6695b83448b68f109198a0ce",
+      "6f3d9aacd7ee2e1531393e24a811c3af858e909b26dbc08785ec9802bf66f168",
+      "8f60d1801694a5870a79f60d8c81c7ca40898bbffaa90bfcd2029024e23c3376",
+      "fcd52aa4ff9064e86bbc950233d80c3769818b3994362e7458f8a5062b532ba5",
+      "fb73fffa1a4b5299b034697eff8ea247ea6b888cf0b177cd85a0629f856b900b"
+    ],
+    "fullBounds": [
+      13,
+      4,
+      159,
+      147
+    ],
+    "bodyBounds": [
+      13,
+      4,
+      149,
+      147
+    ],
+    "sourceEventMetadata": [
+      {
+        "frame": 1,
+        "duration_ms": 220,
+        "event": "待币·高处落下",
+        "coin_center": [
+          351,
+          31
+        ],
+        "coin_visible": "full",
+        "sparks": [],
+        "sha256": "f6fd48053435d51bf635ff7c782024de6bd73fa056be8f3fc50fd9db5cebc23c",
+        "edge_max_alpha": 0
+      },
+      {
+        "frame": 2,
+        "duration_ms": 160,
+        "event": "低头期待",
+        "coin_center": [
+          360,
+          83
+        ],
+        "coin_visible": "full",
+        "sparks": [],
+        "sha256": "a3b4f46043765f7bcd66c1f04f745c625e223ad9e9c13f8febd80c0ec1bb0fcd",
+        "edge_max_alpha": 0
+      },
+      {
+        "frame": 3,
+        "duration_ms": 140,
+        "event": "抬前蹄·金币继续落",
+        "coin_center": [
+          349,
+          170
+        ],
+        "coin_visible": "full",
+        "sparks": [],
+        "sha256": "06fd9a6c4c64e802e884330f1f9c22466bb69921016970b7ad6866ea0ac91d29",
+        "edge_max_alpha": 0
+      },
+      {
+        "frame": 4,
+        "duration_ms": 140,
+        "event": "前蹄落稳·进入袋上方",
+        "coin_center": [
+          297,
+          218
+        ],
+        "coin_visible": "full",
+        "sparks": [],
+        "sha256": "cbe592ef42f26cf0d7571f703f1e2fab80d352dcd513c1e4105c7cde9970de86",
+        "edge_max_alpha": 0
+      },
+      {
+        "frame": 5,
+        "duration_ms": 160,
+        "event": "硬币仅露在真实袋口",
+        "coin_center": [
+          269,
+          246
+        ],
+        "coin_visible": "partially occluded by actual purse lip",
+        "sparks": [],
+        "sha256": "acef276b795c7f6455c7342e50b4cc17b2a896ace368d18cc2f6434b06ec59d4",
+        "edge_max_alpha": 0
+      },
+      {
+        "frame": 6,
+        "duration_ms": 240,
+        "event": "完全入袋·双侧喜悦光",
+        "coin_center": null,
+        "coin_visible": "none",
+        "sparks": [
+          [
+            77,
+            51,
+            12,
+            1
+          ],
+          [
+            356,
+            59,
+            11,
+            1
+          ]
+        ],
+        "sha256": "7a431521d53301501f63c8d2f15bc14606d4c35a84bb387b4a06f63918abc933",
+        "edge_max_alpha": 0
+      },
+      {
+        "frame": 7,
+        "duration_ms": 180,
+        "event": "愉快抬头·光减弱",
+        "coin_center": null,
+        "coin_visible": "none",
+        "sparks": [
+          [
+            65,
+            43,
+            9,
+            0.55
+          ],
+          [
+            364,
+            49,
+            8,
+            0.5
+          ]
+        ],
+        "sha256": "6a879f9ec421b27d218f5367765fcf8c84d5cdd78307968e32f65581f76cd2e1",
+        "edge_max_alpha": 0
+      },
+      {
+        "frame": 8,
+        "duration_ms": 170,
+        "event": "站稳·余光淡去",
+        "coin_center": null,
+        "coin_visible": "none",
+        "sparks": [
+          [
+            60,
+            36,
+            5,
+            0.16
+          ],
+          [
+            369,
+            42,
+            4,
+            0.13
+          ]
+        ],
+        "sha256": "749d27be3dbd72e2aa8df73232902d30f5500a11a66391788d2c869f0bb33982",
+        "edge_max_alpha": 0
+      },
+      {
+        "frame": 9,
+        "duration_ms": 390,
+        "event": "轻松待机",
+        "coin_center": null,
+        "coin_visible": "none",
+        "sparks": [],
+        "sha256": "c933fb90a1007d78d7d0f637b33cdb71a8948572d6e58e43f320150c32df2318",
+        "edge_max_alpha": 0
+      }
+    ],
+    "method": "Approved nine whole independently drawn frames; one uniform full-canvas downsample, source timing preserved in 100ms slots; no redraw, tween, or body-layer transform. Three alpha=1 pixels at right edge of runtime F02 removed on independent reviewer instruction, RGB and all visible pixels unchanged.",
+    "files": {
+      "PetPoseOxSalary-Regular.ttf": {
+        "bytes": 1032160,
+        "sha256": "81dda4949fd33750076d15fa64b14ec2cc4ea2e58c8b60d93b7717e290ace650"
+      },
+      "PetStillOxSalary.png": {
+        "bytes": 34894,
+        "sha256": "e84e12a75db549c650c76a36e1021c593bd20806186dccca7d0092d47036623e"
+      }
+    },
+    "sourceDurationMS": 1800,
+    "independentOriginalPoses": 9,
+    "newlyDrawnAnimalPoses": 9,
+    "reviewerApproved": true,
+    "reviewOrigin": "User affirmed the original nine independently drawn complete poses; independent artistic review passed V2; only second-frame coin trajectory revised; source frame SHA verified against independent review.",
+    "approvedIntakeSHA256": "2773c6c4d968d8f195426f1dcebc3813de6988d3a0dbaef776e4d10be9b9c552",
+    "independentReviewEvidenceSHA256": "b7b940d69587b0442159f8904007162eab83384db0c2fd29c9b2c03e8b2e8d41",
+    "deploymentTarget": "widgetExtensionOnly",
+    "runtimeMatteRepair": {
+      "method": "Only F02 rightmost column three alpha=1 LANCZOS fringe pixels; raw RGB and alpha>=8 RGBA unchanged, source384 original SHA retained. bodyBounds measured independently from unoccluded body-only Pose384 union, fullBounds from all final 160px composed runtime cels.",
+      "frames": [
+        {
+          "pose": 1,
+          "original160SHA256": "e84e12a75db549c650c76a36e1021c593bd20806186dccca7d0092d47036623e",
+          "derived160SHA256": "e84e12a75db549c650c76a36e1021c593bd20806186dccca7d0092d47036623e",
+          "bodyBounds": [
+            17,
+            7,
+            143,
+            147
+          ],
+          "fullBounds": [
+            17,
+            5,
+            157,
+            147
+          ],
+          "trimmedOutsideColumnAlpha1": 0,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "sourceOriginalSHA256": "f6fd48053435d51bf635ff7c782024de6bd73fa056be8f3fc50fd9db5cebc23c"
+        },
+        {
+          "pose": 2,
+          "original160SHA256": "37690ca8533a592524e2b9a1c318eb632ab774943415d11855024301336489c7",
+          "derived160SHA256": "22e9c99693a30517002be743045973b5302da124071a7812e782c509874df8d2",
+          "bodyBounds": [
+            16,
+            13,
+            149,
+            147
+          ],
+          "fullBounds": [
+            16,
+            13,
+            159,
+            147
+          ],
+          "trimmedOutsideColumnAlpha1": 3,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "sourceOriginalSHA256": "a3b4f46043765f7bcd66c1f04f745c625e223ad9e9c13f8febd80c0ec1bb0fcd"
+        },
+        {
+          "pose": 3,
+          "original160SHA256": "f6c58f4e675d3f0484f67f5c4269fc2676b7dae6f31e1fe98f3e23bc139a8ac7",
+          "derived160SHA256": "f6c58f4e675d3f0484f67f5c4269fc2676b7dae6f31e1fe98f3e23bc139a8ac7",
+          "bodyBounds": [
+            15,
+            8,
+            145,
+            147
+          ],
+          "fullBounds": [
+            15,
+            8,
+            156,
+            147
+          ],
+          "trimmedOutsideColumnAlpha1": 0,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "sourceOriginalSHA256": "06fd9a6c4c64e802e884330f1f9c22466bb69921016970b7ad6866ea0ac91d29"
+        },
+        {
+          "pose": 4,
+          "original160SHA256": "f9d1ca4c755974e2a099ef91069b9fd913fcd825dc33837b4e4bca566177e7fd",
+          "derived160SHA256": "f9d1ca4c755974e2a099ef91069b9fd913fcd825dc33837b4e4bca566177e7fd",
+          "bodyBounds": [
+            18,
+            6,
+            147,
+            147
+          ],
+          "fullBounds": [
+            18,
+            6,
+            147,
+            147
+          ],
+          "trimmedOutsideColumnAlpha1": 0,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "sourceOriginalSHA256": "cbe592ef42f26cf0d7571f703f1e2fab80d352dcd513c1e4105c7cde9970de86"
+        },
+        {
+          "pose": 5,
+          "original160SHA256": "c92b14e2dc48d21ad49c90f43205b2b182005e7c6695b83448b68f109198a0ce",
+          "derived160SHA256": "c92b14e2dc48d21ad49c90f43205b2b182005e7c6695b83448b68f109198a0ce",
+          "bodyBounds": [
+            16,
+            5,
+            142,
+            147
+          ],
+          "fullBounds": [
+            16,
+            5,
+            142,
+            147
+          ],
+          "trimmedOutsideColumnAlpha1": 0,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "sourceOriginalSHA256": "acef276b795c7f6455c7342e50b4cc17b2a896ace368d18cc2f6434b06ec59d4"
+        },
+        {
+          "pose": 6,
+          "original160SHA256": "6f3d9aacd7ee2e1531393e24a811c3af858e909b26dbc08785ec9802bf66f168",
+          "derived160SHA256": "6f3d9aacd7ee2e1531393e24a811c3af858e909b26dbc08785ec9802bf66f168",
+          "bodyBounds": [
+            13,
+            4,
+            143,
+            147
+          ],
+          "fullBounds": [
+            13,
+            4,
+            155,
+            147
+          ],
+          "trimmedOutsideColumnAlpha1": 0,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "sourceOriginalSHA256": "7a431521d53301501f63c8d2f15bc14606d4c35a84bb387b4a06f63918abc933"
+        },
+        {
+          "pose": 7,
+          "original160SHA256": "8f60d1801694a5870a79f60d8c81c7ca40898bbffaa90bfcd2029024e23c3376",
+          "derived160SHA256": "8f60d1801694a5870a79f60d8c81c7ca40898bbffaa90bfcd2029024e23c3376",
+          "bodyBounds": [
+            15,
+            4,
+            146,
+            147
+          ],
+          "fullBounds": [
+            15,
+            4,
+            156,
+            147
+          ],
+          "trimmedOutsideColumnAlpha1": 0,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "sourceOriginalSHA256": "6a879f9ec421b27d218f5367765fcf8c84d5cdd78307968e32f65581f76cd2e1"
+        },
+        {
+          "pose": 8,
+          "original160SHA256": "fcd52aa4ff9064e86bbc950233d80c3769818b3994362e7458f8a5062b532ba5",
+          "derived160SHA256": "fcd52aa4ff9064e86bbc950233d80c3769818b3994362e7458f8a5062b532ba5",
+          "bodyBounds": [
+            14,
+            5,
+            143,
+            147
+          ],
+          "fullBounds": [
+            14,
+            5,
+            156,
+            147
+          ],
+          "trimmedOutsideColumnAlpha1": 0,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "sourceOriginalSHA256": "749d27be3dbd72e2aa8df73232902d30f5500a11a66391788d2c869f0bb33982"
+        },
+        {
+          "pose": 9,
+          "original160SHA256": "fb73fffa1a4b5299b034697eff8ea247ea6b888cf0b177cd85a0629f856b900b",
+          "derived160SHA256": "fb73fffa1a4b5299b034697eff8ea247ea6b888cf0b177cd85a0629f856b900b",
+          "bodyBounds": [
+            15,
+            5,
+            142,
+            147
+          ],
+          "fullBounds": [
+            15,
+            5,
+            142,
+            147
+          ],
+          "trimmedOutsideColumnAlpha1": 0,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "sourceOriginalSHA256": "c933fb90a1007d78d7d0f637b33cdb71a8948572d6e58e43f320150c32df2318"
+        }
+      ]
+    }
   }
 }

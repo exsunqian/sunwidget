@@ -1,5 +1,10 @@
 # Changelog
 
+## Pending native companion addition — Ox salary
+- One independently reviewed new plush Ox S01 salary clip: nine distinct complete authored poses, 1.8s source, quantized twenty 100ms native slots with terminal rest. Coin enters the body-mounted bag before a single sparse bilateral reward effect. No motion for unrelated real states, no artificial wage/time change. Verified source and independent QA SHA, measured body/full bounds, three runtime-only alpha=1 edge pixels corrected (all visible RGBA unchanged).
+- Only new extension-only font/still, no old resources touched, no new build version/CI or device acceptance claimed.
+
+
 ## 0.7.0 (Build 39) — plush companion repair candidate
 - Register independently reviewed Dragon and Goat salary events (eight preserved complete poses each). Repairs use only reviewed existing cel sources: Dragon fading reward edge, Goat soft alpha cleanup and common whole-series registration; zero newly drawn animal poses. Register existing, independently reviewed eight Snake neck-reach cels as explicit generic attention/exploration preview; never walking, blinking or automatic work/weather. Zero newly drawn animal poses. The original 13 approved new sequences and all 29 earlier native files remain byte-identical.
 - Dragon runtime only: preserve all RGB/visible alpha>=8 pixels, suppress alpha 1–7 distant matte noise; measured foot and full-stage bounds restored without changing any source cel or shared renderer.

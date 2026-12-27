@@ -6,9 +6,10 @@ import Foundation
 enum NativePetAction:String,CaseIterable {
     case pig,pigNap,pigSleep,penguinStep,penguinRest,penguinSleep,otter,otterSun,otterCloud,otterSnow,otterWind,otterNight,otterUnknown
     case rabbitHop,rabbitSalary,penguinSalary,otterSalary,snakeSalary,monkeySalary,penguinRain,otterAnticipate,horseSalary,dogWalk,dogSalary,roosterSalary,ratSalary
-    case dragonSalary,goatSalary,snakeAttention
+    case dragonSalary,goatSalary,snakeAttention,oxSalary
     var species:NativePetSpecies {
         switch self{
+        case .oxSalary:return .ox
         case .snakeAttention:return .snake
         case .dragonSalary:return .dragon
         case .goatSalary:return .goat
@@ -32,6 +33,7 @@ enum NativePetAction:String,CaseIterable {
     }
     private var assetSuffix:String {
         switch self{
+        case .oxSalary:return "OxSalary"
         case .snakeAttention:return "SnakeAttention"
         case .dragonSalary:return "DragonSalary"
         case .goatSalary:return "GoatSalary"
@@ -69,6 +71,7 @@ enum NativePetAction:String,CaseIterable {
     var drawsRain:Bool{self == .otter || self == .penguinRain}
     var fullBounds:NativePoseBounds {
         switch self{
+        case .oxSalary:return .init(left:13,top:4,right:159,bottom:147)
         case .snakeAttention:return .init(left:10,top:12,right:147,bottom:147)
         case .dragonSalary:return .init(left:12,top:12,right:148,bottom:140)
         case .goatSalary:return .init(left:19,top:6,right:149,bottom:147)
@@ -102,6 +105,7 @@ enum NativePetAction:String,CaseIterable {
     }
     var bodyBounds:NativePoseBounds {
         switch self{
+        case .oxSalary:return .init(left:13,top:4,right:149,bottom:147)
         case .snakeAttention:return .init(left:14,top:12,right:135,bottom:146)
         case .dragonSalary:return .init(left:16,top:12,right:141,bottom:139)
         case .goatSalary:return .init(left:20,top:7,right:139,bottom:147)
@@ -170,6 +174,7 @@ extension NativePetSpecies {
         case (.dog,.earnedToday,.working):return .dogSalary
         case (.rooster,.earnedToday,.working):return .roosterSalary
         case (.rat,.earnedToday,.working):return .ratSalary
+        case (.ox,.earnedToday,.working):return .oxSalary
         case (.dragon,.earnedToday,.working):return .dragonSalary
         case (.goat,.earnedToday,.working):return .goatSalary
         case (.otter,.offDutyCountdown,.working):return .otterAnticipate

@@ -1,5 +1,16 @@
 # SunWidget 最新架构设计
 
+### Build40 · App-only interaction motion (candidate)
+
+The presentation layer consumes the same one-component identity and exact validated RenderPlan. Existing storage, shared schemas, publication bridge, widget kind/material gate, WidgetKit renderer, animal artwork, and scheduler remain outside this patch. App-only motion has one language: selection, navigation, press and release tokens with explicit Reduce Motion handling and haptics only for confirmed discrete choices, not animation frames.
+
+Library geometry is derived from physically measured slot distance and one family-aware scale (representative S 158×158, M 338×158, L 338×354). The default designed layout retains existing inferred small/medium presentation; explicit S/M/L is transient reference viewing, not a deployed WidgetKit family. Existing focus UUID, layout-epoch, physical-center and idle gates remain the authority for tap/drag and named confirmations. Zoom may target only the fixed grid card's real art, never the transformed scroll composition. The original true-art button and native system push remain the carousel path: the first separated zoom source failed a real center tap in the simulator, so it is explicitly removed rather than claiming an inaccessible transition works. Native TabView keeps one Liquid Glass dock. No new outer shell or nested paging.
+
+An editor's hypothetical typed parameter is validated and compiled from a copied record, including the normal globals/component/instance/work/weather/appearance inputs; the preview stays in memory. The form's original save is the single authorized write/publication path; cancellation discards only drafts, local save acknowledgement does not imply instant desktop receipt. Preview reference dimensions fit the same renderer with explicit scaling; unsupported/non-plush motion remains still, and App does not claim real wallpaper refraction. No new asset copies or desktop animation resources.
+
+Validation includes isolated real-screen simulator recordings of the existing user entry points and resource/signing regression against Build39. Physical desktop/material acceptance is a separate gate, not inferred from the App preview or simulator.
+
+
 ### Build37 · 桌面选择恢复与匿名诊断（集成候选）
 
 - 只有合法、明确的选择 UUID 才可以读取发布缓存和本地桥。App 组件库的“当前使用”与 provider 共用同一严格身份解析：显式选择优先，旧实例/备用字段仅在新选择不存在时使用，坏 ID 不回退到其他组件。实体重水化优先小型共享目录；必要时只读宿主原子状态文件的身份/名称投影，不创建、迁移、保存文件或同步发布队列。目录暂不可用也保留合法请求 UUID，并给出“待加载组件”标题；不使用任意默认组件。

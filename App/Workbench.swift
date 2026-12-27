@@ -221,7 +221,7 @@ extension HostStore {
     @State private var jumpID=0
     @State private var lineBox=false
     @State private var lineInput=""
-    @State private var previewFamily=0
+    @State private var previewFamily:AppEditorPreviewSize = .small
     @State private var editName=false
     @State private var newName=""
     @State private var saved=false
@@ -244,34 +244,43 @@ extension HostStore {
     var dirty:Bool{initial != doc}
     var body:some View{
         NavigationStack{
-            ScrollView {
-                VStack(alignment:.leading,spacing:17){
-                    HStack{
-                        Text("组件工作台").font(.custom("PingFangSC-Regular",size:29,relativeTo:.largeTitle)).tracking(-0.5)
-                        Spacer()
-                        Text(dirty ? "草稿" : "已保存").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Button {
-                        newName=package?.name ?? "";editName=true
-                    } label: {
-                        HStack{Text(package?.name ?? "本地项目").font(.subheadline.weight(.medium));Image(systemName:"pencil").font(.caption);Spacer();Text("修改组件名称").font(.caption)}
-                    }.buttonStyle(.plain).foregroundStyle(.secondary).disabled(package == nil || problem != nil)
-                    Picker("工作模式",selection:$mode){Text("可视组装").tag(0);Text("JSON 代码").tag(1)}.pickerStyle(.segmented)
-                    preview
-                    if staleDraft {VStack(alignment:.leading){Text("另有基于旧版本的本机草稿，并未覆盖现有内容。").font(.caption);Button("查看旧草稿"){if let draft=WorkshopFile.retrieve(componentID){doc=draft.snapshot;mode=1;staleDraft=false;check()}};Button("以当前版本为准",role:.destructive){WorkshopFile.clear(componentID);staleDraft=false}}}
-                    if let issue=problem {
-                        VStack(alignment:.leading,spacing:5){
-                            Label(issue.message,systemImage:"exclamationmark.triangle").font(.footnote)
-                            if let line=issue.line{Button("定位到第 \(line) 行"){mode=1;jump=line;jumpID+=1}.font(.caption)}
-                        }.foregroundStyle(.orange)
-                    }
-                    if mode==0{
-                        if problem==nil,let p=package{if let composition=p.template.composition{compositionEditor(p,composition)}else{assembly(p)}}
-                        else{Button("返回代码修正草稿"){mode=1}.buttonStyle(.glass)}
-                    }else{sourceEditor}
-                    if !action.isEmpty{Text(action).foregroundStyle(.secondary).font(.footnote)}
-                }.padding(18).frame(maxWidth:680)
-            }.scrollDismissesKeyboard(.interactively)
+            GeometryReader{g in
+                VStack(spacing:0){
+                    VStack(alignment:.leading,spacing:8){
+                        HStack{
+                            Text("组件工作台").font(.custom("PingFangSC-Regular",size:24,relativeTo:.title2)).tracking(-0.4)
+                            Spacer()
+                            Text(dirty ? "草稿" : "已保存").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Button {
+                            newName=package?.name ?? "";editName=true
+                        } label: {
+                            HStack{Text(package?.name ?? "本地项目").font(.subheadline.weight(.medium));Image(systemName:"pencil").font(.caption);Spacer();Text("修改组件名称").font(.caption)}
+                        }.buttonStyle(AppEditorPressStyle()).foregroundStyle(.secondary).disabled(package == nil || problem != nil)
+                        Picker("工作模式",selection:$mode){Text("可视组装").tag(0);Text("JSON 代码").tag(1)}.pickerStyle(.segmented)
+                            .onChange(of:mode){_,_ in AppMotion.feedback(reduce)}
+                        preview(availableWidth:max(1,g.size.width-36),height:max(80,min(mode==0 ? 155:110,g.size.height*0.23)))
+                    }.padding(.horizontal,18).padding(.top,6).padding(.bottom,9)
+                        .frame(maxWidth:680)
+                    Divider()
+                    ScrollView{
+                        VStack(alignment:.leading,spacing:17){
+                            if staleDraft {VStack(alignment:.leading){Text("另有基于旧版本的本机草稿，并未覆盖现有内容。").font(.caption);Button("查看旧草稿"){if let draft=WorkshopFile.retrieve(componentID){doc=draft.snapshot;mode=1;staleDraft=false;check()}};Button("以当前版本为准",role:.destructive){WorkshopFile.clear(componentID);staleDraft=false}}}
+                            if let issue=problem {
+                                VStack(alignment:.leading,spacing:5){
+                                    Label(issue.message,systemImage:"exclamationmark.triangle").font(.footnote)
+                                    if let line=issue.line{Button("定位到第 \(line) 行"){mode=1;jump=line;jumpID+=1}.font(.caption)}
+                                }.foregroundStyle(.orange)
+                            }
+                            if mode==0{
+                                if problem==nil,let p=package{if let composition=p.template.composition{compositionEditor(p,composition)}else{assembly(p)}}
+                                else{Button("返回代码修正草稿"){mode=1}.buttonStyle(.glass)}
+                            }else{sourceEditor}
+                            if !action.isEmpty{Text(action).foregroundStyle(.secondary).font(.footnote)}
+                        }.padding(18).frame(maxWidth:680)
+                    }.scrollDismissesKeyboard(.interactively)
+                }.frame(maxWidth:.infinity,maxHeight:.infinity)
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement:.cancellationAction){Button("关闭"){close()}}
@@ -289,8 +298,8 @@ extension HostStore {
                 if cleanupMessage != nil{Button("清除相关私有设置并保存",role:.destructive){commit()}}else{Button("保存修改"){commit()}}
                 Button("取消",role:.cancel){}
             }message:{Text(cleanupMessage ?? "保存后仍保留当前组件及其独立设置。组件已经设置的参数优先使用。")}
-            .sheet(isPresented:$library){assets}
-            .sheet(isPresented:$moduleLibrary,onDismiss:{if let pendingRecipe{recipeSelection=pendingRecipe;self.pendingRecipe=nil}}){moduleCatalog}
+            .sheet(isPresented:$library){assets.presentationDetents([.medium,.large]).presentationDragIndicator(.visible).presentationContentInteraction(.scrolls)}
+            .sheet(isPresented:$moduleLibrary,onDismiss:{if let pendingRecipe{recipeSelection=pendingRecipe;self.pendingRecipe=nil}}){moduleCatalog.presentationDetents([.medium,.large]).presentationDragIndicator(.visible).presentationContentInteraction(.scrolls)}
             .sheet(item:$moduleEdit){m in
                 WorkshopModuleEditor(module:m,parameters:package?.parameters ?? []){updated in
                     let applied=change{p in
@@ -317,24 +326,22 @@ extension HostStore {
             .alert("已保存到组件",isPresented:$saved){Button("完成"){dismiss()};Button("继续编辑",role:.cancel){}}message:{Text(cleanupMessage == nil ? "当前组件及其独立设置均已保留。桌面将随系统自动更新，此提示不代表刷新已完成。":"组件已保存，相关私有设置已按保存确认处理。桌面将随系统自动更新，暂时可能仍显示旧画面。")}
         }
     }
-    @ViewBuilder private var preview:some View{
-        VStack(alignment:.leading,spacing:8){
-            Label("桌面尺寸预览",systemImage:"rectangle.on.rectangle").font(.subheadline.weight(.medium))
-            Picker("预览尺寸",selection:$previewFamily){
-                Text("小号").tag(0);Text("中号").tag(1);Text("大号").tag(2)
-            }.pickerStyle(.segmented)
-            if let p=plan{
-                // Conservative representative iPhone sizes, allowing for
-                // WidgetKit content margins and the current receipt row.
-                let w:CGFloat=previewFamily==0 ? 158:338
-                let h:CGFloat=previewFamily==2 ? 354:158
-                HostCompositionSample(plan:p,logicalSize:CGSize(width:w,height:h)).frame(maxWidth:.infinity)
-                if let c=p.composition,c.layout != .petScene,CompositionGeometry.fit(c,width:Double(w-40),height:Double(h-54))==nil {
-                    Label("当前尺寸容纳不了这些模块；可减少内容、调整间距或选择更大尺寸。",systemImage:"exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
-                }
-            }else{Text("代码通过校验后显示预览").frame(maxWidth:.infinity,minHeight:100).foregroundStyle(.secondary)}
-            Text(problem==nil ? "按代表性桌面尺寸预览，实际设备会有少量差异；组件独立设置以实际选择为准。" : "草稿有误；预览保留上次有效版本。").font(.caption2).foregroundStyle(.secondary)
+    private func preview(availableWidth:CGFloat,height:CGFloat)->some View{
+        VStack(alignment:.leading,spacing:6){
+            AppEditorSizePicker(size:$previewFamily)
+            AppEditorPreview(plan:plan,size:previewFamily,availableWidth:availableWidth,height:height,
+                animate:false,caption:problem==nil ? "模板草稿 · 参考尺寸，独立参数以实际选择为准":"草稿有误 · 保留上次有效预览")
+            if let c=plan?.composition,c.layout != .petScene,
+               CompositionGeometry.fit(c,width:Double(previewFamily.logicalSize.width-40),height:Double(previewFamily.logicalSize.height-54))==nil {
+                Label("当前参考尺寸容纳不了这些模块；请减少内容或改用更大参考尺寸。",systemImage:"exclamationmark.triangle").font(.caption2).foregroundStyle(.orange)
+            }
         }
+    }
+    // Native sheet users keep the actual current draft in sight while
+    // browsing modules or assets. Opening a sheet doesn't save/publish.
+    private var selectorPreview:some View{
+        AppEditorPreview(plan:plan,size:previewFamily,availableWidth:320,height:99,
+            animate:false,caption:"当前组装草稿 · 尚未保存").padding(.horizontal,14).padding(.bottom,5)
     }
     private func assembly(_ p:ComponentPackage)->some View {
         VStack(alignment:.leading,spacing:12){
@@ -388,7 +395,7 @@ extension HostStore {
                                 VStack(alignment:.leading,spacing:3){Text(m.kind.label).font(.subheadline);Text(moduleSummary(m)).lineLimit(1).font(.caption).foregroundStyle(.secondary)}
                                 Spacer(minLength:1);Image(systemName:"chevron.right").font(.caption2).foregroundStyle(.secondary)
                             }.frame(minHeight:44).contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityIdentifier("workshop.edit."+m.kind.rawValue+"."+String(i))
+                        }.buttonStyle(AppEditorPressStyle()).accessibilityIdentifier("workshop.edit."+m.kind.rawValue+"."+String(i))
                         Button{reorder(m.id,-1)}label:{Image(systemName:"chevron.up").frame(width:44,height:44)}.disabled(i==0 || composition.layout == .petScene).accessibilityLabel("上移第\(i+1)项")
                         Button{reorder(m.id,1)}label:{Image(systemName:"chevron.down").frame(width:44,height:44)}.disabled(i==composition.modules.count-1 || composition.layout == .petScene).accessibilityLabel("下移第\(i+1)项")
                         Button(role:.destructive){_ = change{p in p.template.composition?.modules.removeAll{$0.id==m.id}}}label:{Image(systemName:"trash").frame(width:44,height:44)}.disabled(composition.modules.count<=1 || composition.layout == .petScene).accessibilityLabel("删除第\(i+1)项")
@@ -454,6 +461,7 @@ extension HostStore {
     }
     private var moduleCatalog:some View{
         NavigationStack{
+            VStack(spacing:0){selectorPreview;Divider()
             List{
                 Picker("资源类别",selection:$libraryTab){Text("基础模块").tag(0);Text("完整模板").tag(1);Text("动物素材").tag(2)}.pickerStyle(.segmented)
                 if action.hasPrefix("未应用修改"){Section{Label(action,systemImage:"exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)}}
@@ -493,7 +501,7 @@ extension HostStore {
                 }
                 Section{Text("内置模块使用受限声明，代码与可视模式共用同一份内容；不运行任意脚本。日期、星期和刷新时刻采用设备当地时间，日历与日期点阵不访问日程，倒计时采用系统时间，折线/柱图使用手填数列，班表和月薪需在本机参数中心单独设置；不连接银行、健康或天气服务。").font(.footnote).foregroundStyle(.secondary)}
             }.searchable(text:$catalogQuery,prompt:"搜索模块或模板")
-            .navigationTitle("模块库").navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle("模块库").navigationBarTitleDisplayMode(.inline)
             .toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){moduleLibrary=false}}}
         }
     }
@@ -553,6 +561,7 @@ extension HostStore {
     }
     private var assets:some View {
         NavigationStack{
+            VStack(spacing:0){selectorPreview;Divider()
             List{
                 if package?.template.kind == .composition{Section{Text("以下是整体图文卡/雨窗场景，应用会替换现有组合布局；可撤销。").font(.footnote).foregroundStyle(.secondary)}}
                 Section("效果与动画"){
@@ -584,7 +593,7 @@ extension HostStore {
                     }}.padding(.vertical,6)
                 }
                 Section{Text("插入后仍可在 JSON 中编辑。当前图形槽一次呈现一张图片或一种雨窗动效；切换会替换当前图形，可撤销。").font(.footnote).foregroundStyle(.secondary)}
-            }.navigationTitle(mode==1 ? "插入声明片段":"素材库").navigationBarTitleDisplayMode(.inline)
+            }}.navigationTitle(mode==1 ? "插入声明片段":"素材库").navigationBarTitleDisplayMode(.inline)
             .toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){library=false}}}
         }
     }
@@ -595,7 +604,7 @@ extension HostStore {
                     Image(uiImage:picture).resizable().scaledToFill().frame(width:64,height:46).clipShape(RoundedRectangle(cornerRadius:9,style:.continuous)).overlay{RoundedRectangle(cornerRadius:9,style:.continuous).strokeBorder(.primary.opacity(0.09),lineWidth:0.6)}.accessibilityHidden(true)
                 }else{Image(systemName:sf).frame(width:28).foregroundStyle(.teal).accessibilityHidden(true)}
                 VStack(alignment:.leading,spacing:3){Text(title).font(.subheadline);Text(subtitle).font(.caption).foregroundStyle(.secondary)};Spacer();Image(systemName:"plus.circle").foregroundStyle(.secondary)}
-        }.buttonStyle(.plain)
+        }.buttonStyle(AppEditorPressStyle())
     }
     func applySurface(_ type:String,_ symbol:String?)throws{
         guard let art=WorkshopCodec.surface(type,symbol:symbol) else{throw HostError.invalid("无法生成本地素材")}
@@ -637,8 +646,8 @@ extension HostStore {
     func commit(){
         do{let p=try WorkshopCodec.decode(doc);_=try WorkshopCodec.preview(p);try store.replaceWorkshopPackage(p,expectedVersion:base)
             guard let updated=store.package(for:componentID) else{throw HostError.unavailable("保存后未找到组件")}
-            base=updated.version;initial=try WorkshopCodec.encode(updated);doc=initial;undo=[];WorkshopFile.clear(componentID);check();saved=true
-        }catch{action=error.localizedDescription}
+            base=updated.version;initial=try WorkshopCodec.encode(updated);doc=initial;undo=[];WorkshopFile.clear(componentID);check();AppEditorFeedback.success(reduce);saved=true
+        }catch{action=error.localizedDescription;AppEditorFeedback.failure(reduce)}
     }
 }
 
@@ -762,7 +771,7 @@ private struct AnimalShelfView:View{
                                         if converting{pending=a}else{apply(a)}
                                     }label:{
                                         AnimalShelfTile(image:image,label:a.label,style:style)
-                                    }.buttonStyle(.plain).disabled(full)
+                                    }.buttonStyle(AppEditorPressStyle()).disabled(full)
                                     .accessibilityLabel(style.label+" · "+a.label)
                                     .accessibilityHint(replacing ? "只替换当前图像":"作为图像模块添加")
                                     .accessibilityIdentifier("workshop.animal."+style.rawValue+"."+a.rawValue)

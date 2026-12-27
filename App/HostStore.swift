@@ -144,6 +144,28 @@ final class HostStore:ObservableObject {
         plan.appearance=state.appearances?[i.id];plan.legacyPackageID=state.legacyIdentity?[i.id]?.packageID;plan.weatherStation=state.weatherStations?[i.id]
         return applyingSavedBackground ? plan.withDesktopBackground(plan.appearance?.background):plan
     }
+    // Editor-only hypothetical value. Compile from a copied local record
+    // and the identical current globals/component/work/appearance inputs.
+    // No writes, repository mutation, bridge delivery or network requests.
+    func previewRenderPlan(for instanceID:UUID,parameterID:String,value:ParameterValue?)->RenderPlan?{
+        guard var draft=state.instance(instanceID),let p=state.package(draft.packageID),
+              let definition=(p.parameters+draft.customDefinitions).first(where:{$0.id==parameterID}) else{return nil}
+        do{
+            if let value{
+                try SchemaValidator.value(value,definition:definition)
+                draft.overrides[parameterID]=value
+            }else{
+                draft.overrides.removeValue(forKey:parameterID)
+            }
+            var plan=try WidgetCompiler.compile(package:p,instance:draft,globals:state.effectiveGlobals(for:p),
+                component:state.componentValues[p.id] ?? [:],revision:max(1,draft.revision),publicationID:draft.id,
+                createdAt:Date(timeIntervalSinceReferenceDate:0),workProfile:state.instanceWorkProfiles?[draft.id] ?? state.sharedWorkProfile,
+                monthlyPay:state.privateMonthlyPay?[draft.id],workDate:Date())
+            plan.appearance=state.appearances?[draft.id];plan.legacyPackageID=state.legacyIdentity?[draft.id]?.packageID
+            plan.weatherStation=state.weatherStations?[draft.id]
+            return plan.withDesktopBackground(plan.appearance?.background)
+        }catch{return nil}
+    }
     func importPackage(_ p:ComponentPackage)throws{
         try SchemaValidator.package(p)
         guard !BuiltinCatalog.isReservedPackage(p.id) else{throw HostError.conflict("内置组件身份不可导入覆盖，请复制为独立组件")}

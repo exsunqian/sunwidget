@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0 (Build 40) — App interaction polish candidate
+
+- Keep one unified library and the real small/medium ratios on a single scale. Improve continuous card depth, center settling, native Liquid Glass dock feedback, and accidental-delete protection. Add ephemeral App-only S/M/L reference viewing; never change an installed widget's actual family or create another component.
+- Use native artwork zoom only in the fixed grid; the carousel retains the stable original real-art button and native push because the first combined simulator run exposed a failed center tap with the separated zoom source. Reduced Motion preserves accessible system navigation. Drag-delete still requires the named confirmation; a successful deletion focuses a surviving neighbor. Do not alter user state until a real save/confirmation.
+- In the existing editor, use a fixed live draft preview and explicit reference size, original supported material choices, real animal art and motion choices, preset/custom colors, and local confirmation/error feedback. Component parameter previews compile from a validated copy of the resolved record; unsaved edits neither persist nor publish. Keep actual desktop refresh distinct from local save.
+- Shared App-only motion tokens use bounded springs and discrete haptics, disable optional depth and scaling when Reduce Motion is enabled, and never add a polling loop or alter widget timer/font animation. Real iPhone haptics, true wallpaper glass, device refresh and frame rate require separate acceptance.
+- Independent candidate on top of reviewed Build39, not a release or main-branch merge. QA results and limitations are recorded separately.
+
+
 ## 0.7.0 (Build 39) — plush companion repair candidate
 - Register independently reviewed Dragon and Goat salary events (eight preserved complete poses each). Repairs use only reviewed existing cel sources: Dragon fading reward edge, Goat soft alpha cleanup and common whole-series registration; zero newly drawn animal poses. Register existing, independently reviewed eight Snake neck-reach cels as explicit generic attention/exploration preview; never walking, blinking or automatic work/weather. Zero newly drawn animal poses. The original 13 approved new sequences and all 29 earlier native files remain byte-identical.
 - Dragon runtime only: preserve all RGB/visible alpha>=8 pixels, suppress alpha 1–7 distant matte noise; measured foot and full-stage bounds restored without changing any source cel or shared renderer.

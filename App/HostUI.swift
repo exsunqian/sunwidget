@@ -53,6 +53,30 @@ private func chineseType(_ t: ParameterType) -> String {
 }
 private let hostAccent = Color(red:0.13,green:0.37,blue:0.58)
 
+// Shared App-only motion language. Reduce Motion disables our optional
+// depth/scale/glide and feedback; system navigation/accessibility remains native.
+// No WidgetKit animations, draw/capture loops, global implicit transactions, or
+// per-scroll haptics here. Call feedback only on a confirmed discrete action.
+enum AppMotion {
+    static func selection(_ reduced:Bool)->Animation? {
+        reduced ? nil : .smooth(duration:0.26,extraBounce:0.03)
+    }
+    static func navigation(_ reduced:Bool)->Animation? {
+        reduced ? nil : .spring(response:0.44,dampingFraction:0.86,blendDuration:0.08)
+    }
+    static func press(_ reduced:Bool)->Animation? {
+        reduced ? nil : .easeOut(duration:0.13)
+    }
+    static func release(_ reduced:Bool)->Animation? {
+        reduced ? nil : .spring(response:0.32,dampingFraction:0.84)
+    }
+    @MainActor static func feedback(_ reduced:Bool,_ style:UIImpactFeedbackGenerator.FeedbackStyle = .light) {
+        guard !reduced else{return}
+        UIImpactFeedbackGenerator(style:style).impactOccurred()
+    }
+}
+
+
 private struct HostPageTitle: View {
     let title:String
     let subtitle:String
@@ -88,6 +112,7 @@ struct HostCompositionSample:View {
     var material:DesktopMaterial = .ordinary
     var customSurface:Bool = false
     var forceStill:Bool = false
+    var refreshWeather:Bool = true
     @ObservedObject private var weather=HostWeatherPreview.shared
     var body:some View{
         let w=logicalSize.width,h=logicalSize.height
@@ -110,12 +135,81 @@ struct HostCompositionSample:View {
             .frame(maxWidth:w)
             .clipped()
             .allowsHitTesting(false)
-            .task(id:plan.weatherStation){
-                if let station=plan.weatherStation{await weather.refresh(station)}
+            .task(id:refreshWeather ? plan.weatherStation:nil){
+                if refreshWeather,let station=plan.weatherStation{await weather.refresh(station)}
             }
     }
 }
 private func hostSampleSize(wide:Bool)->CGSize{CGSize(width:wide ? 338:158,height:158)}
+
+/// An App-only viewing size. Packages don't declare a desktop WidgetKit
+/// family; "designed" therefore preserves the original square/wide inference.
+/// Explicit S/M/L is a temporary inspection canvas, never a deployed size.
+private enum LibraryPreviewFamily:String,CaseIterable,Identifiable,Hashable{
+    case designed,small,medium,large
+    var id:Self{self}
+    var title:String{switch self{
+        case .designed:"按设计尺寸"
+        case .small:"小号"
+        case .medium:"中号"
+        case .large:"大号"
+    }}
+    func logicalSize(wide:Bool)->CGSize{switch self{
+        case .designed:hostSampleSize(wide:wide)
+        case .small:CGSize(width:158,height:158)
+        case .medium:CGSize(width:338,height:158)
+        case .large:CGSize(width:338,height:354)
+    }}
+}
+
+// BEGIN_LIBRARY_MOTION_GEOMETRY
+/// The presentation is driven by measured physical displacement, not scroll
+/// index changes or springing each gesture event. This pure math is tested
+/// against different families, viewports, cancellation and Reduce Motion.
+private enum LibraryMotionGeometry {
+    struct Transform {
+        let scale:CGFloat
+        let yaw:Double
+        let x:CGFloat
+        let y:CGFloat
+        let opacity:Double
+    }
+    static func magnification(viewport:CGSize,maximumLogicalHeight:CGFloat)->CGFloat{
+        max(0.40,min(viewport.width*0.88/338,500/338,viewport.height*0.48/max(158,maximumLogicalHeight)))
+    }
+    static func slotWidth(viewportWidth:CGFloat,reduced:Bool)->CGFloat{
+        max(150,min(420,viewportWidth*(reduced ? 0.62:0.76)))
+    }
+    static func transform(raw:CGFloat,stride:CGFloat,artWidth:CGFloat,
+                          neighboringWidth:CGFloat,viewportWidth:CGFloat,reduced:Bool)->Transform{
+        // Accessible mode is a plain scroll: no parallax, perspective or
+        // scale, including no hidden center-compression translation.
+        guard !reduced else{return Transform(scale:1,yaw:0,x:0,y:0,opacity:1)}
+        let distance=max(-1.25,min(1.25,raw))
+        let progress=min(1,abs(distance))
+        let projected=artWidth*0.86*0.961
+        // A medium center nearly fills the viewport. Let its neighbor just
+        // peek behind it; avoid crushing the smaller card or rotating it 43°.
+        let overlap=min(24,max(0,(neighboringWidth-viewportWidth*0.64)*0.24))
+        let desired=neighboringWidth/2+projected/2+8-overlap
+        let inward=max(0,stride-desired)
+        return Transform(scale:1-0.14*progress,
+                         yaw:-Double(distance.sign == .minus ? -progress:progress)*16,
+                         x:-distance*inward,y:progress*12,opacity:1-0.10*Double(progress))
+    }
+    static func focusAfterDeletion(removed:UUID,previous:UUID?,old:[UUID],remaining:[UUID])->UUID?{
+        if let previous,remaining.contains(previous){return previous}
+        guard !remaining.isEmpty else{return nil}
+        if let index=old.firstIndex(of:removed){
+            // Prefer the next surviving card by old order, then the former
+            // left neighbor. Filtering/sorting can change on deletion.
+            if index+1<old.count,let next=old[(index+1)...].first(where:remaining.contains){return next}
+            if index>0,let prior=old[..<index].reversed().first(where:remaining.contains){return prior}
+        }
+        return remaining.first
+    }
+}
+// END_LIBRARY_MOTION_GEOMETRY
 private enum LibraryFilter:String,CaseIterable,Identifiable {
     case all,small,medium
     var id:String{rawValue}
@@ -223,6 +317,10 @@ struct HostUI: View {
                 .tabItem { Label("设置",systemImage:"gearshape") }.tag(HostTab.settings)
         }
         .tint(hostAccent)
+        // Keep the system's compact, continuously selecting Liquid Glass
+        // tab bar; no duplicate custom dock and no global view animation.
+        .tabBarMinimizeBehavior(.never)
+        .onChange(of:tab){_,_ in AppMotion.feedback(reducedMotion)}
         .onOpenURL{url in
             guard url.scheme==ProcessIdentity.hostBundleID,url.host=="component",let id=UUID(uuidString:String(url.path.dropFirst())),store.instances.contains(where:{$0.id==id}) else{return}
             openedComponent=id;linkPresented=true
@@ -263,7 +361,7 @@ private struct LibraryHoldDrag:UIViewRepresentable{
         surface.isAccessibilityElement=false
         surface.accessibilityElementsHidden=true
         let hold=UILongPressGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.hold(_:)))
-        hold.minimumPressDuration=0.38;hold.allowableMovement=10
+        hold.minimumPressDuration=0.38;hold.allowableMovement=10 // pan wins if movement starts before the hold
         hold.numberOfTouchesRequired=1
         hold.cancelsTouchesInView=true
         let tap=UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.tap(_:)))
@@ -291,6 +389,11 @@ private struct LibraryHoldDrag:UIViewRepresentable{
 private struct LibraryDeckMount:Equatable{
     let epoch:UUID
     let order:[UUID]
+    let preview:LibraryPreviewFamily
+}
+private struct LibraryDeckIdentity:Hashable{
+    let order:[UUID]
+    let preview:LibraryPreviewFamily
 }
 private struct LibraryDeleteDrag {
     let id:UUID
@@ -300,6 +403,8 @@ private struct LibraryDeleteDrag {
     let filter:LibraryFilter
     let sort:LibrarySort
     let search:String
+    let preview:LibraryPreviewFamily
+    let logicalSize:CGSize
     var point:CGPoint
     var overTarget:Bool
 }
@@ -320,6 +425,11 @@ private struct LibraryPage:View{
     // focus or interaction state back into this owner.
     @State private var activeDeckMount:LibraryDeckMount?
     @State private var openedPackageID:UUID?
+    // Only the optional grid has a stable, genuinely rendered zoom source.
+    // The scroll deck retains native push: physical touch takes priority.
+    @Namespace private var editZoom
+    @State private var zoomOpenID:UUID?
+    @State private var previewFamily:LibraryPreviewFamily = .designed
     @FocusState private var searching:Bool
     @State private var showAdd=["import","curated","themeGallery"].contains(SimulatorPreviewSelection.page)
     @State private var previewDetail=false
@@ -373,8 +483,8 @@ private struct LibraryPage:View{
         }
     }
     private var visibleIDs:[UUID]{visiblePackages.map(\.id)}
-    private var deckMounted:Bool{activeDeckMount?.order==visibleIDs}
-    private var transitionAnimation:Animation?{reducedMotion ? nil:.smooth(duration:0.30)}
+    private var deckMounted:Bool{activeDeckMount?.order==visibleIDs && activeDeckMount?.preview==previewFamily}
+    private var transitionAnimation:Animation?{AppMotion.selection(reducedMotion)}
     private func normalizeFocus(){
         let ids=visibleIDs
         if let centeredID,ids.contains(centeredID){return}
@@ -393,12 +503,19 @@ private struct LibraryPage:View{
     private func prepareFlowNavigation(){
         guard dragging==nil,libraryDialogIdle else{return}
         searching=false
+        zoomOpenID=nil
         deckMoving=true
     }
     private func open(_ p:ComponentPackage){
         guard dragging==nil,libraryDialogIdle,visibleIDs.contains(p.id),
               store.package(for:p.id) != nil,grid || (deckMounted && !deckMoving && centeredID==p.id) else{return}
         searching=false
+        // The continuous deck always uses the reliable system push. Zoom
+        // is reserved for the grid's real, untransformed artwork.
+        let hasArtwork=store.instances.first(where:{$0.packageID==p.id})
+            .flatMap{store.renderPlan(for:$0.id)} != nil
+        zoomOpenID = grid && !reducedMotion && previewFamily == .designed && hasArtwork ? p.id:nil
+        AppMotion.feedback(reducedMotion)
         openedPackageID=p.id
     }
     private var focusedStyle:LibraryEdition?{
@@ -417,7 +534,7 @@ private struct LibraryPage:View{
                width:max(0,viewport.width-36),height:68)
     }
     private func dismissDrag(){
-        withAnimation(reducedMotion ? nil:.easeOut(duration:0.16)){dragging=nil}
+        withAnimation(AppMotion.release(reducedMotion)){dragging=nil}
     }
     private func actionTarget(_ p:ComponentPackage,featured:Bool)->ComponentPackage?{
         // Carousel callers also verify the actual physical center in the
@@ -440,11 +557,19 @@ private struct LibraryPage:View{
               live.id==p.id,live.name==p.name else{
             store.error="组件已变化或不可删除，请返回组件库重新确认。";return
         }
+        let oldOrder=visibleIDs,previous=centeredID
         do{
             try store.deletePackage(live.id)
+            // Commit only after the existing tombstone/deletion succeeded.
+            // A failed send retains the original component and focus.
+            let remaining=visibleIDs
+            zoomOpenID=nil
+            centeredID=LibraryMotionGeometry.focusAfterDeletion(removed:live.id,previous:previous,old:oldOrder,remaining:remaining)
+            deckMoving = !grid && !remaining.isEmpty
+            if let mount=activeDeckMount,mount.order != remaining{activeDeckMount=nil}
             noticeCreatedID=nil
             notice="已删除「"+live.name+"」。"
-            normalizeFocus()
+            AppMotion.feedback(reducedMotion,.medium)
         }catch{store.error=error.localizedDescription}
     }
     private func askReset(_ p:ComponentPackage){
@@ -463,6 +588,7 @@ private struct LibraryPage:View{
         // cannot race a delayed SwiftUI onChange cancellation callback.
         libraryDialogIdle && !grid && deckMounted && !deckMoving && centeredID==drag.id &&
         visibleIDs==drag.order && filter==drag.filter && sort==drag.sort && search==drag.search &&
+        previewFamily==drag.preview &&
         !store.isFeatured(packageID:drag.id) && store.package(for:drag.id)?.name==drag.name
     }
     private func handleDrag(_ p:ComponentPackage,event:LibraryDragEvent,viewport:CGRect){
@@ -473,16 +599,18 @@ private struct LibraryPage:View{
                   visibleIDs.contains(p.id),!store.isFeatured(packageID:p.id),
                   let live=store.package(for:p.id) else{return}
             searching=false
-            UIImpactFeedbackGenerator(style:.medium).impactOccurred()
-            withAnimation(reducedMotion ? nil:.easeOut(duration:0.18)){
+            zoomOpenID=nil
+            AppMotion.feedback(reducedMotion)
+            withAnimation(AppMotion.press(reducedMotion)){
                 dragging=LibraryDeleteDrag(id:live.id,name:live.name,order:visibleIDs,
-                    filter:filter,sort:sort,search:search,point:point,overTarget:false)
+                    filter:filter,sort:sort,search:search,preview:previewFamily,
+                    logicalSize:previewFamily.logicalSize(wide:isWidePackage(live)),point:point,overTarget:false)
             }
         case .moved(let point):
             guard var current=dragging,current.id==p.id else{return}
             guard validDrag(current) else{dismissDrag();return}
             let over=target.contains(point)
-            if over != current.overTarget{UISelectionFeedbackGenerator().selectionChanged()}
+            if over != current.overTarget, !reducedMotion{UISelectionFeedbackGenerator().selectionChanged()}
             current.point=point;current.overTarget=over
             // Keep the preview directly under the gesture without spring
             // lag or interpolation. Only hover state has a visual accent.
@@ -500,9 +628,11 @@ private struct LibraryPage:View{
         if let drag=dragging,let p=store.package(for:drag.id){
             let target=deleteTarget(viewport)
             let local=CGPoint(x:drag.point.x-viewport.minX,y:drag.point.y-viewport.minY)
-            let pitch:CGFloat=136/338
-            let w=(isWidePackage(p) ? 338:158)*pitch
-            let h:CGFloat=158*pitch
+            // Lift a readable snapshot of the real selected family, not
+            // a tiny square substitute; the ghost never mutates its plan.
+            let pitch=min(0.68,max(0.40,(viewport.width-56)/338*0.82))
+            let w=drag.logicalSize.width*pitch
+            let h=drag.logicalSize.height*pitch
             let ink=drag.overTarget ? Color.white:Color.red
             ZStack{
                 // The destination is intentionally in the visible safe
@@ -520,11 +650,12 @@ private struct LibraryPage:View{
                     .overlay{RoundedRectangle(cornerRadius:22).strokeBorder(Color.red.opacity(drag.overTarget ? 0:0.45),style:StrokeStyle(lineWidth:1.5,dash:[5,4]))}
                     .shadow(color:.black.opacity(0.13),radius:12,y:4)
                     .position(x:target.midX-viewport.minX,y:target.midY-viewport.minY)
-                    .animation(reducedMotion ? nil:.easeOut(duration:0.16),value:drag.overTarget)
+                    .animation(AppMotion.press(reducedMotion),value:drag.overTarget)
                     .accessibilityIdentifier("library.deleteTarget")
                 // The lifted, genuine still preview retains its own family
                 // ratio. No new shell and no mutable render/publication.
-                LibraryFlowArtwork(store:store,package:p,squareWidth:158*pitch,wideWidth:338*pitch)
+                LibraryFlowArtwork(store:store,package:p,logicalSize:drag.logicalSize,
+                                   artSize:CGSize(width:w,height:h),refreshWeather:false)
                     .equatable().frame(width:w,height:h)
                     .opacity(drag.overTarget ? 0.85:1)
                     .shadow(color:.black.opacity(0.24),radius:11,y:7)
@@ -565,9 +696,18 @@ private struct LibraryPage:View{
                         }
                     }.padding(.horizontal,18).padding(.top,grid ? 12:3).padding(.bottom,grid ? 90:28)
                 }.scrollDismissesKeyboard(.interactively)
-                    .onChange(of:filter){_,_ in if dragging != nil{dismissDrag()};normalizeFocus();proxy.scrollTo(top,anchor:.top)}
-                    .onChange(of:sort){_,_ in if dragging != nil{dismissDrag()};normalizeFocus();proxy.scrollTo(top,anchor:.top)}
-                    .onChange(of:search){_,_ in if dragging != nil{dismissDrag()};normalizeFocus();proxy.scrollTo(top,anchor:.top)}
+                    .onChange(of:filter){_,_ in if dragging != nil{dismissDrag()};zoomOpenID=nil;normalizeFocus();proxy.scrollTo(top,anchor:.top)}
+                    .onChange(of:sort){_,_ in if dragging != nil{dismissDrag()};zoomOpenID=nil;normalizeFocus();proxy.scrollTo(top,anchor:.top)}
+                    .onChange(of:search){_,_ in if dragging != nil{dismissDrag()};zoomOpenID=nil;normalizeFocus();proxy.scrollTo(top,anchor:.top)}
+                    .onChange(of:previewFamily){_,_ in
+                        if dragging != nil{dismissDrag()};zoomOpenID=nil
+                        // Don't invalidate a newly mounted epoch if SwiftUI
+                        // installs the new preview before this callback.
+                        if let mount=activeDeckMount,mount.preview != previewFamily{
+                            activeDeckMount=nil;deckMoving = !grid && !visibleIDs.isEmpty
+                        }else if activeDeckMount==nil{deckMoving = !grid && !visibleIDs.isEmpty}
+                        normalizeFocus()
+                    }
                     .onChange(of:visibleIDs){_,_ in normalizeFocus()}
             }
         }
@@ -577,12 +717,13 @@ private struct LibraryPage:View{
         .onChange(of:scenePhase){_,phase in if phase != .active{dismissDrag()}}
         .onChange(of:store.packages.map(\.id)){_,ids in
             if let id=noticeCreatedID,!ids.contains(id){notice=nil;noticeCreatedID=nil}
+            if let id=zoomOpenID,!ids.contains(id){zoomOpenID=nil}
         }
         .onChange(of:visibleIDs){_,ids in
             if dragging != nil{dismissDrag()}
             // Ignore the old mounting if the new view has not installed
             // its matching epoch yet. Don't invalidate an already new mount.
-            if let mount=activeDeckMount,mount.order != ids{
+            if let mount=activeDeckMount,mount.order != ids || mount.preview != previewFamily{
                 activeDeckMount=nil;deckMoving = !grid && !ids.isEmpty
             }
         }
@@ -627,15 +768,16 @@ private struct LibraryPage:View{
     private var header:some View{
         VStack(alignment:.leading,spacing:12){
             HStack(alignment:.center,spacing:8){
-                HostPageTitle(title:"组件库",subtitle:shelfCount)
+                HostPageTitle(title:"组件库",subtitle:shelfCount + (previewFamily == .designed ? "":" · "+previewFamily.title+"预览"))
                 Button{
                     guard dragging==nil,libraryDialogIdle else{return}
                     searching=false
+                    zoomOpenID=nil
                     withAnimation(transitionAnimation){
                         grid.toggle()
-                        if !grid{centeredID=visibleIDs.first}
                         normalizeFocus();deckMoving = !grid && !visibleIDs.isEmpty
                     }
+                    AppMotion.feedback(reducedMotion)
                 }label:{
                     Image(systemName:grid ? "rectangle.on.rectangle.angled":"square.grid.2x2")
                         .font(.body.weight(.medium)).foregroundStyle(shelfControlInk).frame(width:24,height:24)
@@ -672,20 +814,37 @@ private struct LibraryPage:View{
     }
     private var sizeMenu:some View{
         Menu{
-            ForEach(LibraryFilter.allCases){f in
-                Button{
-                    guard dragging==nil,libraryDialogIdle else{return}
-                    searching=false;withAnimation(transitionAnimation){filter=f}
-                }label:{
-                    if filter==f{Label(f.title,systemImage:"checkmark")}
-                    else{Text(f.title)}
+            Section("筛选组件"){
+                ForEach(LibraryFilter.allCases){f in
+                    Button{
+                        guard dragging==nil,libraryDialogIdle else{return}
+                        searching=false;withAnimation(transitionAnimation){filter=f}
+                    }label:{
+                        if filter==f{Label(f.title,systemImage:"checkmark")}
+                        else{Text(f.title)}
+                    }
+                }
+            }
+            Section("临时预览尺寸"){
+                ForEach(LibraryPreviewFamily.allCases){family in
+                    Button{
+                        guard dragging==nil,libraryDialogIdle else{return}
+                        searching=false;zoomOpenID=nil
+                        withAnimation(transitionAnimation){previewFamily=family}
+                        AppMotion.feedback(reducedMotion)
+                    }label:{
+                        if family==previewFamily{Label(family.title,systemImage:"checkmark")}
+                        else{Text(family.title)}
+                    }.accessibilityIdentifier("library.previewSize."+family.rawValue)
                 }
             }
         }label:{
-            Image(systemName:filter == .all ? "line.3.horizontal.decrease":"line.3.horizontal.decrease.circle.fill")
+            Image(systemName:filter == .all && previewFamily == .designed ? "line.3.horizontal.decrease":"line.3.horizontal.decrease.circle.fill")
                 .font(.subheadline.weight(.medium)).foregroundStyle(shelfControlInk).frame(width:21,height:21)
         }.buttonStyle(.glass).controlSize(.small).frame(minWidth:44,minHeight:44)
             .accessibilityLabel("组件尺寸").accessibilityValue(filter.title)
+            .accessibilityHint(previewFamily.title+"预览；可筛选或调整临时预览尺寸")
+            .accessibilityIdentifier("library.sizeMenu")
     }
     private var sortMenu:some View{
         Menu{
@@ -719,7 +878,9 @@ private struct LibraryPage:View{
                         guard dragging==nil,libraryDialogIdle else{return}
                         centeredID=p.id;open(p)
                     }label:{
-                        LibraryBareCard(store:store,package:p,width:156,height:148,selected:false,focused:true,compact:true)
+                        LibraryBareCard(store:store,package:p,width:156,height:previewFamily == .large ? 211:148,
+                                        selected:false,focused:true,compact:true,previewFamily:previewFamily,
+                                        zoomNamespace:!reducedMotion && previewFamily == .designed ? editZoom:nil)
                             .accessibilityHidden(true)
                     }.buttonStyle(.plain)
                         .accessibilityElement(children:.ignore).accessibilityLabel(p.name)
@@ -742,26 +903,26 @@ private struct LibraryPage:View{
                 }
             }.padding(.top,10).transition(reducedMotion ? .identity:.opacity)
         }else{
-            let order=packages.map(\.id)
-            LibraryCoverFlow(store:store,packages:packages,
+            let order=packages.map(\.id),family=previewFamily
+            LibraryCoverFlow(store:store,packages:packages,previewFamily:family,
                              selection:Binding(get:{centeredID},set:{id in
-                                guard visibleIDs==order,activeDeckMount?.order==order else{return}
+                                guard visibleIDs==order,previewFamily==family,activeDeckMount?.order==order,activeDeckMount?.preview==family else{return}
                                 centeredID=id
                              }),
                              moving:Binding(get:{deckMoving},set:{value in
-                                guard visibleIDs==order else{return}
+                                guard visibleIDs==order,previewFamily==family else{return}
                                 deckMoving=value
                              }),
                              activeMount:Binding(get:{activeDeckMount},set:{next in
-                                guard visibleIDs==order else{return}
-                                if let next, next.order != order{return}
-                                if next==nil,activeDeckMount?.order != order{return}
+                                guard visibleIDs==order,previewFamily==family else{return}
+                                if let next,next.order != order || next.preview != family{return}
+                                if next==nil, activeDeckMount?.order != order || activeDeckMount?.preview != family{return}
                                 activeDeckMount=next
                              }),
                              viewport:viewport.size,draggingID:dragging?.id,
                              onBeginNavigation:prepareFlowNavigation,onOpen:open,
                              onDrag:{p,event in handleDrag(p,event:event,viewport:viewport)},onDelete:askDelete,onReset:askReset)
-                .id(order)
+                .id(LibraryDeckIdentity(order:order,preview:family))
                 .padding(.horizontal,-18)
         }
     }
@@ -780,9 +941,14 @@ private struct LibraryPage:View{
         }
     }
     @ViewBuilder private func destination(_ p:ComponentPackage)->some View{
-        // Preserve the system push/pop animation; do not capture the
-        // transformed transparent cover-flow card as a zoom snapshot.
-        PackageDetailPage(store:store,packageID:p.id)
+        // Only the untransformed actual artwork, not a scroll layer or a
+        // transparent perspective composite, is a native zoom source.
+        if grid,!reducedMotion,zoomOpenID==p.id,previewFamily == .designed{
+            PackageDetailPage(store:store,packageID:p.id)
+                .navigationTransition(.zoom(sourceID:p.id,in:editZoom))
+        }else{
+            PackageDetailPage(store:store,packageID:p.id)
+        }
     }
 }
 
@@ -853,7 +1019,7 @@ private struct LibraryPagePaper:View{
                 .init(color:tint.opacity(dark ? 0.21:0.70*wash),location:0.37),
                 .init(color:accent.opacity(dark ? 0.10:0.12),location:0.70),
                 .init(color:.clear,location:1)],startPoint:.topTrailing,endPoint:.bottomLeading)
-        }.animation(reduce ? nil:.easeInOut(duration:0.4),value:edition?.paper)
+        }.animation(AppMotion.selection(reduce),value:edition?.paper)
             .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
@@ -920,6 +1086,7 @@ private struct LibrarySlotCenterPreference:PreferenceKey{
 private struct LibraryCoverFlow:View{
     @ObservedObject var store:HostStore
     let packages:[ComponentPackage]
+    let previewFamily:LibraryPreviewFamily
     @Binding var selection:UUID?
     @Binding var moving:Bool
     @Binding var activeMount:LibraryDeckMount?
@@ -942,6 +1109,7 @@ private struct LibraryCoverFlow:View{
     @State private var requestedID:UUID?
     @State private var scrolling=false
     @State private var revealedTitleID:UUID?
+    @State private var userSelectionPending=false
 
     private struct Alignment:Equatable{
         let epoch:UUID
@@ -963,7 +1131,7 @@ private struct LibraryCoverFlow:View{
         let scrolling:Bool
     }
     private var mounted:Bool{
-        activeMount?.epoch==layoutEpoch && activeMount?.order==packages.map(\.id)
+        activeMount?.epoch==layoutEpoch && activeMount?.order==packages.map(\.id) && activeMount?.preview==previewFamily
     }
     private var alignment:Alignment{.init(epoch:layoutEpoch,selected:selection,physical:physicalID,requested:requestedID,scrolling:scrolling)}
     private var recoveryGate:RecoveryGate{.init(epoch:layoutEpoch,requested:requestedID,scrolling:scrolling)}
@@ -1004,8 +1172,8 @@ private struct LibraryCoverFlow:View{
         let epoch=UUID()
         var tx=Transaction(animation:nil);tx.disablesAnimations=true
         withTransaction(tx){
-            layoutEpoch=epoch;activeMount=LibraryDeckMount(epoch:epoch,order:order)
-            nearestID=nil;physicalID=nil;revealedTitleID=nil
+            layoutEpoch=epoch;activeMount=LibraryDeckMount(epoch:epoch,order:order,preview:previewFamily)
+            nearestID=nil;physicalID=nil;revealedTitleID=nil;userSelectionPending=false
             scrolling=false;requestedID=target;scrollID=target
             if selection != target{selection=target}
             moving=target != nil
@@ -1049,29 +1217,30 @@ private struct LibraryCoverFlow:View{
         let locked = !ready
         if moving != locked{moving=locked}
         if locked{hideTitle()}
+        else if physicalID==selection{userSelectionPending=false}
     }
 
-    // One true magnification for both native WidgetKit representative sizes.
-    // Small = 158x158, medium = 338x158, not two unrelated card widths.
-    // The medium is deliberately the limiting size (88% of an iPhone viewport).
+    // One true magnification for actual representative S/M/L dimensions.
+    // The default is the original design, preserving the S/M shared pitch.
+    private var maximumHeight:CGFloat{previewFamily.logicalSize(wide:true).height}
     private var previewScale:CGFloat{
-        let m=hostSampleSize(wide:true)
-        return max(0.40,min(viewport.width*0.88/m.width,500/m.width,viewport.height*0.48/m.height))
+        LibraryMotionGeometry.magnification(viewport:viewport,maximumLogicalHeight:maximumHeight)
     }
-    private var squareWidth:CGFloat{hostSampleSize(wide:false).width*previewScale}
-    private var wideWidth:CGFloat{hostSampleSize(wide:true).width*previewScale}
-    private var artHeight:CGFloat{hostSampleSize(wide:false).height*previewScale}
+    private var artHeight:CGFloat{maximumHeight*previewScale}
     // The invisible native slots retain a common stride for exact alignment;
     // the actual button and artwork use the genuine family size. Side cards
     // have continuous spatial compression so even a small neighbor is visible.
-    private var slotWidth:CGFloat{max(150,min(420,viewport.width*0.76))}
+    // Reduce Motion uses a slightly closer *static* slot stride so even
+    // a small neighbor remains visible without animated compression.
+    private var slotWidth:CGFloat{LibraryMotionGeometry.slotWidth(viewportWidth:viewport.width,reduced:reducedMotion)}
     private var slotSpacing:CGFloat{8}
     private var stride:CGFloat{slotWidth+slotSpacing}
     private var geometryHeight:CGFloat{artHeight+66}
     private var stageTint:Color{
-        guard let index,let row=store.instances.first(where:{$0.packageID==packages[index].id}) else{return hostAccent}
+        guard let selected=selection,let package=packages.first(where:{$0.id==selected}),
+              let row=store.instances.first(where:{$0.packageID==package.id}) else{return hostAccent}
         if let saved=store.appearance(for:row.id).background{return ThemeColor.color(saved)}
-        let spec=packages[index].template.background
+        let spec=package.template.background
         let resolved=spec.parameterID.flatMap{id in store.resolvedParameters(for:row.id).first(where:{$0.id==id})?.value.text}
         return ThemeColor.color(resolved ?? spec.fallback.text ?? "#DBEAF8")
     }
@@ -1080,16 +1249,10 @@ private struct LibraryCoverFlow:View{
         // Remove the old name before the first programmatic movement frame.
         hideTitle()
         onBeginNavigation()
-        requestedID=id
-        // Reserve the action lock before beginning the actual continuous
-        // scroll. The native scroll position remains our stable UUID binding.
-        if reducedMotion{
-            withAnimation(.linear(duration:0.20)){proxy.scrollTo(id,anchor:.center)}
-        }else{
-            withAnimation(.spring(response:0.64,dampingFraction:0.79,blendDuration:0.12)){
-                proxy.scrollTo(id,anchor:.center)
-            }
-        }
+        requestedID=id;userSelectionPending=true
+        // Direct native scroll motion and its velocity are retained. A side
+        // tap uses the same shared, light spring; accessible mode is instant.
+        withAnimation(AppMotion.navigation(reducedMotion)){proxy.scrollTo(id,anchor:.center)}
     }
     private func step(_ delta:Int,with proxy:ScrollViewProxy){
         guard let index else{return};let next=index+delta
@@ -1099,7 +1262,9 @@ private struct LibraryCoverFlow:View{
         let ids=packages.map(\.id)
         let width=slotWidth,stepWidth=stride,viewWidth=viewport.width
         let reduce=reducedMotion
-        let widths=packages.map{isWidePackage($0) ? wideWidth:squareWidth}
+        let logicalSizes=packages.map{previewFamily.logicalSize(wide:isWidePackage($0))}
+        let sizes=logicalSizes.map{CGSize(width:$0.width*previewScale,height:$0.height*previewScale)}
+        let widths=sizes.map(\.width)
         ScrollViewReader{scroll in
             VStack(spacing:9){
                 GeometryReader{stage in
@@ -1112,7 +1277,7 @@ private struct LibraryCoverFlow:View{
                         LazyHStack(spacing:slotSpacing){
                             ForEach(Array(packages.enumerated()),id:\.element.id){i,p in
                                 let centered=shownID==p.id
-                                let artWidth=widths[i]
+                                let artWidth=widths[i],artSize=sizes[i],logical=logicalSizes[i]
                                 let leftArtWidth=i>0 ? widths[i-1]:artWidth
                                 let rightArtWidth=i+1<widths.count ? widths[i+1]:artWidth
                                 ZStack{
@@ -1121,14 +1286,17 @@ private struct LibraryCoverFlow:View{
                                         if centered && ready && !moving{onOpen(p)}
                                         else{navigate(p.id,with:scroll)}
                                     }label:{
-                                        LibraryFlowArtwork(store:store,package:p,squareWidth:squareWidth,wideWidth:wideWidth)
-                                            .equatable()
-                                                            .accessibilityHidden(true)
+                                        // Restore the original real-artwork hit target.
+                                        // A clear-label/sibling snapshot failed real
+                                        // taps despite a correct center and AX state.
+                                        LibraryFlowArtwork(store:store,package:p,logicalSize:logical,artSize:artSize,
+                                                           refreshWeather:confirmedCenter(p))
+                                            .equatable().accessibilityHidden(true)
                                     }
                                     .buttonStyle(.plain)
                                     // Hit/accessibility bounds match the actual
                                     // family art rather than an invisible wide slot.
-                                    .frame(width:artWidth,height:artHeight)
+                                    .frame(width:artWidth,height:artSize.height)
                                     .contentShape(Rectangle())
                                     .accessibilityElement(children:.ignore)
                                     .accessibilityLabel(p.name)
@@ -1160,25 +1328,14 @@ private struct LibraryCoverFlow:View{
                                     }
                                     .opacity(draggingID==p.id ? 0.26:1)
                                     .visualEffect{content,geometry in
-                                        let center=geometry.frame(in:.global).midX
-                                        let raw=(center-stageMidX)/stepWidth
-                                        let d:CGFloat=max(-1.25,min(1.25,raw))
-                                        let t=reduce ? 0:min(1,abs(d))
-                                        // Keep adjacent true small cards in
-                                        // reach despite the medium-width
-                                        // scroll stride. Compress centers by
-                                        // the *actual* neighboring widths,
-                                        // not the selected discrete index.
-                                        let adjacent=d<0 ? rightArtWidth:leftArtWidth
-                                        let projected=artWidth*(reduce ? 1:0.56)
-                                        let desired=adjacent/2+projected*0.40+8
-                                        let inward=max(0,stepWidth-desired)
-                                        return content
-                                            .scaleEffect(1-0.24*t)
-                                            .rotation3DEffect(.degrees(reduce ? 0:-Double(d)*43),axis:(x:0,y:1,z:0),perspective:0.55)
-                                            .offset(x:-d*inward,y:t*21)
-                                            .brightness(-0.04*Double(t))
-                                            .saturation(1-0.06*Double(t))
+                                        let raw=(geometry.frame(in:.global).midX-stageMidX)/stepWidth
+                                        let adjacent=raw<0 ? rightArtWidth:leftArtWidth
+                                        let m=LibraryMotionGeometry.transform(raw:raw,stride:stepWidth,artWidth:artWidth,
+                                                                              neighboringWidth:adjacent,viewportWidth:viewWidth,reduced:reduce)
+                                        return content.scaleEffect(m.scale)
+                                            .rotation3DEffect(.degrees(m.yaw),axis:(x:0,y:1,z:0),perspective:0.45)
+                                            .offset(x:m.x,y:m.y)
+                                            .opacity(m.opacity)
                                     }
                                 }
                                 .frame(width:width,height:geometryHeight)
@@ -1206,7 +1363,9 @@ private struct LibraryCoverFlow:View{
                         guard mounted else{return}
                         // An intentional user swipe supersedes an in-flight
                         // programmatic target, not the physical proof gate.
-                        if phase == .interacting{requestedID=nil}
+                        if phase == .interacting{
+                            requestedID=nil;userSelectionPending=true;onBeginNavigation()
+                        }
                         scrolling=phase.isScrolling;updateInteraction()
                     }
                     .onChange(of:selection){_,_ in updateInteraction()}
@@ -1254,7 +1413,10 @@ private struct LibraryCoverFlow:View{
                         do{try await Task.sleep(nanoseconds:120_000_000)}catch{return}
                         guard !Task.isCancelled,mounted,snapGate==proof else{return}
                         requestedID=nearest;updateInteraction()
-                        scrollWithoutAnimation(nearest,with:scroll)
+                        // Native view-aligned scroll did not settle exactly.
+                        // Finish the tiny correction with the shared release
+                        // spring; Reduce Motion does not animate it.
+                        withAnimation(AppMotion.release(reduce)){scroll.scrollTo(nearest,anchor:.center)}
                     }
                     .task(id:alignment){
                         // Native scroll writes only scrollID. Publish focus
@@ -1265,8 +1427,11 @@ private struct LibraryCoverFlow:View{
                               actual != proof.selected,ids.contains(actual) else{return}
                         do{try await Task.sleep(nanoseconds:100_000_000)}catch{return}
                         guard !Task.isCancelled,mounted,alignment==proof,nearestID==actual else{return}
+                        let shouldFeedback=userSelectionPending
                         var tx=Transaction(animation:nil);tx.disablesAnimations=true
                         withTransaction(tx){selection=actual}
+                        userSelectionPending=false
+                        if shouldFeedback{AppMotion.feedback(reduce)}
                         updateInteraction()
                     }
                     .accessibilityIdentifier("library.deck")
@@ -1315,7 +1480,7 @@ private struct LibraryCoverFlow:View{
                         do{try await Task.sleep(nanoseconds:60_000_000)}catch{return}
                     }
                     guard !Task.isCancelled,titleGate.target==target else{return}
-                    withAnimation(reduce ? nil:.easeIn(duration:0.18)){revealedTitleID=target}
+                    withAnimation(AppMotion.press(reduce)){revealedTitleID=target}
                 }
 
                 Text(index.map{"\($0+1)/\(packages.count)"} ?? "–/\(packages.count)")
@@ -1354,7 +1519,7 @@ private struct LibraryCoverFlow:View{
                                        hostAccent.opacity(0.025),.clear],
                                center:.init(x:0.5,y:0.42),startRadius:8,
                                endRadius:min(viewWidth*0.58,geometryHeight*0.60))
-                    .animation(reduce ? nil:.easeInOut(duration:0.40),value:shownID)
+                    .animation(AppMotion.selection(reduce),value:selection)
             }
         }
     }
@@ -1367,23 +1532,22 @@ private struct LibraryCoverFlow:View{
 private struct LibraryFlowArtwork:View,Equatable{
     @ObservedObject var store:HostStore
     let package:ComponentPackage
-    let squareWidth:CGFloat
-    let wideWidth:CGFloat
+    let logicalSize:CGSize
+    let artSize:CGSize
+    var refreshWeather:Bool = false
     // The parent changes nearest/active geometry during a gesture. Equal
     // preview inputs do not need another full compile. The observed HostStore
     // still invalidates the view on real data changes, and HostCompositionSample
     // independently receives actual weather preview updates.
     nonisolated static func ==(lhs:Self,rhs:Self)->Bool{
-        lhs.package==rhs.package && lhs.squareWidth==rhs.squareWidth && lhs.wideWidth==rhs.wideWidth
+        lhs.package==rhs.package && lhs.logicalSize==rhs.logicalSize && lhs.artSize==rhs.artSize &&
+        lhs.refreshWeather==rhs.refreshWeather
     }
     var body:some View{
-        let wide=isWidePackage(package)
-        let logical=hostSampleSize(wide:wide)
-        let width=wide ? wideWidth:squareWidth
-        let artSize=CGSize(width:width,height:width*logical.height/logical.width)
         let plan=store.instances.first(where:{$0.packageID==package.id}).flatMap{store.renderPlan(for:$0.id)}
-        LibraryBareArtwork(plan:plan,wide:wide,box:artSize,
-                           featured:store.isFeatured(packageID:package.id),selected:true,compact:false)
+        LibraryBareArtwork(plan:plan,logicalSize:logicalSize,box:artSize,
+                           featured:store.isFeatured(packageID:package.id),selected:true,compact:false,
+                           refreshWeather:refreshWeather)
             .contentShape(Rectangle())
     }
 }
@@ -1397,19 +1561,21 @@ private struct LibraryBareCard:View{
     let selected:Bool
     let focused:Bool
     let compact:Bool
+    var previewFamily:LibraryPreviewFamily = .designed
+    var zoomNamespace:Namespace.ID? = nil
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     private var row:InstanceRecord?{store.instances.first(where:{$0.packageID==package.id})}
     var body:some View{
-        let wide=isWidePackage(package)
-        let logical=hostSampleSize(wide:wide)
+        let logical=previewFamily.logicalSize(wide:isWidePackage(package))
         // The optional grid also must not repeat the old near-equal-width
         // family mistake. Limit its medium thumbnail and use the same scale
         // for both native representative sizes.
         let scale=(width-4)/hostSampleSize(wide:true).width
         let artSize=CGSize(width:logical.width*scale,height:logical.height*scale)
         VStack(spacing:compact ? 7:13){
-            LibraryBareArtwork(plan:row.flatMap{store.renderPlan(for:$0.id)},wide:wide,box:artSize,
-                               featured:store.isFeatured(packageID:package.id),selected:selected,compact:compact)
+            LibraryBareArtwork(plan:row.flatMap{store.renderPlan(for:$0.id)},logicalSize:logical,box:artSize,
+                               featured:store.isFeatured(packageID:package.id),selected:selected,compact:compact,
+                               refreshWeather:false,zoomNamespace:zoomNamespace,zoomID:package.id)
             VStack(spacing:5){
                 Text(package.name)
                     .font(.custom("PingFangSC-Regular",size:compact ? 14:20,relativeTo:compact ? .subheadline:.title3))
@@ -1427,7 +1593,7 @@ private struct LibraryBareCard:View{
         }.frame(width:width)
             .contentShape(Rectangle())
             .frame(width:width,height:height)
-            .animation(reducedMotion ? nil:.smooth(duration:0.30,extraBounce:0.06),value:selected)
+            .animation(AppMotion.selection(reducedMotion),value:selected)
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 }
@@ -1452,19 +1618,22 @@ private struct LibraryCornerTag:View{
 /// cue apart from the Cover Flow transform and the soft stage light.
 private struct LibraryBareArtwork:View{
     let plan:RenderPlan?
-    let wide:Bool
+    let logicalSize:CGSize
     let box:CGSize
     let featured:Bool
     let selected:Bool
     let compact:Bool
-    var body:some View{
-        let logical=hostSampleSize(wide:wide)
+    var refreshWeather:Bool = false
+    var zoomNamespace:Namespace.ID? = nil
+    var zoomID:UUID? = nil
+    @ViewBuilder var body:some View{
+        let logical=logicalSize
         let scale=min(box.width/logical.width,box.height/logical.height)
         let radius=24*scale
         let viewSize=CGSize(width:logical.width*scale,height:logical.height*scale)
-        Group{
+        let art=Group{
             if let plan{
-                HostCompositionSample(plan:plan,logicalSize:logical,forceStill:true)
+                HostCompositionSample(plan:plan,logicalSize:logical,forceStill:true,refreshWeather:refreshWeather)
                     .frame(width:logical.width,height:logical.height)
                     .scaleEffect(scale)
                     .frame(width:viewSize.width,height:viewSize.height)
@@ -1484,6 +1653,9 @@ private struct LibraryBareArtwork:View{
         .clipShape(RoundedRectangle(cornerRadius:radius,style:.continuous))
         .shadow(color:.black.opacity(selected ? 0.19:0.08),radius:selected ? 18:6,x:0,y:selected ? 13:5)
         .accessibilityHidden(true).allowsHitTesting(false)
+        if let zoomNamespace,let zoomID,plan != nil{
+            art.matchedTransitionSource(id:zoomID,in:zoomNamespace)
+        }else{art}
     }
 }
 
@@ -2090,7 +2262,7 @@ private struct ParameterCenterPage: View {
         .sheet(item:$userGlobalSheet){route in
             UserGlobalSheet(store:store,entry:route.entry)
         }
-        .sheet(item:$edit){r in ParameterEditSheet(request:r,onSave:{v in try save(r,v)},onReset:r.hasOverride ? {try save(r,nil)}:nil)}
+        .sheet(item:$edit){r in ParameterEditSheet(request:r,onSave:{v in try save(r,v)},onReset:r.hasOverride ? {try save(r,nil)}:nil,store:store,previewInstanceID:previewInstance(for:r))}
         .sheet(isPresented:$custom){if let id=chosenInstance {CustomParameterSheet{d in try store.addCustomParameter(instanceID:id,definition:d)}}}
         .sheet(item:$workTarget){WorkSettingsSheet(store:store,target:$0)}
         .sheet(isPresented:$renamePackage){if let id=chosenPackage,let p=store.package(for:id){NameSheet(title:"修改组件名称",initial:p.name,help:NameSheet.componentHelp){n in try store.renamePackage(id,name:n)}}}
@@ -2204,6 +2376,13 @@ private struct ParameterCenterPage: View {
                 Text("自定义参数仅在声明式模板明确引用时生效，不会自动执行代码或申请权限。").font(.footnote).foregroundStyle(.secondary)
             }
         }else{empty("暂无组件")}
+    }
+    private func previewInstance(for request:EditRequest)->UUID?{
+        switch request.scope{
+        case .global:return nil
+        case .component:return request.ownerID.flatMap{id in store.instances.first(where:{$0.packageID==id})?.id}
+        case .instance:return request.ownerID
+        }
     }
     private func save(_ r:EditRequest,_ v:ParameterValue?)throws {
         switch r.scope {
@@ -2335,6 +2514,7 @@ private func valuePlaceholder(_ t:ParameterType)->String {
 /// Native typed value controls; exact text remains editable and the schema
 /// validator is authoritative. Stepper never coerces a valid 0 or false.
 private struct TypedValueInput: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
     let type: ParameterType
     @Binding var text: String
     @Binding var flag: Bool
@@ -2371,13 +2551,13 @@ private struct TypedValueInput: View {
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:55),spacing:8)],spacing:10){
                     ForEach(presets,id:\.1){item in
                         let chosen=text.uppercased()==item.1
-                        Button{text=item.1}label:{VStack(spacing:4){
+                        Button{if text.uppercased() != item.1{AppMotion.feedback(reduced);text=item.1}}label:{VStack(spacing:4){
                             ZStack{Circle().fill(colorFromHex(item.1) ?? .clear).frame(width:36,height:36)
                                 .overlay{Circle().strokeBorder(Color.primary.opacity(0.13),lineWidth:1)}
                                 if chosen{Image(systemName:"checkmark.circle.fill").font(.system(size:17,weight:.medium)).symbolRenderingMode(.palette).foregroundStyle(Color.white,hostAccent).offset(x:12,y:12)}
                             }.frame(width:44,height:44)
                             Text(item.0).font(.caption2).foregroundStyle(.secondary)
-                        }.frame(maxWidth:.infinity)}.buttonStyle(.plain).accessibilityLabel(item.0+" "+item.1).accessibilityAddTraits(chosen ? .isSelected:[])
+                        }.frame(maxWidth:.infinity)}.buttonStyle(AppEditorPressStyle()).animation(AppMotion.selection(reduced),value:chosen).accessibilityLabel(item.0+" "+item.1).accessibilityAddTraits(chosen ? .isSelected:[])
                     }
                 }
                 Divider()
@@ -2416,47 +2596,93 @@ private struct TypedValueInput: View {
     }
 }
 
+@MainActor
 private struct ParameterEditSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduced
     let request:EditRequest
     let onSave:(ParameterValue)throws->Void
     let onReset:(()throws->Void)?
+    let store:HostStore?
+    let previewInstanceID:UUID?
+    let onSaved:(()->Void)?
     @State private var text:String
     @State private var flag:Bool
     @State private var message:String?
-    init(request:EditRequest,onSave:@escaping(ParameterValue)throws->Void,onReset:(()throws->Void)?) {
+    @State private var previewSize:AppEditorPreviewSize
+    @State private var sheetDetent:PresentationDetent
+    init(request:EditRequest,onSave:@escaping(ParameterValue)throws->Void,onReset:(()throws->Void)?,
+         store:HostStore?=nil,previewInstanceID:UUID?=nil,onSaved:(()->Void)?=nil) {
         self.request=request;self.onSave=onSave;self.onReset=onReset
+        self.store=store;self.previewInstanceID=previewInstanceID;self.onSaved=onSaved
         _text=State(initialValue:request.value.text ?? request.value.number.map{String($0)} ?? request.value.display)
         _flag=State(initialValue:request.value.bool ?? false)
+        _sheetDetent=State(initialValue:(previewInstanceID != nil || request.definition.type == .color) ? .large:.medium)
+        let package=previewInstanceID.flatMap{id in store?.instances.first(where:{$0.id==id})}.flatMap{store?.package(for:$0.packageID)}
+        _previewSize=State(initialValue:package.map(isWidePackage)==true ? .medium:.small)
+    }
+    private var draftValue:ParameterValue?{try? editedValue(request.definition.type,text,flag)}
+    private var draftPlan:RenderPlan?{
+        guard let store,let id=previewInstanceID,let value=draftValue else{return nil}
+        return store.previewRenderPlan(for:id,parameterID:request.definition.id,value:value)
+    }
+    private var savedPlan:RenderPlan?{
+        guard let store,let id=previewInstanceID else{return nil}
+        return store.renderPlan(for:id)
+    }
+    private func save(){
+        do{try onSave(editedValue(request.definition.type,text,flag));AppEditorFeedback.success(reduced);onSaved?();dismiss()}
+        catch{message=error.localizedDescription;AppEditorFeedback.failure(reduced)}
+    }
+    private func reset(_ run:()throws->Void){
+        do{try run();AppEditorFeedback.success(reduced);onSaved?();dismiss()}
+        catch{message=error.localizedDescription;AppEditorFeedback.failure(reduced)}
     }
     var body:some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment:.leading,spacing:18) {
-                    Text(request.definition.label).font(.title2.weight(.semibold))
-                    Text(request.definition.id).font(.caption).foregroundStyle(.secondary)
-                    LabeledContent("当前来源",value:chineseSource(request.source))
-                    VStack(alignment:.leading,spacing:12) {
-                        Text("新值 · \(chineseType(request.definition.type))").font(.headline)
-                        TypedValueInput(type:request.definition.type,text:$text,flag:$flag,constraint:request.definition.constraint)
-                        Text("有效值：\(request.value.display)").font(.footnote).foregroundStyle(.secondary)
-                    }.hostPanel()
-                    if let message{ErrorBanner(message:message,dismiss:{self.message=nil})}
-                    Button("保存参数") {
-                        do{try onSave(editedValue(request.definition.type,text,flag));dismiss()}
-                        catch{message=error.localizedDescription}
-                    }.buttonStyle(.glassProminent).controlSize(.large).frame(maxWidth:.infinity)
-                    if let onReset {
-                        Button("恢复继承") {do{try onReset();dismiss()}catch{message=error.localizedDescription}}
-                            .buttonStyle(.glass).controlSize(.large).frame(maxWidth:.infinity)
-                        Text("移除此层覆盖，空字符串、0 与 false 本身不是继承。").font(.footnote).foregroundStyle(.secondary)
+            GeometryReader{g in
+                VStack(spacing:0){
+                    if previewInstanceID != nil,store != nil{
+                        let valid=draftPlan
+                        VStack(spacing:6){
+                            AppEditorSizePicker(size:$previewSize)
+                            AppEditorPreview(plan:valid ?? savedPlan,size:previewSize,
+                                availableWidth:max(1,g.size.width-32),height:max(86,min(154,g.size.height*0.30)),
+                                caption:valid == nil ? "输入还未通过校验 · 保留已保存预览":"仅此组件的草稿 · 尚未保存 · 参考尺寸")
+                        }.padding(.horizontal,16).padding(.top,4).padding(.bottom,9)
+                        Divider()
                     }
-                }.padding(18)
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:14) {
+                            Text(request.definition.label).font(.title3.weight(.medium))
+                            LabeledContent("当前来源",value:chineseSource(request.source))
+                            VStack(alignment:.leading,spacing:12) {
+                                Text("新值 · \(chineseType(request.definition.type))").font(.headline)
+                                TypedValueInput(type:request.definition.type,text:$text,flag:$flag,constraint:request.definition.constraint)
+                                Text("已保存值：\(request.value.display)").font(.footnote).foregroundStyle(.secondary)
+                                Text(request.scope == .global ? "全局设置仅影响符合继承条件的组件。这里不会任意选取一个组件作预览。":"保存前不会修改组件或触发同步；模板未引用此参数时，画面不会改变。").font(.caption).foregroundStyle(.secondary)
+                            }.hostPanel()
+                            if let message{ErrorBanner(message:message,dismiss:{self.message=nil})}
+                            if let onReset {
+                                Button("恢复继承"){reset(onReset)}
+                                    .buttonStyle(.glass).controlSize(.regular).frame(maxWidth:.infinity)
+                                Text("移除此层覆盖，空字符串、0 与 false 本身不是继承。").font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }.padding(16)
+                    }.scrollDismissesKeyboard(.interactively)
+                    .safeAreaInset(edge:.bottom){
+                        Button(action:save){Text("保存参数").frame(maxWidth:.infinity)}
+                            .buttonStyle(.glassProminent).controlSize(.large)
+                            .frame(maxWidth:.infinity).padding(.horizontal,16).padding(.vertical,8)
+                            .accessibilityIdentifier("parameter.save")
+                    }
+                }
             }.hostPageBackground()
             .navigationTitle("编辑参数").navigationBarTitleDisplayMode(.inline)
             .toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}}
         }
-        .presentationDetents(request.definition.type == .color ? [.large]:[.medium,.large]).presentationDragIndicator(.visible)
+        .presentationDetents(request.definition.type == .color ? [.large]:[.medium,.large],selection:$sheetDetent)
+        .presentationDragIndicator(.visible).presentationContentInteraction(.scrolls)
     }
 }
 
@@ -2555,6 +2781,79 @@ private struct CustomParameterSheet: View {
     }
 }
 
+/// Preview sizes are representative WidgetKit dimensions, never a persisted
+/// preference or a promise about a particular placed desktop widget.
+enum AppEditorPreviewSize:Int,CaseIterable,Identifiable {
+    case small,medium,large
+    var id:Self{self}
+    var title:String {switch self{case .small:"小号";case .medium:"中号";case .large:"大号"}}
+    var logicalSize:CGSize {
+        switch self{case .small:CGSize(width:158,height:158);case .medium:CGSize(width:338,height:158);case .large:CGSize(width:338,height:354)}
+    }
+}
+
+struct AppEditorSizePicker:View {
+    @Binding var size:AppEditorPreviewSize
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    var body:some View {
+        Picker("参考预览尺寸",selection:$size){ForEach(AppEditorPreviewSize.allCases){Text($0.title).tag($0)}}
+            .pickerStyle(.segmented).accessibilityIdentifier("editor.preview.size")
+            .onChange(of:size){_,_ in AppMotion.feedback(reduced)}
+    }
+}
+
+/// Real resolved artwork is fitted at one scale in a stable height slot.
+/// Other content never jumps when switching preview families or choices.
+@MainActor
+struct AppEditorPreview:View {
+    let plan:RenderPlan?
+    let size:AppEditorPreviewSize
+    let availableWidth:CGFloat
+    let height:CGFloat
+    var material:DesktopMaterial = .ordinary
+    var animate:Bool = false
+    var caption:String = "参考尺寸 · 不更改已添加的桌面尺寸"
+    var label:String = "当前草稿预览"
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    var body:some View{
+        let logical=size.logicalSize
+        let factor=max(0.01,min(1,max(1,availableWidth)/logical.width,max(1,height)/logical.height))
+        VStack(spacing:5){
+            Group{
+                if let plan{
+                    HostCompositionSample(plan:plan,logicalSize:logical,material:material,
+                        customSurface:plan.appearance?.background != nil,forceStill:reduced || !animate,refreshWeather:false)
+                        .frame(width:logical.width*factor,height:logical.height*factor)
+                        .accessibilityLabel(label)
+                }else{
+                    Label("暂无有效预览",systemImage:"rectangle.slash").foregroundStyle(.secondary).font(.caption)
+                }
+            }.frame(maxWidth:.infinity).frame(height:height)
+                .accessibilityIdentifier("editor.preview.artwork")
+            Text(caption+" · "+String(Int((factor*100).rounded()))+"%预览")
+                .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }.frame(maxWidth:.infinity)
+    }
+}
+
+// Match the app-wide motion tokens without replacing the native glass style
+// on actual glass buttons. Used only on plain choice/setting hit targets.
+struct AppEditorPressStyle:ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    func makeBody(configuration:Configuration)->some View{
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduced ? 0.98:1)
+            .opacity(configuration.isPressed ? 0.88:1)
+            .animation(configuration.isPressed ? AppMotion.press(reduced):AppMotion.release(reduced),value:configuration.isPressed)
+    }
+}
+
+@MainActor
+enum AppEditorFeedback {
+    static func success(_ reduced:Bool){if !reduced{UINotificationFeedbackGenerator().notificationOccurred(.success)}}
+    static func failure(_ reduced:Bool){if !reduced{UINotificationFeedbackGenerator().notificationOccurred(.error)}}
+}
+
 @MainActor
 private struct InstanceDetailPage:View{
     @Environment(\.dismiss) private var dismiss
@@ -2578,7 +2877,12 @@ private struct InstanceDetailPage:View{
     @State private var document:WidgetPackageDocument?
     @State private var message:String?
     @State private var latestAttempt:PublicationAttempt?
+    @State private var savedNotice:String?
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var scenePhase
+    private func acknowledgeSaved(_ text:String){
+        withAnimation(AppMotion.selection(reduced)){savedNotice=text}
+    }
     private func readAttempt(){latestAttempt=HostPublicationDiagnostics.latest(instanceID:instanceID)}
     private func run(_ action:()throws->Void){do{try action();message=nil}catch{message=error.localizedDescription}}
     var body:some View{
@@ -2598,17 +2902,23 @@ private struct InstanceDetailPage:View{
                                 }
                             }
                         }else{Label("暂时无法预览，请检查组件设置。",systemImage:"exclamationmark.triangle").foregroundStyle(.orange)}
+                        if let savedNotice{
+                            Label(savedNotice,systemImage:"checkmark.circle.fill").font(.footnote.weight(.medium))
+                                .foregroundStyle(.green).frame(maxWidth:.infinity,alignment:.leading)
+                                .transition(reduced ? .identity:.opacity)
+                                .accessibilityIdentifier("detail.localSave")
+                        }
                         if let message{ErrorBanner(message:message,dismiss:{self.message=nil})}
                         if let practical=PracticalTheme.match(p){PracticalControlPanel(store:store,theme:practical,instanceID:instanceID)}
                         VStack(alignment:.leading,spacing:10){
-                            Button{appearanceOpen=true}label:{SettingRow(icon:"paintpalette",title:"外观与颜色",detail:"添加材质引导、普通背景、动物、动画")}.buttonStyle(.plain)
+                            Button{appearanceOpen=true}label:{SettingRow(icon:"paintpalette",title:"外观与颜色",detail:"添加材质引导、普通背景、动物、动画")}.buttonStyle(AppEditorPressStyle())
                             if p.template.composition?.layout == .petScene{
                                 Divider()
-                                Button{themeOpen=true}label:{SettingRow(icon:"pawprint.fill",title:"主题设置",detail:"更换动物、画风及配色")}.buttonStyle(.plain)
+                                Button{themeOpen=true}label:{SettingRow(icon:"pawprint.fill",title:"主题设置",detail:"更换动物、画风及配色")}.buttonStyle(AppEditorPressStyle())
                             }
                             if p.template.kind == .rainWindow || NativePetSpecies.legacyPoster(p.poster) == .otter || store.weatherStation(for:instanceID) != nil{
                                 Divider()
-                                Button{weatherOpen=true}label:{SettingRow(icon:"cloud.sun.rain",title:"真实天气",detail:store.weatherStation(for:instanceID)?.city ?? "手动选择中央气象台城市")}.buttonStyle(.plain)
+                                Button{weatherOpen=true}label:{SettingRow(icon:"cloud.sun.rain",title:"真实天气",detail:store.weatherStation(for:instanceID)?.city ?? "手动选择中央气象台城市")}.buttonStyle(AppEditorPressStyle())
                             }
                             if p.usesWorkSchedule{
                                 Divider()
@@ -2616,13 +2926,13 @@ private struct InstanceDetailPage:View{
                             }
                             Divider()
                             if PracticalTheme.match(p)==nil{
-                                Button{editor=true}label:{SettingRow(icon:"hammer",title:"高级编辑",detail:"组装与 JSON 源码")}.buttonStyle(.plain)
+                                Button{editor=true}label:{SettingRow(icon:"hammer",title:"高级编辑",detail:"组装与 JSON 源码")}.buttonStyle(AppEditorPressStyle())
                                 Divider()
                             }
-                            Button{versions=true}label:{SettingRow(icon:"clock.arrow.circlepath",title:"组件版本",detail:"当前 V\(p.version) · 历史声明可恢复")}.buttonStyle(.plain)
+                            Button{versions=true}label:{SettingRow(icon:"clock.arrow.circlepath",title:"组件版本",detail:"当前 V\(p.version) · 历史声明可恢复")}.buttonStyle(AppEditorPressStyle())
                             if store.isFeatured(packageID:p.id){
                                 Divider()
-                                Button{resetFeatured=true}label:{SettingRow(icon:"arrow.counterclockwise",title:"重置为默认设计",detail:"保留名称、月薪、班表和已选城市")}.buttonStyle(.plain)
+                                Button{resetFeatured=true}label:{SettingRow(icon:"arrow.counterclockwise",title:"重置为默认设计",detail:"保留名称、月薪、班表和已选城市")}.buttonStyle(AppEditorPressStyle())
                             }
                         }.hostPanel()
                         VStack(alignment:.leading,spacing:8){
@@ -2684,10 +2994,16 @@ private struct InstanceDetailPage:View{
                         }
                     }
                     .onAppear{readAttempt()}
+                    .task(id:savedNotice){
+                        guard savedNotice != nil else{return}
+                        try? await Task.sleep(for:.seconds(4))
+                        guard !Task.isCancelled else{return}
+                        withAnimation(AppMotion.selection(reduced)){savedNotice=nil}
+                    }
                     .onChange(of:scenePhase){_,phase in if phase == .active{readAttempt()}}
                     .onReceive(NotificationCenter.default.publisher(for:.widgetHostPublicationChanged).receive(on:DispatchQueue.main)){_ in readAttempt();store.refresh()}
                     .sheet(isPresented:$workOpen){WorkSettingsSheet(store:store,target:.instance(instanceID))}
-                    .sheet(isPresented:$appearanceOpen){ComponentAppearanceSheet(store:store,instanceID:instanceID)}
+                    .sheet(isPresented:$appearanceOpen){ComponentAppearanceSheet(store:store,instanceID:instanceID,onSaved:{acknowledgeSaved("外观已保存 · 桌面等待系统更新")})}
                     .sheet(isPresented:$weatherOpen){WeatherSettingsSheet(store:store,instanceID:instanceID)}
                     .sheet(isPresented:$editor){WorkshopEditorView(store:store,componentID:p.id)}
                     .sheet(isPresented:$themeOpen){
@@ -2698,7 +3014,7 @@ private struct InstanceDetailPage:View{
                             }
                         }
                     }
-                    .sheet(item:$edit){req in ParameterEditSheet(request:req,onSave:{v in try store.setInstance(instanceID:instanceID,id:req.definition.id,value:v)},onReset:req.hasOverride ? {try store.setInstance(instanceID:instanceID,id:req.definition.id,value:nil)} : nil)}
+                    .sheet(item:$edit){req in ParameterEditSheet(request:req,onSave:{v in try store.setInstance(instanceID:instanceID,id:req.definition.id,value:v)},onReset:req.hasOverride ? {try store.setInstance(instanceID:instanceID,id:req.definition.id,value:nil)} : nil,store:store,previewInstanceID:instanceID,onSaved:{acknowledgeSaved("参数已保存 · 桌面等待系统更新")})}
                     .sheet(isPresented:$custom){CustomParameterSheet{d in try store.addCustomParameter(instanceID:instanceID,definition:d)}}
                     .sheet(isPresented:$rename){NameSheet(title:"修改组件名称",initial:p.name,help:NameSheet.componentHelp){name in try store.renamePackage(p.id,name:name)}}
                     .sheet(isPresented:$versions){ComponentVersionSheet(store:store,componentID:p.id)}
@@ -2828,96 +3144,207 @@ private struct WeatherSettingsSheet:View{
         do{stations=try await WeatherService.shared.stations(in:p.code);issue=nil}catch{stations=[];issue="暂时无法加载该省城市"}
     }
 }
+@MainActor
 private struct ComponentAppearanceSheet:View{
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @ObservedObject var store:HostStore
     let instanceID:UUID
+    let onSaved:(()->Void)?
     @State private var value:ComponentAppearance
     @State private var useColor:Bool
     @State private var custom:String
     @State private var issue:String?
     @State private var previewMaterial:DesktopMaterial = .ordinary
-    init(store:HostStore,instanceID:UUID){
-        self.store=store;self.instanceID=instanceID
+    @State private var previewSize:AppEditorPreviewSize
+    @State private var sheetDetent:PresentationDetent = .large
+    private enum OpenSelector {case animal,motion}
+    @State private var selector:OpenSelector?
+    init(store:HostStore,instanceID:UUID,onSaved:(()->Void)?=nil){
+        self.store=store;self.instanceID=instanceID;self.onSaved=onSaved
         let old=store.appearance(for:instanceID);_value=State(initialValue:old);_useColor=State(initialValue:old.background != nil);_custom=State(initialValue:old.background ?? "#FFF2DD")
+        let package=store.instances.first(where:{$0.id==instanceID}).flatMap{store.package(for:$0.packageID)}
+        _previewSize=State(initialValue:package.map(isWidePackage)==true ? .medium:.small)
+    }
+    private var package:ComponentPackage?{store.instances.first(where:{$0.id==instanceID}).flatMap{store.package(for:$0.packageID)}}
+    private var originalFinish:AnimalFinish?{
+        guard let package else{return nil}
+        if let art=package.template.composition?.modules.compactMap({NativeCompanionCatalog.identify($0.image)}).first{return art.finish}
+        return NativePetSpecies.legacyPoster(package.poster) == nil ? nil:.plush
     }
     private var draftPreviewPlan:RenderPlan?{
         guard var p=store.renderPlan(for:instanceID,applyingSavedBackground:false) else{return nil}
         var draft=value
-        draft.background=useColor ? DesktopMaterial.rgb(custom):nil
+        // Invalid in-progress text keeps the last persisted ordinary colour,
+        // never substitutes a fake glass or makes an invalid edit saveable.
+        draft.background=useColor ? (DesktopMaterial.rgb(custom) ?? value.background):nil
         p.appearance=draft
         return p.withDesktopBackground(draft.background)
     }
-    @ViewBuilder private var materialPreview:some View{
-        if let colored=draftPreviewPlan{
-            let wide=store.instances.first(where:{$0.id==instanceID}).flatMap{store.package(for:$0.packageID)}.map(isWidePackage) ?? false
-            VStack(spacing:5){
-                HostCompositionSample(plan:colored,logicalSize:hostSampleSize(wide:wide),
-                    material:previewMaterial,customSurface:colored.appearance?.background != nil,forceStill:true)
-                    .frame(maxWidth:wide ? 270:158).frame(maxWidth:.infinity)
-                    .background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:18))
-                Text(previewMaterial == .ordinary ? "当前普通颜色预览":"仅前景示意 · 实际壁纸效果由 iOS 桌面渲染")
-                    .font(.caption2).foregroundStyle(.secondary)
-            }
-        }
+    private var shownMaterial:DesktopMaterial{PersonalGlassDeployment.isThreeKindBuild ? previewMaterial:.ordinary}
+    private var previewCaption:String{
+        if useColor,DesktopMaterial.rgb(custom)==nil{return "颜色尚未通过校验 · 仅已保存颜色示意"}
+        if PersonalGlassDeployment.isThreeKindBuild,previewMaterial != .ordinary{return "仅前景示意 · 真实壁纸效果由 iOS 桌面渲染"}
+        return "App 草稿 · 动画以桌面支持为准"
+    }
+    private func show(_ next:OpenSelector){
+        AppMotion.feedback(reduced)
+        withAnimation(AppMotion.selection(reduced)){selector=selector==next ? nil:next}
+    }
+    private func selectorRow(_ title:String,current:String,type:OpenSelector)->some View{
+        Button{show(type)}label:{
+            HStack{Text(title).foregroundStyle(.primary);Spacer()
+                Text(current).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                Image(systemName:selector==type ? "chevron.up":"chevron.down").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }.frame(minHeight:44).contentShape(Rectangle())
+        }.buttonStyle(AppEditorPressStyle())
+            .accessibilityLabel(title+"、"+current)
+            .accessibilityIdentifier(type == .animal ? "appearance.animals":"appearance.motions")
+            .accessibilityHint("展开选择，下方选项即时更新上方草稿预览")
+    }
+    private func pickAnimal(_ option:ComponentAnimalPreference){
+        guard value.animal != option else{return}
+        value.animal=option;AppMotion.feedback(reduced)
+    }
+    private func pickMotion(_ option:ComponentMotionPreference){
+        guard value.motion != option else{return}
+        value.motion=option;AppMotion.feedback(reduced)
+    }
+    @ViewBuilder private func animalTile(_ option:ComponentAnimalPreference)->some View{
+        let active=value.animal==option
+        Button{pickAnimal(option)}label:{
+            VStack(spacing:4){
+                if let finish=originalFinish,let species=option.species,
+                   let animal=WorkshopAnimal(rawValue:species.rawValue.capitalized),let image=CuratedPetArt.image(animal,finish:finish){
+                    Image(uiImage:image).interpolation(finish == .pixel ? .none:.medium)
+                        .resizable().scaledToFit().frame(height:45)
+                }else{
+                    Image(systemName:option == .inherit ? "arrow.uturn.backward.circle":"pawprint")
+                        .font(.title2).foregroundStyle(.secondary).frame(height:45)
+                }
+                Text(option.title).font(.caption2.weight(active ? .semibold:.regular)).lineLimit(2)
+                    .foregroundStyle(.primary).multilineTextAlignment(.center)
+            }.frame(maxWidth:.infinity,minHeight:68).padding(.vertical,4)
+                .background(active ? hostAccent.opacity(0.11):Color(uiColor:.tertiarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:13))
+                .overlay{RoundedRectangle(cornerRadius:13).strokeBorder(active ? hostAccent.opacity(0.8):Color.clear,lineWidth:1.3)}
+                .overlay(alignment:.topTrailing){if active{Image(systemName:"checkmark.circle.fill").font(.caption2).foregroundStyle(hostAccent).padding(4)}}
+                .contentShape(Rectangle())
+        }.buttonStyle(AppEditorPressStyle()).animation(AppMotion.selection(reduced),value:active)
+            .accessibilityLabel(option.title).accessibilityIdentifier("appearance.animal."+option.rawValue)
+            .accessibilityAddTraits(active ? .isSelected:[])
+    }
+    @ViewBuilder private func motionTile(_ option:ComponentMotionPreference)->some View{
+        let active=value.motion==option
+        Button{pickMotion(option)}label:{
+            HStack{
+                if active{Image(systemName:"checkmark.circle.fill").foregroundStyle(hostAccent)}
+                Text(option.title).font(.caption.weight(active ? .semibold:.regular)).multilineTextAlignment(.leading)
+                Spacer(minLength:0)
+            }.padding(.horizontal,9).frame(maxWidth:.infinity,minHeight:48)
+                .background(active ? hostAccent.opacity(0.11):Color(uiColor:.tertiarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:12))
+                .overlay{RoundedRectangle(cornerRadius:12).strokeBorder(active ? hostAccent.opacity(0.7):Color.clear,lineWidth:1.2)}
+                .foregroundStyle(.primary)
+        }.buttonStyle(AppEditorPressStyle()).animation(AppMotion.selection(reduced),value:active)
+            .accessibilityLabel(option.title).accessibilityIdentifier("appearance.motion."+option.rawValue)
+            .accessibilityAddTraits(active ? .isSelected:[])
+    }
+    private func save(){
+        do{
+            var next=value
+            if useColor{
+                guard let hex=DesktopMaterial.rgb(custom) else{throw HostError.invalid("请输入六位十六进制颜色")}
+                next.background=hex
+            }else{next.background=nil}
+            try store.setAppearance(instanceID,next)
+            AppEditorFeedback.success(reduced);onSaved?();dismiss()
+        }catch{issue=error.localizedDescription;AppEditorFeedback.failure(reduced)}
     }
     var body:some View{
         NavigationStack{
-            Form{
-                Section("材质与添加"){
-                    if PersonalGlassDeployment.isThreeKindBuild{
-                        Picker("仅预览内容",selection:$previewMaterial){
-                            ForEach(DesktopMaterial.allCases,id:\.self){Text($0.title).tag($0)}
-                        }.pickerStyle(.segmented)
-                        materialPreview
-                        Text("这里只预览内容，不能切换已经添加到桌面的材质。")
-                            .font(.caption.weight(.medium)).foregroundStyle(.primary)
-                        Text("添加方法：长按主屏空白处 → 添加小组件 → SunWidget 0.7 验收 → 选择「"+previewMaterial.title+" · 0.7 验收」，再长按小组件选中此组件。三个入口共享数据；换材质需重新添加对应入口，不必复制组件。")
-                            .font(.footnote).foregroundStyle(.secondary)
-                        if !PersonalGlassDeployment.authorized{
-                            Text("当前系统不符合独立玻璃门槛，请使用普通入口。").font(.caption).foregroundStyle(.orange)
+            GeometryReader{g in
+                VStack(spacing:0){
+                    VStack(spacing:6){
+                        AppEditorSizePicker(size:$previewSize)
+                        AppEditorPreview(plan:draftPreviewPlan,size:previewSize,availableWidth:max(1,g.size.width-32),
+                            height:max(86,min(160,g.size.height*0.30)),material:shownMaterial,
+                            animate:value.motion != .still,caption:previewCaption)
+                    }.padding(.horizontal,16).padding(.top,4).padding(.bottom,8)
+                    Divider()
+                    Form{
+                        Section("材质与添加"){
+                            if PersonalGlassDeployment.isThreeKindBuild{
+                                Picker("仅预览内容",selection:$previewMaterial){
+                                    ForEach(DesktopMaterial.allCases,id:\.self){Text($0.title).tag($0)}
+                                }.pickerStyle(.segmented).accessibilityIdentifier("appearance.previewMaterial")
+                                    .onChange(of:previewMaterial){_,_ in AppMotion.feedback(reduced)}
+                                Text("这里只预览内容，不能切换已经添加到桌面的材质。")
+                                    .font(.caption.weight(.medium)).foregroundStyle(.primary)
+                                DisclosureGroup("如何添加此材质"){
+                                    Text("长按主屏空白处 → 添加小组件 → SunWidget 0.7 验收 → 选择「"+previewMaterial.title+" · 0.7 验收」，再长按小组件选中此组件。三个入口共享数据；换材质需重新添加对应入口，不必复制组件。")
+                                        .font(.footnote).foregroundStyle(.secondary)
+                                }
+                                if !PersonalGlassDeployment.authorized{
+                                    Text("当前系统不符合独立玻璃门槛，请使用普通入口。").font(.caption).foregroundStyle(.orange)
+                                }
+                            }else{
+                                Picker("系统材质",selection:$value.material){ForEach(ComponentMaterialPreference.allCases){Text($0.title).tag($0)}}
+                                    .accessibilityIdentifier("appearance.systemMaterial")
+                                    .onChange(of:value.material){_,_ in AppMotion.feedback(reduced)}
+                                Text("跟随系统仅遵循 iOS 主屏当前外观；独立透明与折射玻璃仅隔离实验通过，App 不伪造壁纸折射。").font(.footnote).foregroundStyle(.secondary)
+                            }
                         }
-                    }else{
-                        Picker("系统材质",selection:$value.material){ForEach(ComponentMaterialPreference.allCases){Text($0.title).tag($0)}}
-                        Text("独立透明玻璃、折射玻璃目前仅隔离实验通过，正式单组件入口无法独立更换真实壁纸折射。跟随系统仅遵循 iOS 主屏当前外观；不伪造折射。").font(.footnote).foregroundStyle(.secondary)
-                    }
+                        Section("普通背景颜色"){
+                            Toggle("自定义背景",isOn:$useColor)
+                            if useColor{
+                                LazyVGrid(columns:[GridItem(.adaptive(minimum:44),spacing:6)],spacing:7){
+                                    ForEach(["#FFF2DD","#F5DFE6","#DBEAF8","#2A5042","#223344","#EDE2F8","#E4EDE1","#F7F3EC"],id:\.self){hex in
+                                        let active=DesktopMaterial.rgb(custom)==hex
+                                        Button{if !active{custom=hex;AppMotion.feedback(reduced)}}label:{
+                                            Circle().fill(ThemeColor.color(hex)).frame(width:35,height:35)
+                                                .overlay{Circle().strokeBorder(active ? Color.primary:Color.secondary.opacity(0.2),lineWidth:active ? 2:1)}
+                                                .overlay(alignment:.bottomTrailing){if active{Image(systemName:"checkmark.circle.fill").font(.caption).foregroundStyle(hostAccent).background(.background,in:Circle())}}
+                                                .frame(minWidth:44,minHeight:44)
+                                        }.buttonStyle(AppEditorPressStyle()).animation(AppMotion.selection(reduced),value:active)
+                                            .accessibilityLabel(hex).accessibilityAddTraits(active ? .isSelected:[])
+                                    }
+                                }
+                                ColorPicker("精细选色",selection:Binding(get:{ThemeColor.color(DesktopMaterial.rgb(custom) ?? "#FFF2DD")},set:{newColor in
+                                    var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0
+                                    if UIColor(newColor).getRed(&r,green:&g,blue:&b,alpha:&a){custom=String(format:"#%02X%02X%02X",Int((r*255).rounded()),Int((g*255).rounded()),Int((b*255).rounded()))}
+                                }),supportsOpacity:false)
+                                TextField("#RRGGBB",text:$custom).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                            }
+                            Text(PersonalGlassDeployment.isThreeKindBuild ? "普通入口保存后自动收到该颜色；两种玻璃忽略普通底色。":"仅用于全彩普通背景。系统清透/着色由 iOS 控制。").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Section("伙伴外观"){
+                            selectorRow("动物",current:value.animal.title,type:.animal)
+                            if selector == .animal{
+                                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:4),spacing:7){
+                                    ForEach(ComponentAnimalPreference.allCases){animalTile($0)}
+                                }.padding(.vertical,4).transition(reduced ? .identity:.opacity)
+                                Text(originalFinish.map{"沿用原组件的"+$0.label+"画风，只替换已识别的内置伙伴。"} ?? "当前组件没有已识别的内置伙伴素材；选择不会覆盖自定义图像。")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            selectorRow("动画",current:value.motion.title,type:.motion)
+                            if selector == .motion{
+                                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:7),count:2),spacing:7){
+                                    ForEach(ComponentMotionPreference.allCases){motionTile($0)}
+                                }.padding(.vertical,4).transition(reduced ? .identity:.opacity)
+                            }
+                            Text("仅毛绒风的已验收场景播放对应动作；其他风格及未适配场景保持静态。通用注意/探察和动作预览不代表实际业务状态。").font(.caption).foregroundStyle(.secondary)
+                        }
+                        if let issue{Section{Label(issue,systemImage:"exclamationmark.triangle").foregroundStyle(.orange).accessibilityIdentifier("appearance.error")}}
+                    }.scrollDismissesKeyboard(.interactively)
                 }
-                Section("普通背景颜色"){
-                    Toggle("自定义背景",isOn:$useColor)
-                    if useColor{
-                        HStack{ForEach(["#FFF2DD","#F5DFE6","#DBEAF8","#2A5042","#223344"],id:\.self){hex in
-                            Button{custom=hex}label:{Circle().fill(ThemeColor.color(hex)).frame(width:35,height:35).overlay{Circle().strokeBorder(custom==hex ? Color.primary:Color.secondary.opacity(0.2),lineWidth:custom==hex ? 2:1)}}.buttonStyle(.plain).accessibilityLabel(hex)
-                        }}
-                        ColorPicker("精细选色",selection:Binding(get:{ThemeColor.color(DesktopMaterial.rgb(custom) ?? "#FFF2DD")},set:{newColor in
-                            var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0
-                            if UIColor(newColor).getRed(&r,green:&g,blue:&b,alpha:&a){custom=String(format:"#%02X%02X%02X",Int((r*255).rounded()),Int((g*255).rounded()),Int((b*255).rounded()))}
-                        }),supportsOpacity:false)
-                        TextField("#RRGGBB",text:$custom).textInputAutocapitalization(.characters).autocorrectionDisabled()
-                    }
-                    Text(PersonalGlassDeployment.isThreeKindBuild ? "保存后已添加的普通入口自动收到此颜色。两种玻璃忽略普通颜色；实际刷新由 iOS 调度。":"仅用于全彩普通背景。系统清透/着色时由 iOS 控制实际外观；不覆盖其他组件。").font(.caption).foregroundStyle(.secondary)
-                }
-                Section("伙伴外观"){
-                    Picker("动物",selection:$value.animal){ForEach(ComponentAnimalPreference.allCases){Text($0.title).tag($0)}}
-                    Picker("动画",selection:$value.motion){ForEach(ComponentMotionPreference.allCases){Text($0.title).tag($0)}}
-                    Text("仅毛绒风的已验收场景会播放对应动作；未适配场景、像素和动漫风保留静态。动物选择只对伙伴主题生效。动作预览不是实际业务状态；通用注意/探察预览仅已适配的毛绒角色有效。").font(.caption).foregroundStyle(.secondary)
-                }
-                if let issue{Text(issue).foregroundStyle(.orange)}
-            }.navigationTitle("外观与颜色")
+            }.navigationTitle("外观与颜色").navigationBarTitleDisplayMode(.inline)
                 .toolbar{
                     ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}
-                    ToolbarItem(placement:.confirmationAction){Button("保存"){
-                        do{var next=value
-                            if useColor{
-                                guard let hex=DesktopMaterial.rgb(custom) else{throw HostError.invalid("请输入六位十六进制颜色")}
-                                next.background=hex
-                            }else{next.background=nil}
-                            try store.setAppearance(instanceID,next);dismiss()
-                        }catch{issue=error.localizedDescription}
-                    }}
+                    ToolbarItem(placement:.confirmationAction){Button("保存",action:save).accessibilityIdentifier("appearance.save")}
                 }
-        }
+        }.presentationDetents([.medium,.large],selection:$sheetDetent).presentationDragIndicator(.visible).presentationContentInteraction(.scrolls)
     }
 }
+
 private struct ComponentVersionSheet:View{
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store:HostStore

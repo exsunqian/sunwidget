@@ -787,7 +787,7 @@ private struct CompositionNativeView:View {
                 // Only exact plush imagery supports the original native motions.
                 let known=artChoice.replacement == nil || replacement != nil ? artChoice.motionSpecies:nil
                 let action=known?.stateAction(kind:work.kind,phase:reading?.phase,at:renderedAt,scheduledEnd:reading?.stops)
-                let motionAction=mode == .widget ? petMotion.selectedAction(species:known,scene:known?.explicitScenePreview(kind:work.kind,at:renderedAt),automatic:action):nil
+                let motionAction=mode == .widget ? petMotion.selectedAction(species:known,scene:known?.explicitScenePreview(kind:work.kind,at:renderedAt,phase:reading?.phase),automatic:action):nil
                 ZStack(alignment:.topLeading){
                     PetSceneIllustration(module:picture,kind:work.kind,ink:ink(work),night:hour<6 || hour>=19,
                                          animalLabel:plan.title.isEmpty ? "伙伴插画":plan.title,width:art.width,height:art.height,

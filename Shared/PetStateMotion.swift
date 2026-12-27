@@ -6,9 +6,10 @@ import Foundation
 enum NativePetAction:String,CaseIterable {
     case pig,pigNap,pigSleep,penguinStep,penguinRest,penguinSleep,otter,otterSun,otterCloud,otterSnow,otterWind,otterNight,otterUnknown
     case rabbitHop,rabbitSalary,penguinSalary,otterSalary,snakeSalary,monkeySalary,penguinRain,otterAnticipate,horseSalary,dogWalk,dogSalary,roosterSalary,ratSalary
-    case dragonSalary,goatSalary,snakeAttention,oxSalary,rabbitAnticipate
+    case dragonSalary,goatSalary,snakeAttention,oxSalary,rabbitAnticipate,rabbitGame
     var species:NativePetSpecies {
         switch self{
+        case .rabbitGame:return .rabbit
         case .rabbitAnticipate:return .rabbit
         case .oxSalary:return .ox
         case .snakeAttention:return .snake
@@ -34,6 +35,7 @@ enum NativePetAction:String,CaseIterable {
     }
     private var assetSuffix:String {
         switch self{
+        case .rabbitGame:return "RabbitGame"
         case .rabbitAnticipate:return "RabbitAnticipate"
         case .oxSalary:return "OxSalary"
         case .snakeAttention:return "SnakeAttention"
@@ -73,6 +75,7 @@ enum NativePetAction:String,CaseIterable {
     var drawsRain:Bool{self == .otter || self == .penguinRain}
     var fullBounds:NativePoseBounds {
         switch self{
+        case .rabbitGame:return .init(left:21,top:5,right:139,bottom:147)
         case .rabbitAnticipate:return .init(left:19,top:3,right:147,bottom:147)
         case .oxSalary:return .init(left:13,top:4,right:159,bottom:147)
         case .snakeAttention:return .init(left:10,top:12,right:147,bottom:147)
@@ -108,6 +111,7 @@ enum NativePetAction:String,CaseIterable {
     }
     var bodyBounds:NativePoseBounds {
         switch self{
+        case .rabbitGame:return .init(left:24,top:13,right:138,bottom:147)
         case .rabbitAnticipate:return .init(left:21,top:9,right:138,bottom:147)
         case .oxSalary:return .init(left:13,top:4,right:149,bottom:147)
         case .snakeAttention:return .init(left:14,top:12,right:135,bottom:146)
@@ -188,6 +192,11 @@ extension NativePetSpecies {
             guard let scheduledEnd else{return nil}
             let remaining=scheduledEnd.timeIntervalSince(date)
             return remaining>0 && remaining<=Self.rabbitAnticipationLead ? .rabbitAnticipate:nil
+        // Leisure is allowed only after the actual last shift, or on an
+        // explicitly scheduled day off, in the established waking window.
+        // Midday breaks and pre-work are not a home-gaming claim.
+        case (.rabbit,.offDutyCountdown,.afterWork),(.rabbit,.offDutyCountdown,.dayOff):
+            return sleeping ? nil:.rabbitGame
         case (.otter,.offDutyCountdown,.working):return .otterAnticipate
         case (.pig,.earnedToday,.onBreak),(.pig,.earnedToday,.beforeWork),
              (.pig,.earnedToday,.afterWork),(.pig,.earnedToday,.dayOff):return sleeping ? .pigSleep:.pigNap
@@ -224,9 +233,13 @@ extension NativePetSpecies {
 }
 
 extension NativePetSpecies {
-    func explicitScenePreview(kind:ModuleKind,at date:Date)->NativePetAction? {
-        // This is visibly marked as an explicit demonstration, not real state.
-        if self == .rabbit && kind == .offDutyCountdown{return .rabbitAnticipate}
+    func explicitScenePreview(kind:ModuleKind,at date:Date,phase:WorkPhase?=nil)->NativePetAction? {
+        // Preserve the existing single labelled scene-preview selection.
+        // Rabbit shows the game only in a trusted awake leisure context;
+        // otherwise the existing explicit anticipation demonstration remains.
+        if self == .rabbit && kind == .offDutyCountdown{
+            return stateAction(kind:kind,phase:phase,at:date) == .rabbitGame ? .rabbitGame:.rabbitAnticipate
+        }
         return stateAction(kind:kind,phase:.working,at:date) ?? explicitGenericPreview
     }
     func explicitLegacyScenePreview(original:NativePetSpecies,at date:Date)->NativePetAction? {

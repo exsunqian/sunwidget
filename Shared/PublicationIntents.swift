@@ -136,7 +136,7 @@ enum DesktopColorPreset:String,AppEnum {
 }
 extension DesktopPetMotion:AppEnum {
     static var typeDisplayRepresentation:TypeDisplayRepresentation = "动物动画"
-    static var caseDisplayRepresentations:[Self:DisplayRepresentation] = [.automatic:"自动（适用时播放）",.preview:"动作预览（原示例）",.still:"静态"]
+    static var caseDisplayRepresentations:[Self:DisplayRepresentation] = [.automatic:"自动（适用时播放）",.preview:"动作预览（原示例）",.attentionPreview:"通用注意/探察（已适配时）",.still:"静态"]
 }
 struct HostWidgetConfiguration:WidgetConfigurationIntent {
     static let title:LocalizedStringResource="选择组件"

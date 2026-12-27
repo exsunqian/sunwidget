@@ -1024,5 +1024,967 @@
     "sourceEventMetadata": {},
     "cyclesPer2Seconds": 1,
     "sourceDurationMS": 1900
+  },
+  "DragonSalary": {
+    "animalID": "Dragon",
+    "actionID": "S01",
+    "style": "Plush",
+    "uniquePoseCount": 8,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      0,
+      1,
+      2,
+      3,
+      3,
+      4,
+      5,
+      6,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7
+    ],
+    "cyclesPer2Seconds": 1,
+    "sourceDurationsMS": [
+      160,
+      120,
+      110,
+      150,
+      140,
+      140,
+      140,
+      170
+    ],
+    "sourceSHA256": [
+      "c09797e7cc0dd77e8419887c0adb2eaf1e5641cea86717caa26b0b0158caf8d1",
+      "f8af2f7ff59f61a685b55dbb58a3b5c4e8ea28e6356d48c09b49d873624e6aca",
+      "6378f9e3d763e85b38e42351edb517e1ba4e4ff734a9512669764fb594166ea6",
+      "9226fb6aa5a699d1b8d4993c965f4088d46a8c93316933835931b6e8bff8878b",
+      "c70db08f0e4ada9049514944183c787909dbf54808317320736b781a196aa7a1",
+      "eb232cec1a32af696ce0c90ef2e574f5881805befc2f3347109bb82db9456a2d",
+      "f6e0ba3d59b477bd0f73f473b9b47863d24261e17757424212c107969e97ed36",
+      "48833d12c34836aa0cebc12f0f65bde5ce49632d66d421767989ab2d9b6476bd"
+    ],
+    "glyphPoseSHA256": [
+      "df0322bb7d8512c0d2aa8578cb43881436cceffcb77b21c119a3ecb011956dc5",
+      "c4b7e755d286b5cff4215b5ed2c3a3a4a94c01283c1beac4397515c16159ec28",
+      "acfe45f986003a4b54759c462274b0c36bfd74fa7163d60d5bbba2abef0da7ac",
+      "86e2c5f4fe9a1d56332fd9f12dcccb65c57db60f7efc2ead1e3bcd369410a08b",
+      "11b4428377b280f129a08681d0bad73db9263a8d35a84432cc90b3461f384ed6",
+      "a307533014f5db327a9d4b0a8c7ed5c6b12dd3fbf951c1089898ff96311f81ea",
+      "ad71827ab76526b825a2fda1c30cecbb77f5b2c0b0410eed97909d6795608e7a",
+      "f390e817569fb3516aa6467af0b140c9ba94eb9ba4d5b83961a47ad02479fd8b"
+    ],
+    "fullBounds": [
+      12,
+      12,
+      148,
+      140
+    ],
+    "bodyBounds": [
+      16,
+      12,
+      141,
+      139
+    ],
+    "sourceEventMetadata": {
+      "sourceReview": "Dragon_S01_Fade_QA",
+      "creditAndReward": "one credit, fading independently on frames 6-7"
+    },
+    "method": "Uniform whole-canvas downsample of independently redrawn and audited full poses; no tweening, no synthesized pose.",
+    "files": {
+      "PetPoseDragonSalary-Regular.ttf": {
+        "bytes": 1005888,
+        "sha256": "6d7ab0dd97e122f94fe180a848581d10e83c6d912070c48522f55495063f89ec"
+      },
+      "PetStillDragonSalary.png": {
+        "bytes": 33675,
+        "sha256": "df0322bb7d8512c0d2aa8578cb43881436cceffcb77b21c119a3ecb011956dc5"
+      }
+    },
+    "reviewOrigin": "Previously rejected independent complete cels, repaired edge/reward effects only",
+    "reviewerApproved": true,
+    "newlyDrawnAnimalPoses": 0,
+    "approvedIntakeSHA256": "ac0f291001b780b5812627595f659c9128da4696a7ca9b9273a69fc2bd9b69e3",
+    "deploymentTarget": "widgetExtensionOnly",
+    "runtimeMatteRepair": {
+      "method": "At each existing fixed 160x160 full-pose runtime cel, zero only alpha 1-7 pixels outside 2 pixel Chebyshev neighbourhood of alpha>=8 visible pixels. RGB entire cel and original alpha>=8 RGBA remain exact; no transforms/no movement/no redraw. Original 384 source SHA and slot order unchanged.",
+      "frames": [
+        {
+          "pose": 1,
+          "sourceOriginalSHA256": "c09797e7cc0dd77e8419887c0adb2eaf1e5641cea86717caa26b0b0158caf8d1",
+          "original160SHA256": "a0c939a9a02082deec349fde38d05daca56b6c9da988a299b4aa20a627be2a76",
+          "derivedClean160SHA256": "df0322bb7d8512c0d2aa8578cb43881436cceffcb77b21c119a3ecb011956dc5",
+          "beforeFullBounds": [
+            7,
+            8,
+            153,
+            155
+          ],
+          "visibleAt8Bounds": [
+            18,
+            14,
+            139,
+            137
+          ],
+          "afterFullBounds": [
+            16,
+            12,
+            141,
+            139
+          ],
+          "removedLowAlphaPixels": 4376,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "desktopCompositeDelta": {
+            "#25242B": {
+              "maxChannelDifference": 2,
+              "meanAbsoluteDifference": 0.11725983796296297,
+              "nonzeroChannels": 3210
+            },
+            "#F3F0E7": {
+              "maxChannelDifference": 2,
+              "meanAbsoluteDifference": 0.06438078703703703,
+              "nonzeroChannels": 1775
+            }
+          }
+        },
+        {
+          "pose": 2,
+          "sourceOriginalSHA256": "f8af2f7ff59f61a685b55dbb58a3b5c4e8ea28e6356d48c09b49d873624e6aca",
+          "original160SHA256": "b973a590331fbbc9158241b104ebd9e16d7cb68420b784f0db024975730f5bf9",
+          "derivedClean160SHA256": "c4b7e755d286b5cff4215b5ed2c3a3a4a94c01283c1beac4397515c16159ec28",
+          "beforeFullBounds": [
+            7,
+            8,
+            154,
+            155
+          ],
+          "visibleAt8Bounds": [
+            14,
+            21,
+            144,
+            138
+          ],
+          "afterFullBounds": [
+            12,
+            19,
+            146,
+            140
+          ],
+          "removedLowAlphaPixels": 5156,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "desktopCompositeDelta": {
+            "#25242B": {
+              "maxChannelDifference": 3,
+              "meanAbsoluteDifference": 0.12782118055555555,
+              "nonzeroChannels": 3505
+            },
+            "#F3F0E7": {
+              "maxChannelDifference": 2,
+              "meanAbsoluteDifference": 0.08622685185185185,
+              "nonzeroChannels": 2379
+            }
+          }
+        },
+        {
+          "pose": 3,
+          "sourceOriginalSHA256": "6378f9e3d763e85b38e42351edb517e1ba4e4ff734a9512669764fb594166ea6",
+          "original160SHA256": "70f91a4a508006132af8eec758f6bfaa967e9fd46ddbb10828fbb37ffd8a7cbe",
+          "derivedClean160SHA256": "acfe45f986003a4b54759c462274b0c36bfd74fa7163d60d5bbba2abef0da7ac",
+          "beforeFullBounds": [
+            6,
+            8,
+            153,
+            155
+          ],
+          "visibleAt8Bounds": [
+            14,
+            14,
+            146,
+            136
+          ],
+          "afterFullBounds": [
+            12,
+            12,
+            148,
+            138
+          ],
+          "removedLowAlphaPixels": 4639,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "desktopCompositeDelta": {
+            "#25242B": {
+              "maxChannelDifference": 3,
+              "meanAbsoluteDifference": 0.10991753472222222,
+              "nonzeroChannels": 3001
+            },
+            "#F3F0E7": {
+              "maxChannelDifference": 2,
+              "meanAbsoluteDifference": 0.08351417824074074,
+              "nonzeroChannels": 2304
+            }
+          }
+        },
+        {
+          "pose": 4,
+          "sourceOriginalSHA256": "9226fb6aa5a699d1b8d4993c965f4088d46a8c93316933835931b6e8bff8878b",
+          "original160SHA256": "74d64de38a8833d501dcb473f1e7f11bae2758315b669c80843fc02e09394003",
+          "derivedClean160SHA256": "86e2c5f4fe9a1d56332fd9f12dcccb65c57db60f7efc2ead1e3bcd369410a08b",
+          "beforeFullBounds": [
+            7,
+            8,
+            153,
+            155
+          ],
+          "visibleAt8Bounds": [
+            19,
+            14,
+            138,
+            136
+          ],
+          "afterFullBounds": [
+            17,
+            12,
+            140,
+            138
+          ],
+          "removedLowAlphaPixels": 4781,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "desktopCompositeDelta": {
+            "#25242B": {
+              "maxChannelDifference": 2,
+              "meanAbsoluteDifference": 0.10297309027777778,
+              "nonzeroChannels": 2819
+            },
+            "#F3F0E7": {
+              "maxChannelDifference": 2,
+              "meanAbsoluteDifference": 0.09280960648148148,
+              "nonzeroChannels": 2561
+            }
+          }
+        },
+        {
+          "pose": 5,
+          "sourceOriginalSHA256": "c70db08f0e4ada9049514944183c787909dbf54808317320736b781a196aa7a1",
+          "original160SHA256": "2fc6ab2c9d85293c627ab773e6ca66783da55e5eac34f4ef5e7638e4f82edbb1",
+          "derivedClean160SHA256": "11b4428377b280f129a08681d0bad73db9263a8d35a84432cc90b3461f384ed6",
+          "beforeFullBounds": [
+            9,
+            8,
+            154,
+            155
+          ],
+          "visibleAt8Bounds": [
+            19,
+            15,
+            138,
+            136
+          ],
+          "afterFullBounds": [
+            17,
+            13,
+            140,
+            138
+          ],
+          "removedLowAlphaPixels": 3201,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "desktopCompositeDelta": {
+            "#25242B": {
+              "maxChannelDifference": 3,
+              "meanAbsoluteDifference": 0.08228443287037036,
+              "nonzeroChannels": 2240
+            },
+            "#F3F0E7": {
+              "maxChannelDifference": 2,
+              "meanAbsoluteDifference": 0.04908130787037037,
+              "nonzeroChannels": 1355
+            }
+          }
+        },
+        {
+          "pose": 6,
+          "sourceOriginalSHA256": "eb232cec1a32af696ce0c90ef2e574f5881805befc2f3347109bb82db9456a2d",
+          "original160SHA256": "841de7c69987b3f379d47b6b3fa53574f97213c1d1793a207c4d9a2cfb313395",
+          "derivedClean160SHA256": "a307533014f5db327a9d4b0a8c7ed5c6b12dd3fbf951c1089898ff96311f81ea",
+          "beforeFullBounds": [
+            6,
+            8,
+            153,
+            150
+          ],
+          "visibleAt8Bounds": [
+            17,
+            14,
+            138,
+            136
+          ],
+          "afterFullBounds": [
+            15,
+            12,
+            140,
+            138
+          ],
+          "removedLowAlphaPixels": 4534,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "desktopCompositeDelta": {
+            "#25242B": {
+              "maxChannelDifference": 3,
+              "meanAbsoluteDifference": 0.10955584490740741,
+              "nonzeroChannels": 3010
+            },
+            "#F3F0E7": {
+              "maxChannelDifference": 2,
+              "meanAbsoluteDifference": 0.0757740162037037,
+              "nonzeroChannels": 2094
+            }
+          }
+        },
+        {
+          "pose": 7,
+          "sourceOriginalSHA256": "f6e0ba3d59b477bd0f73f473b9b47863d24261e17757424212c107969e97ed36",
+          "original160SHA256": "cc1cccbe24c5350239a6de43f916a2e113623de6eb9546dcb695ecda92b8bbb5",
+          "derivedClean160SHA256": "ad71827ab76526b825a2fda1c30cecbb77f5b2c0b0410eed97909d6795608e7a",
+          "beforeFullBounds": [
+            6,
+            8,
+            153,
+            149
+          ],
+          "visibleAt8Bounds": [
+            16,
+            15,
+            140,
+            136
+          ],
+          "afterFullBounds": [
+            14,
+            13,
+            142,
+            138
+          ],
+          "removedLowAlphaPixels": 3967,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "desktopCompositeDelta": {
+            "#25242B": {
+              "maxChannelDifference": 2,
+              "meanAbsoluteDifference": 0.09794560185185185,
+              "nonzeroChannels": 2683
+            },
+            "#F3F0E7": {
+              "maxChannelDifference": 2,
+              "meanAbsoluteDifference": 0.06731047453703703,
+              "nonzeroChannels": 1855
+            }
+          }
+        },
+        {
+          "pose": 8,
+          "sourceOriginalSHA256": "48833d12c34836aa0cebc12f0f65bde5ce49632d66d421767989ab2d9b6476bd",
+          "original160SHA256": "0c4b2b1030f19b836ac834a7debec45c1c0ae8a6cf3ba77614bbb11c3cda7af0",
+          "derivedClean160SHA256": "f390e817569fb3516aa6467af0b140c9ba94eb9ba4d5b83961a47ad02479fd8b",
+          "beforeFullBounds": [
+            7,
+            8,
+            153,
+            155
+          ],
+          "visibleAt8Bounds": [
+            17,
+            14,
+            140,
+            138
+          ],
+          "afterFullBounds": [
+            15,
+            12,
+            142,
+            140
+          ],
+          "removedLowAlphaPixels": 4414,
+          "rgbChangedPixels": 0,
+          "visibleRGBAChangedPixels": 0,
+          "desktopCompositeDelta": {
+            "#25242B": {
+              "maxChannelDifference": 3,
+              "meanAbsoluteDifference": 0.11150896990740741,
+              "nonzeroChannels": 3031
+            },
+            "#F3F0E7": {
+              "maxChannelDifference": 2,
+              "meanAbsoluteDifference": 0.07118055555555555,
+              "nonzeroChannels": 1956
+            }
+          }
+        }
+      ]
+    }
+  },
+  "GoatSalary": {
+    "animalID": "Goat",
+    "actionID": "S01",
+    "style": "Plush",
+    "uniquePoseCount": 8,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      0,
+      1,
+      2,
+      3,
+      3,
+      4,
+      5,
+      6,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7,
+      7
+    ],
+    "cyclesPer2Seconds": 1,
+    "sourceDurationsMS": [
+      160,
+      120,
+      120,
+      150,
+      140,
+      140,
+      140,
+      170
+    ],
+    "sourceSHA256": [
+      "005536f36213f1122b8819756737f1ad0a83b9b64fbbb03636c9c294f5c1d796",
+      "a931645f9cb008b9b757ac62f40bdc2574fe0a2698c2233b1b231485aaa718ef",
+      "09bf40dfe09c00dd9e03593c7fa3db7c977b487080f0f7c45550f89425c210ce",
+      "ba75c189bcea7370d7dbf29ebb715016658c419575a6546ecebdec6b95faf0d5",
+      "e58e91aced5eafc025be43a25229b81ad0a8063bc3374abba214aafdec130c03",
+      "2a03a45961720e2ffdf77f633e93cd6b0e2f10d194413ad96f21aebc079850b3",
+      "ccc8cadb69e346a5449776c9262f96280ab50e728ce9d74be98479ff5dd80e2e",
+      "99c3169b62a535eef4ae665707ff308d6080162a05e3273b4418ad522d22e070"
+    ],
+    "glyphPoseSHA256": [
+      "bd549eb8d043b8e850b6c2b89e57785f7ba0045d38a2af0fac2052d1cc576667",
+      "5703611bf57dae0f34a6dc3898753579a74e72187e35d7d5e23408780a058f16",
+      "aa9f8a8865ce0fc98e6a2664acc6f04e43c9e2d5a538fda6cd7e0f006f4a99c9",
+      "aeea8e07fa74f1d8f02bdb9d9e5dc3f8908285975c73ae40d4040c56cc1d80be",
+      "84e16bc6c0a0e630ea7d9351865cced87bf9481ab2620ca5b8ec543f4b06ed2f",
+      "305c0ae485d177b5793b69ea999c62b02f8b70a41807ebf89a9638a6ae0848d4",
+      "9a9ca0f7055a4c5d27fbdedc93983df4cac647308b474325007002ec9ca62939",
+      "44d5eb0ef40e25fbc9489c15a6c644e73447df52182c1372c4b2f2d00bb6c160"
+    ],
+    "fullBounds": [
+      19,
+      6,
+      149,
+      147
+    ],
+    "bodyBounds": [
+      20,
+      7,
+      139,
+      147
+    ],
+    "sourceEventMetadata": {
+      "contact": 4,
+      "creditReward": 5,
+      "fade": 6,
+      "steady": 7
+    },
+    "method": "Uniform whole-canvas downsample of independently redrawn and audited full poses; no tweening, no synthesized pose.",
+    "files": {
+      "PetPoseGoatSalary-Regular.ttf": {
+        "bytes": 877352,
+        "sha256": "a690c9c068e9e59d208b084c225221ae529d3f9844e71817dc024d3e189b29af"
+      },
+      "PetStillGoatSalary.png": {
+        "bytes": 30018,
+        "sha256": "bd549eb8d043b8e850b6c2b89e57785f7ba0045d38a2af0fac2052d1cc576667"
+      }
+    },
+    "reviewOrigin": "Previously rejected independent complete cels, repaired edge/reward effects only",
+    "reviewerApproved": true,
+    "newlyDrawnAnimalPoses": 0,
+    "approvedIntakeSHA256": "ac0f291001b780b5812627595f659c9128da4696a7ca9b9273a69fc2bd9b69e3",
+    "deploymentTarget": "widgetExtensionOnly"
+  },
+  "SnakeAttention": {
+    "animalID": "Snake",
+    "actionID": "G02",
+    "style": "Plush",
+    "uniquePoseCount": 8,
+    "slotCount": 20,
+    "slotMS": 100,
+    "slotToPose0Based": [
+      0,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      6,
+      7,
+      0,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      6,
+      7
+    ],
+    "cyclesPer2Seconds": 2,
+    "sourceDurationsMS": [
+      130,
+      120,
+      120,
+      120,
+      120,
+      120,
+      130,
+      130
+    ],
+    "sourceSHA256": [
+      "1008fd1c5e2f41a2f6c5778a6bd6c365fbc4b92bb9f1aab7baf122f0d2eb18fb",
+      "ba0f2d9e958630b3741cd4fd49766e47397b30d4fdcf0e8fb25dec5a51e49531",
+      "a99dd65e409157c873f0cdd885c8ba41d3e4304da445310bde2df88d136189c9",
+      "5e95728da19d17a69908473c57e46da5bb7495fce3b4dc5b03d797064c7fb40a",
+      "2a928665ba2afacb62b10ca79611cc493dd67e5ab5da3d8cac70a6d1c95d3bf8",
+      "42405e32d953ab86dd488e804814adc5362dc872ab49a6fdfcb967c3a78de83a",
+      "113a0678ddbc62d73855c9751ba467a8e4fe982dbe027b215baf20387b9d374c",
+      "88a3272d86a73198009539da57145e2e75d31ac4256ff0572c70eae6e8a39f9f"
+    ],
+    "glyphPoseSHA256": [
+      "f02bf4ce234ac174a73a7f5cbe8b25353d51d7e3f6dfda36a2f13d932981c42a",
+      "27c79c99ecb78eac5a41ad17c3960322dfe10d7d439eefc8a92d008faff9bb7c",
+      "b79eb72e18ca5c8861493ac55ca686cbd94b56a30c8a0c5ae912f2381220816c",
+      "9f582100b3208e2a33a9323156fc34792ea5a0cf52378dc84989fce8380ea4b1",
+      "b27449beeea304eca224183497de30541a317ba858d2bc56f133ebc8c8d99bab",
+      "2a741f33863b96c956f30e518edef0b0650523ba03d27031ef2fb959fc42e120",
+      "4f5a6567ba00997e53cdd776250013f91a3744862a3e91fa058526dcc105c6b4",
+      "7a28310743d48028dc1d2c25650f7c112750545ebee86bff588fd780b4bd4b0d"
+    ],
+    "fullBounds": [
+      10,
+      12,
+      147,
+      147
+    ],
+    "bodyBounds": [
+      14,
+      12,
+      135,
+      146
+    ],
+    "sourceEventMetadata": {
+      "semantic": "species-appropriate attentive neck reach from coil then settle; no eyelid/blink, no walking, no jumping"
+    },
+    "method": "Existing independently redrawn full body frames, reviewed for reuse. Whole-canvas uniform downsample plus only distant faint alpha cleanup; original RGB and all alpha>=8 unchanged; no tweening, no new pose.",
+    "files": {
+      "PetPoseSnakeAttention-Regular.ttf": {
+        "bytes": 1015512,
+        "sha256": "a9746efc06091255afdcb710a4efc54773c04e6d3eb29df6e1e9596871a27d02"
+      },
+      "PetStillSnakeAttention.png": {
+        "bytes": 33425,
+        "sha256": "f02bf4ce234ac174a73a7f5cbe8b25353d51d7e3f6dfda36a2f13d932981c42a"
+      }
+    },
+    "reviewOrigin": "Existing full pose set approved for different correct semantic G02; not G07",
+    "reviewerApproved": true,
+    "newlyDrawnAnimalPoses": 0,
+    "approvedIntakeSHA256": "f6d37f940a60ddd628445d63545ad970d9775ae56103b195f4c47478151d9ccb",
+    "deploymentTarget": "widgetExtensionOnly",
+    "runtimeMatteRepair": {
+      "method": "At runtime fixed 160x160 only alpha1–7 outside 2px neighbourhood of visible alpha>=8; RGB and all safe-band RGBA exact.",
+      "frames": [
+        {
+          "pose": 1,
+          "sourceOriginalSHA256": "1008fd1c5e2f41a2f6c5778a6bd6c365fbc4b92bb9f1aab7baf122f0d2eb18fb",
+          "original160SHA256": "5d7864a2c5f728c8e04e4fdfaa61888162341e50a1bd5008ea2d67640de0d189",
+          "derivedClean160SHA256": "f02bf4ce234ac174a73a7f5cbe8b25353d51d7e3f6dfda36a2f13d932981c42a",
+          "beforeFullBounds": [
+            7,
+            8,
+            153,
+            155
+          ],
+          "visibleAt8Bounds": [
+            16,
+            14,
+            133,
+            144
+          ],
+          "afterFullBounds": [
+            14,
+            12,
+            135,
+            146
+          ],
+          "removedLowAlphaPixels": 3894,
+          "rgbChangedPixels": 0,
+          "visibleAndSafetyBandRGBAChangedPixels": 0,
+          "compositeDelta": {
+            "96:#27262E": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.0661892361111111
+            },
+            "96:#F3F0E7": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.0912181712962963
+            },
+            "160:#27262E": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.06376302083333334
+            },
+            "160:#F3F0E7": {
+              "maxChannelDifference": 1,
+              "meanDifference": 0.08908854166666667
+            }
+          }
+        },
+        {
+          "pose": 2,
+          "sourceOriginalSHA256": "ba0f2d9e958630b3741cd4fd49766e47397b30d4fdcf0e8fb25dec5a51e49531",
+          "original160SHA256": "f2cdfe833f0d6ccf1bfb88b590dd2533b30b3adc2e41e279caedaa960cd290d5",
+          "derivedClean160SHA256": "27c79c99ecb78eac5a41ad17c3960322dfe10d7d439eefc8a92d008faff9bb7c",
+          "beforeFullBounds": [
+            7,
+            10,
+            153,
+            155
+          ],
+          "visibleAt8Bounds": [
+            15,
+            14,
+            134,
+            144
+          ],
+          "afterFullBounds": [
+            13,
+            12,
+            136,
+            146
+          ],
+          "removedLowAlphaPixels": 4085,
+          "rgbChangedPixels": 0,
+          "visibleAndSafetyBandRGBAChangedPixels": 0,
+          "compositeDelta": {
+            "96:#27262E": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.06127025462962963
+            },
+            "96:#F3F0E7": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.10554108796296297
+            },
+            "160:#27262E": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.05872395833333333
+            },
+            "160:#F3F0E7": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.101796875
+            }
+          }
+        },
+        {
+          "pose": 3,
+          "sourceOriginalSHA256": "a99dd65e409157c873f0cdd885c8ba41d3e4304da445310bde2df88d136189c9",
+          "original160SHA256": "539e197dfe0e48a13a9e08a96b4722d515d334b271b36c5a918950c65383479d",
+          "derivedClean160SHA256": "b79eb72e18ca5c8861493ac55ca686cbd94b56a30c8a0c5ae912f2381220816c",
+          "beforeFullBounds": [
+            7,
+            8,
+            153,
+            155
+          ],
+          "visibleAt8Bounds": [
+            15,
+            15,
+            139,
+            143
+          ],
+          "afterFullBounds": [
+            13,
+            13,
+            141,
+            145
+          ],
+          "removedLowAlphaPixels": 2842,
+          "rgbChangedPixels": 0,
+          "visibleAndSafetyBandRGBAChangedPixels": 0,
+          "compositeDelta": {
+            "96:#27262E": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.057183159722222224
+            },
+            "96:#F3F0E7": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.058412905092592594
+            },
+            "160:#27262E": {
+              "maxChannelDifference": 1,
+              "meanDifference": 0.0540625
+            },
+            "160:#F3F0E7": {
+              "maxChannelDifference": 1,
+              "meanDifference": 0.057109375
+            }
+          }
+        },
+        {
+          "pose": 4,
+          "sourceOriginalSHA256": "5e95728da19d17a69908473c57e46da5bb7495fce3b4dc5b03d797064c7fb40a",
+          "original160SHA256": "aee594fd417700fc2cbcae9ada8ba4ffda05809f6976febd8108ad68e91fd95c",
+          "derivedClean160SHA256": "9f582100b3208e2a33a9323156fc34792ea5a0cf52378dc84989fce8380ea4b1",
+          "beforeFullBounds": [
+            7,
+            8,
+            153,
+            155
+          ],
+          "visibleAt8Bounds": [
+            15,
+            15,
+            145,
+            143
+          ],
+          "afterFullBounds": [
+            13,
+            13,
+            147,
+            145
+          ],
+          "removedLowAlphaPixels": 3635,
+          "rgbChangedPixels": 0,
+          "visibleAndSafetyBandRGBAChangedPixels": 0,
+          "compositeDelta": {
+            "96:#27262E": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.06293402777777778
+            },
+            "96:#F3F0E7": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.08611834490740741
+            },
+            "160:#27262E": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.059934895833333335
+            },
+            "160:#F3F0E7": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.08299479166666666
+            }
+          }
+        },
+        {
+          "pose": 5,
+          "sourceOriginalSHA256": "2a928665ba2afacb62b10ca79611cc493dd67e5ab5da3d8cac70a6d1c95d3bf8",
+          "original160SHA256": "c8b68e2d9cbd8bfb2d0c84416be509199344644e525d2e4b4c0e39a17a7c9d98",
+          "derivedClean160SHA256": "b27449beeea304eca224183497de30541a317ba858d2bc56f133ebc8c8d99bab",
+          "beforeFullBounds": [
+            7,
+            8,
+            153,
+            149
+          ],
+          "visibleAt8Bounds": [
+            14,
+            15,
+            140,
+            144
+          ],
+          "afterFullBounds": [
+            12,
+            13,
+            142,
+            146
+          ],
+          "removedLowAlphaPixels": 3374,
+          "rgbChangedPixels": 0,
+          "visibleAndSafetyBandRGBAChangedPixels": 0,
+          "compositeDelta": {
+            "96:#27262E": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.06311487268518519
+            },
+            "96:#F3F0E7": {
+              "maxChannelDifference": 1,
+              "meanDifference": 0.07483362268518519
+            },
+            "160:#27262E": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.05828125
+            },
+            "160:#F3F0E7": {
+              "maxChannelDifference": 1,
+              "meanDifference": 0.07375
+            }
+          }
+        },
+        {
+          "pose": 6,
+          "sourceOriginalSHA256": "42405e32d953ab86dd488e804814adc5362dc872ab49a6fdfcb967c3a78de83a",
+          "original160SHA256": "a700add45e03a270fbf8a7ddfbb63f4754186a3609697e0a9c4943fc6bbd9146",
+          "derivedClean160SHA256": "2a741f33863b96c956f30e518edef0b0650523ba03d27031ef2fb959fc42e120",
+          "beforeFullBounds": [
+            7,
+            8,
+            153,
+            155
+          ],
+          "visibleAt8Bounds": [
+            12,
+            15,
+            139,
+            144
+          ],
+          "afterFullBounds": [
+            10,
+            13,
+            141,
+            146
+          ],
+          "removedLowAlphaPixels": 3615,
+          "rgbChangedPixels": 0,
+          "visibleAndSafetyBandRGBAChangedPixels": 0,
+          "compositeDelta": {
+            "96:#27262E": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.06810619212962964
+            },
+            "96:#F3F0E7": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.08148871527777778
+            },
+            "160:#27262E": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.06540364583333333
+            },
+            "160:#F3F0E7": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.07825520833333334
+            }
+          }
+        },
+        {
+          "pose": 7,
+          "sourceOriginalSHA256": "113a0678ddbc62d73855c9751ba467a8e4fe982dbe027b215baf20387b9d374c",
+          "original160SHA256": "c174bada75cfeb1bc02e201b9e8a541697511e22ce037839c7209ef51275645b",
+          "derivedClean160SHA256": "4f5a6567ba00997e53cdd776250013f91a3744862a3e91fa058526dcc105c6b4",
+          "beforeFullBounds": [
+            7,
+            8,
+            153,
+            155
+          ],
+          "visibleAt8Bounds": [
+            15,
+            15,
+            137,
+            145
+          ],
+          "afterFullBounds": [
+            13,
+            13,
+            139,
+            147
+          ],
+          "removedLowAlphaPixels": 2556,
+          "rgbChangedPixels": 0,
+          "visibleAndSafetyBandRGBAChangedPixels": 0,
+          "compositeDelta": {
+            "96:#27262E": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.05884693287037037
+            },
+            "96:#F3F0E7": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.046802662037037035
+            },
+            "160:#27262E": {
+              "maxChannelDifference": 1,
+              "meanDifference": 0.0555859375
+            },
+            "160:#F3F0E7": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.0450390625
+            }
+          }
+        },
+        {
+          "pose": 8,
+          "sourceOriginalSHA256": "88a3272d86a73198009539da57145e2e75d31ac4256ff0572c70eae6e8a39f9f",
+          "original160SHA256": "d63eba4d9612e9a8d5f405c97d9370a85d554306b5fe82a20dbc6f622dcafbb3",
+          "derivedClean160SHA256": "7a28310743d48028dc1d2c25650f7c112750545ebee86bff588fd780b4bd4b0d",
+          "beforeFullBounds": [
+            7,
+            8,
+            153,
+            151
+          ],
+          "visibleAt8Bounds": [
+            16,
+            15,
+            135,
+            145
+          ],
+          "afterFullBounds": [
+            14,
+            13,
+            137,
+            147
+          ],
+          "removedLowAlphaPixels": 2853,
+          "rgbChangedPixels": 0,
+          "visibleAndSafetyBandRGBAChangedPixels": 0,
+          "compositeDelta": {
+            "96:#27262E": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.05443431712962963
+            },
+            "96:#F3F0E7": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.06105324074074074
+            },
+            "160:#27262E": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.05126302083333333
+            },
+            "160:#F3F0E7": {
+              "maxChannelDifference": 2,
+              "meanDifference": 0.06065104166666667
+            }
+          }
+        }
+      ]
+    }
   }
 }

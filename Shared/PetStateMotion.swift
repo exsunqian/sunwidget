@@ -6,8 +6,12 @@ import Foundation
 enum NativePetAction:String,CaseIterable {
     case pig,pigNap,pigSleep,penguinStep,penguinRest,penguinSleep,otter,otterSun,otterCloud,otterSnow,otterWind,otterNight,otterUnknown
     case rabbitHop,rabbitSalary,penguinSalary,otterSalary,snakeSalary,monkeySalary,penguinRain,otterAnticipate,horseSalary,dogWalk,dogSalary,roosterSalary,ratSalary
+    case dragonSalary,goatSalary,snakeAttention
     var species:NativePetSpecies {
         switch self{
+        case .snakeAttention:return .snake
+        case .dragonSalary:return .dragon
+        case .goatSalary:return .goat
         case .rabbitHop:return .rabbit
         case .rabbitSalary:return .rabbit
         case .penguinSalary:return .penguin
@@ -28,6 +32,9 @@ enum NativePetAction:String,CaseIterable {
     }
     private var assetSuffix:String {
         switch self{
+        case .snakeAttention:return "SnakeAttention"
+        case .dragonSalary:return "DragonSalary"
+        case .goatSalary:return "GoatSalary"
         case .rabbitHop:return "RabbitHop"
         case .rabbitSalary:return "RabbitSalary"
         case .penguinSalary:return "PenguinSalary"
@@ -62,6 +69,9 @@ enum NativePetAction:String,CaseIterable {
     var drawsRain:Bool{self == .otter || self == .penguinRain}
     var fullBounds:NativePoseBounds {
         switch self{
+        case .snakeAttention:return .init(left:10,top:12,right:147,bottom:147)
+        case .dragonSalary:return .init(left:12,top:12,right:148,bottom:140)
+        case .goatSalary:return .init(left:19,top:6,right:149,bottom:147)
         case .rabbitHop:return .init(left:20,top:3,right:142,bottom:149)
         case .rabbitSalary:return .init(left:21,top:2,right:143,bottom:147)
         case .penguinSalary:return .init(left:27,top:6,right:146,bottom:146)
@@ -92,6 +102,9 @@ enum NativePetAction:String,CaseIterable {
     }
     var bodyBounds:NativePoseBounds {
         switch self{
+        case .snakeAttention:return .init(left:14,top:12,right:135,bottom:146)
+        case .dragonSalary:return .init(left:16,top:12,right:141,bottom:139)
+        case .goatSalary:return .init(left:20,top:7,right:139,bottom:147)
         case .rabbitHop:return .init(left:20,top:8,right:138,bottom:148)
         case .rabbitSalary:return .init(left:31,top:25,right:136,bottom:147)
         case .penguinSalary:return .init(left:30,top:13,right:130,bottom:146)
@@ -157,6 +170,8 @@ extension NativePetSpecies {
         case (.dog,.earnedToday,.working):return .dogSalary
         case (.rooster,.earnedToday,.working):return .roosterSalary
         case (.rat,.earnedToday,.working):return .ratSalary
+        case (.dragon,.earnedToday,.working):return .dragonSalary
+        case (.goat,.earnedToday,.working):return .goatSalary
         case (.otter,.offDutyCountdown,.working):return .otterAnticipate
         case (.pig,.earnedToday,.onBreak),(.pig,.earnedToday,.beforeWork),
              (.pig,.earnedToday,.afterWork),(.pig,.earnedToday,.dayOff):return sleeping ? .pigSleep:.pigNap
@@ -200,6 +215,8 @@ extension NativePetSpecies {
         if original == .otter { return self == .penguin ? .penguinRain:explicitGenericPreview }
         return explicitScenePreview(kind:original == .pig ? .earnedToday:.offDutyCountdown,at:date)
     }
+    /// User-selected generic attention demonstration only; never a real work/weather state.
+    var explicitAttentionPreview:NativePetAction? { self == .snake ? .snakeAttention:nil }
     var explicitGenericPreview:NativePetAction? { self == .rabbit ? .rabbitHop:self == .dog ? .dogWalk:nil }
     func replacementAction(original:NativePetSpecies,title:String,metric:String,subtitle:String,at date:Date,weather:WeatherReadout?)->NativePetAction? {
         if original == .otter { return self == .penguin && weather?.scene(at:date) == .rain ? .penguinRain:nil }

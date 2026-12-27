@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 (Build 39) — plush companion repair candidate
+- Register independently reviewed Dragon and Goat salary events (eight preserved complete poses each). Repairs use only reviewed existing cel sources: Dragon fading reward edge, Goat soft alpha cleanup and common whole-series registration; zero newly drawn animal poses. Register existing, independently reviewed eight Snake neck-reach cels as explicit generic attention/exploration preview; never walking, blinking or automatic work/weather. Zero newly drawn animal poses. The original 13 approved new sequences and all 29 earlier native files remain byte-identical.
+- Dragon runtime only: preserve all RGB/visible alpha>=8 pixels, suppress alpha 1–7 distant matte noise; measured foot and full-stage bounds restored without changing any source cel or shared renderer.
+- Additional fonts/stills exist only in WidgetKit extension (no dual-target copy). Actual calendar automatically routes existing salary semantics; explicit action preview works without fictitious real-time credit. App static previews and all other existing schemas, storage and three-material experimental isolation remain unchanged.
+- Candidate pending user physical acceptance; no CI.
+
+
 ## 0.7.0 (Build 38) — companion library candidate
 - All 14 approved pixel and anime stills replaced; original plush art and existing native motion resources preserved. Desktop animal selection covers all 14.
 - Thirteen reviewed plush clips registered (rabbit hop and salary; penguin, otter, snake, monkey, rat, horse, rooster and dog salary; penguin rain; otter anticipating after work; dog walk). Their 8–11 distinct full source cels map to twenty fixed 100ms playback slots; hold slots are not new drawings. Unknown or unsupported combinations are static. No new image generation.

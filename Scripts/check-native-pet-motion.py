@@ -110,6 +110,22 @@ def main():
     args=parser.parse_args()
     if args.extract_approved_frames:
         args.extract_approved_frames.mkdir(parents=True,exist_ok=False)
+    project=(R/'WidgetHostMVP.xcodeproj/project.pbxproj').read_text()
+    library=json.loads((R/'docs/COMPANION-MOTION-LIBRARY.json').read_text())
+    import re
+    for item in library.values():
+        if item.get('deploymentTarget') != 'widgetExtensionOnly':continue
+        for filename in item['files']:
+            m=re.search(r'([A-F0-9]{24}) = \{ isa = PBXFileReference; [^\n]*?path = "Resources/NativePetMotion/'+re.escape(filename)+r'";',project)
+            require(m is not None,'new resource registered')
+            refs=re.findall(r'([A-F0-9]{24}) = \{ isa = PBXBuildFile; fileRef = '+m[1]+';',project)
+            require(len(refs)==1,'additional clip not copied twice')
+            targets=[]
+            for phase,members in re.findall(r'([A-F0-9]{24}) = \{ isa = PBXResourcesBuildPhase; [^\n]*?files = \(([^)]*)',project):
+                if refs[0] in members:
+                    targets.extend(name for phases,name in re.findall(r'isa = PBXNativeTarget;.*?buildPhases = \(([^)]*)\);.*?name = ([^;]+);',project) if phase in phases)
+            require(targets==['WidgetHostMVPWidget'],'new motion only in widget extension, old previews preserved')
+    print('PASS extension-only additional motion membership')
     actual={x.name for x in ASSETS.iterdir() if x.is_file()}
     require(actual==set(EXPECTED),'asset inventory')
     for name,stat in EXPECTED.items():

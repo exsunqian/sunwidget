@@ -787,7 +787,7 @@ private struct CompositionNativeView:View {
                 // Only exact plush imagery supports the original native motions.
                 let known=artChoice.replacement == nil || replacement != nil ? artChoice.motionSpecies:nil
                 let action=known?.stateAction(kind:work.kind,phase:reading?.phase,at:renderedAt)
-                let motionAction=mode == .widget && petMotion != .still ? (petMotion == .preview ? (known?.explicitScenePreview(kind:work.kind,at:renderedAt) ?? action):action):nil
+                let motionAction=mode == .widget ? petMotion.selectedAction(species:known,scene:known?.explicitScenePreview(kind:work.kind,at:renderedAt),automatic:action):nil
                 ZStack(alignment:.topLeading){
                     PetSceneIllustration(module:picture,kind:work.kind,ink:ink(work),night:hour<6 || hour>=19,
                                          animalLabel:plan.title.isEmpty ? "伙伴插画":plan.title,width:art.width,height:art.height,
@@ -799,7 +799,7 @@ private struct CompositionNativeView:View {
                         .shadow(color:material == .ordinary ? .clear:.white.opacity(0.70),radius:1)
                         .shadow(color:material == .ordinary ? .clear:.black.opacity(0.42),radius:1)
                         .clipped().offset(x:data.x,y:data.y)
-                    if petMotion == .preview,motionAction != nil { Text("动作预览 · 非实时状态").font(.system(size:7)).foregroundStyle(foreground.opacity(0.68)).position(x:art.x+art.width/2,y:art.y+6) }
+                    if mode == .widget && petMotion.isExplicitPreview && (motionAction != nil || petMotion == .attentionPreview) { Text(motionAction == nil ? "此动作暂未适配":petMotion.previewLabel).font(.system(size:7)).lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(foreground.opacity(0.68)).position(x:art.x+art.width/2,y:art.y+6) }
                 }.frame(width:g.size.width,height:g.size.height,alignment:.topLeading)
             }else if let metrics=CompositionGeometry.fit(composition,width:Double(w),height:Double(h)){
                 VStack(spacing:CGFloat(composition.spacing)){
@@ -955,6 +955,7 @@ struct NativeRenderView:View {
     private var activeLegacyAction:NativePetAction?{
         guard mode == .widget,petMotion != .still,let pet=legacyPet else{return nil}
         let chosen=(petSelection.species ?? plan.appearance?.animal.species) ?? pet
+        if petMotion == .attentionPreview { return (chosen == pet || legacyReplacement != nil) ? chosen.explicitAttentionPreview:nil }
         let fallback=legacyReplacement == nil ? pet.neutralStillAction:chosen.explicitLegacyScenePreview(original:pet,at:renderedAt ?? Date())
         let action=petMotion == .preview ? (legacyReplacement == nil ? (contextualLegacyAction ?? fallback):(fallback ?? contextualLegacyAction)):contextualLegacyAction
         return action?.hasMotionGlyph == true ? action:nil
@@ -989,7 +990,7 @@ struct NativeRenderView:View {
         let inset:CGFloat=wide ? 13:10
         let textTop:CGFloat=wide ? 13:5
         let footer=max(8,footerInset)
-        let header=plan.weatherStation != nil && !wide ? min(67,max(56,height*0.36)):min(51,max(43,height*0.25)+(petMotion == .preview ? 6:0))
+        let header=plan.weatherStation != nil && !wide ? min(67,max(56,height*0.36)):min(51,max(43,height*0.25)+(petMotion.isExplicitPreview ? 6:0))
         let textWidth=wide ? width*0.45-inset:width-2*inset
         let action=activeLegacyAction ?? contextualLegacyAction ?? species.neutralStillAction
         let play=activeLegacyAction != nil
@@ -1042,8 +1043,8 @@ struct NativeRenderView:View {
             }
             VStack(alignment:.leading,spacing:1){
                 text
-                if petMotion == .preview,play {
-                    Text("动作预览 · 非实时状态").font(.system(size:8)).foregroundStyle(fg.opacity(0.74))
+                if mode == .widget && petMotion.isExplicitPreview && (play || petMotion == .attentionPreview) {
+                    Text(play ? petMotion.previewLabel:"此动作暂未适配").font(.system(size:8)).foregroundStyle(fg.opacity(0.74))
                 }
             }.frame(width:max(1,textWidth),height:wide ? max(1,height-footer-2*inset):max(1,header-textTop),
                     alignment:.topLeading).offset(x:inset,y:textTop)
@@ -1070,7 +1071,7 @@ struct NativeRenderView:View {
                 if compact {
                     VStack(alignment:.leading,spacing:1){
                         text
-                        if petMotion == .preview,activeLegacyPet != nil {
+                        if petMotion.isExplicitPreview,activeLegacyPet != nil {
                             Text("动作预览").font(.system(size:8)).foregroundStyle(fg.opacity(0.70))
                         }
                         Spacer(minLength:0);art.frame(maxWidth:.infinity)
@@ -1080,7 +1081,7 @@ struct NativeRenderView:View {
                     HStack(spacing:5){
                         VStack(alignment:.leading,spacing:2){
                             text
-                            if petMotion == .preview,activeLegacyPet != nil{Text("动作预览 · 非实时状态").font(.system(size:8)).foregroundStyle(fg.opacity(0.70))}
+                            if petMotion.isExplicitPreview,activeLegacyPet != nil{Text(petMotion.previewLabel).font(.system(size:8)).foregroundStyle(fg.opacity(0.70))}
                         };art
                     }.padding(4).frame(width:width,height:height)
                 }

@@ -260,9 +260,9 @@ enum ComponentAnimalPreference:String,Codable,CaseIterable,Identifiable,Sendable
     var species:NativePetSpecies?{NativePetSpecies(rawValue:rawValue)}
 }
 enum ComponentMotionPreference:String,Codable,CaseIterable,Identifiable{
-    case automatic,still,preview
+    case automatic,still,preview,attentionPreview
     var id:String{rawValue}
-    var title:String{switch self{case .automatic:return "自动";case .still:return "静态";case .preview:return "动作预览"}}
+    var title:String{switch self{case .automatic:return "自动";case .still:return "静态";case .preview:return "动作预览";case .attentionPreview:return "通用·注意/探察预览"}}
     var motion:DesktopPetMotion{DesktopPetMotion(rawValue:rawValue) ?? .automatic}
 }
 struct ComponentAppearance:Codable,Equatable{
@@ -514,7 +514,17 @@ struct NativePetStagePlacement:Equatable {
 enum DesktopPetMotion:String,CaseIterable,Sendable {
     /// Known legacy scenes follow their existing text; actual curated work
     /// scenes honor work schedule. Incompatible scenes remain stationary.
-    case automatic,preview,still
+    case automatic,preview,still,attentionPreview
+    var isExplicitPreview:Bool {self == .preview || self == .attentionPreview}
+    var previewLabel:String {self == .attentionPreview ? "通用注意/探察 · 非场景":"动作预览 · 非实时状态"}
+    func selectedAction(species:NativePetSpecies?,scene:NativePetAction?,automatic:NativePetAction?) -> NativePetAction? {
+        switch self {
+        case .still:return nil
+        case .automatic:return automatic
+        case .preview:return scene ?? automatic
+        case .attentionPreview:return species?.explicitAttentionPreview
+        }
+    }
 }
 
 extension RenderPlan {

@@ -218,5 +218,29 @@
   "PetStillRatSalary.png": {
     "bytes": 35504,
     "sha256": "e2fb8420627cba46dc7b0b91940984d7163b6d8e140a7804f504f70506960346"
+  },
+  "PetPoseDragonSalary-Regular.ttf": {
+    "bytes": 1005888,
+    "sha256": "6d7ab0dd97e122f94fe180a848581d10e83c6d912070c48522f55495063f89ec"
+  },
+  "PetStillDragonSalary.png": {
+    "bytes": 33675,
+    "sha256": "df0322bb7d8512c0d2aa8578cb43881436cceffcb77b21c119a3ecb011956dc5"
+  },
+  "PetPoseGoatSalary-Regular.ttf": {
+    "bytes": 877352,
+    "sha256": "a690c9c068e9e59d208b084c225221ae529d3f9844e71817dc024d3e189b29af"
+  },
+  "PetStillGoatSalary.png": {
+    "bytes": 30018,
+    "sha256": "bd549eb8d043b8e850b6c2b89e57785f7ba0045d38a2af0fac2052d1cc576667"
+  },
+  "PetPoseSnakeAttention-Regular.ttf": {
+    "bytes": 1015512,
+    "sha256": "a9746efc06091255afdcb710a4efc54773c04e6d3eb29df6e1e9596871a27d02"
+  },
+  "PetStillSnakeAttention.png": {
+    "bytes": 33425,
+    "sha256": "f02bf4ce234ac174a73a7f5cbe8b25353d51d7e3f6dfda36a2f13d932981c42a"
   }
 }

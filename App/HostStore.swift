@@ -216,6 +216,18 @@ final class HostStore:ObservableObject {
         try await perform(.deleteInstance(id),expectedOwner:expected,followup:WorkshopDraftCleanup.deleted(packageID))
     }
     func renamePackage(_ id:UUID,name:String,expectedOwner:HostCommandOwner?=nil)async throws{try await perform(.renamePackage(id,name),expectedOwner:try expectedOwner ?? owner(id,confirmed:true))}
+    func deleteSelection(_ owners:[HostCommandOwner])async throws->LibraryDeleteBatchResult{
+        try beginWrite();defer{isCommitting=false}
+        var cleanups:[UUID:any HostCommitFollowup]=[:]
+        for owner in owners{cleanups[owner.packageID]=WorkshopDraftCleanup.deleted(owner.packageID)}
+        do{
+            let batch=try await HostRepository.deleteBatch(owners,followups:cleanups)
+            apply(batch.commit)
+            return batch
+        }catch let failure as HostCommandFailure{
+            _=order.acceptFailure(session:failure.session,sequence:failure.sequence);throw failure
+        }
+    }
     func deletePackage(_ id:UUID,expectedOwner:HostCommandOwner?=nil)async throws{try await perform(.deletePackage(id),expectedOwner:try expectedOwner ?? owner(id,confirmed:true),followup:WorkshopDraftCleanup.deleted(id))}
     func retryAutomatic(_ id:UUID)async throws{try await perform(.retryAutomatic(id))}
     func bridgeReceipt(_ id:UUID)->LocalBridgeReceipt?{cachedReceipts[id]}

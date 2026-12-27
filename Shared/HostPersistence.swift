@@ -1153,6 +1153,14 @@ struct HostCommandOwner:Sendable {
         }
     }
 }
+// Frozen at confirmation. Batch orchestration is intentionally not a new storage protocol.
+struct LibraryDeleteBatchResult:Sendable {
+    let commit:HostCommit
+    let removed:[UUID]
+    let stoppedAt:UUID?
+    let failure:String?
+    let cleanupWarnings:[String]
+}
 enum HostCommand:Sendable {
     case load
     case setSharedWorkProfile(LocalWorkProfile?)
@@ -1379,7 +1387,9 @@ final class HostRepositoryEngine:@unchecked Sendable {
     private let session=UUID()
     private var sequence:UInt64=0
     private let storeProvider:@Sendable ()throws->HostDiskStore
-    init(store:@escaping @Sendable ()throws->HostDiskStore){storeProvider=store}
+    private let publishDeletion:@Sendable (LocalBridgeEnvelope)throws->Void
+    init(publishDeletion:@escaping @Sendable (LocalBridgeEnvelope)throws->Void = {try LocalSnapshotBridge.publish($0)},
+         store:@escaping @Sendable ()throws->HostDiskStore){storeProvider=store;self.publishDeletion=publishDeletion}
     private func store()throws->HostDiskStore{try storeProvider()}
     var storageNeedsReduction:Bool{
         recoveryLock.lock();defer{recoveryLock.unlock()};return recoveringLargeState
@@ -1436,6 +1446,46 @@ final class HostRepositoryEngine:@unchecked Sendable {
             },followup:followup)
         }
     }
+    // Reserve the whole confirmed plan on the serial queue. Durability is still per item:
+    // check all identities/capacity first, stop at the first runtime failure, keep the suffix.
+    // Other queued commands never interleave. The UI sees one final state, never nine repaints.
+    func deleteBatch(_ owners:[HostCommandOwner],followups:[UUID:any HostCommitFollowup]=[:]) async throws->LibraryDeleteBatchResult {
+        try await enqueue{engine in
+            var removed=[UUID](),stopped:UUID?,failure:String?,warnings=[String]()
+            let commit=try engine.tagged({
+                guard !owners.isEmpty, owners.count<=HostLimits.maxPackages,
+                      Set(owners.map(\.packageID)).count==owners.count,
+                      Set(owners.map(\.instanceID)).count==owners.count else{throw HostError.invalid("请选择不同的自建组件")}
+                let disk=try engine.store()
+                var state=try disk.load(), proposed=state
+                for o in owners {
+                    guard !BuiltinCatalog.isFeaturedPackage(o.packageID),o.packageName != nil,o.packageVersion != nil else{
+                        throw HostError.conflict("内置组件或未确认的组件不能批量删除")
+                    }
+                    try o.validate(proposed)
+                    try proposed.removeComponent(o.packageID)
+                }
+                _=try disk.preflight(proposed,allowLegacyReduction:true)
+                for o in owners {
+                    do{
+                        state=try engine.deleteComponentLocked(o.packageID,expectedOwner:o,deferBridgeFlush:true)
+                        removed.append(o.packageID)
+                        if let warning=followups[o.packageID]?.afterCommit(state){warnings.append(warning)}
+                    }catch{
+                        stopped=o.packageID;failure=error.localizedDescription
+                        break
+                    }
+                }
+                if !removed.isEmpty{
+                    if !engine.storageNeedsReduction{engine.syncBridge(&state,disk:disk,notify:false)}
+                    else{_=try? LocalSnapshotBridge.publishPendingDeletions(state.deletedComponents ?? [:])}
+                    LocalSnapshotBridge.requestReloads()
+                }
+                return state
+            })
+            return .init(commit:commit,removed:removed,stoppedAt:stopped,failure:failure,cleanupWarnings:warnings)
+        }
+    }
     func performEdit<E:HostStateEdit>(_ edit:E)async throws->HostCommit{
         try await enqueue{engine in try engine.tagged({try engine.updateLocked{s in s=try edit.applying(to:s)}})}
     }
@@ -1467,7 +1517,7 @@ final class HostRepositoryEngine:@unchecked Sendable {
         if !loaded.requiresReduction,Date().timeIntervalSince(lastAutoPass)>30{syncBridge(&s,disk:disk)}
         return s
     }
-    private func syncBridge(_ s:inout HostState,disk:HostDiskStore,priority:UUID?=nil){
+    private func syncBridge(_ s:inout HostState,disk:HostDiskStore,priority:UUID?=nil,notify:Bool=true){
         lastAutoPass=Date()
         guard LocalSnapshotBridge.canAttempt else{return}
         for i in s.instances{
@@ -1521,7 +1571,7 @@ final class HostRepositoryEngine:@unchecked Sendable {
             }
         }
         _=try? disk.save(s)
-        if changed{LocalSnapshotBridge.requestReloads()}
+        if changed && notify{LocalSnapshotBridge.requestReloads()}
     }
     private func retryBridgeLocked(_ id:UUID,expectedOwner:HostCommandOwner?=nil)throws->HostState {
         let disk=try store();var s=try disk.load()
@@ -1530,7 +1580,7 @@ final class HostRepositoryEngine:@unchecked Sendable {
         s.bridgeOutbox=s.bridgeOutbox ?? [];s.bridgeOutbox?.insert(id)
         try disk.save(s);syncBridge(&s,disk:disk,priority:id);return s
     }
-    private func deleteComponentLocked(_ componentID:UUID,expectedOwner:HostCommandOwner?=nil)throws->HostState {
+    private func deleteComponentLocked(_ componentID:UUID,expectedOwner:HostCommandOwner?=nil,deferBridgeFlush:Bool=false)throws->HostState {
         let disk=try store();var s=try disk.load()
         try expectedOwner?.validate(s)
         guard !BuiltinCatalog.isFeaturedPackage(componentID) else{throw HostError.conflict("内置组件不可删除，可恢复默认设计")}
@@ -1546,7 +1596,7 @@ final class HostRepositoryEngine:@unchecked Sendable {
         var updated=s
         try updated.removeComponent(componentID)
         _=try disk.preflight(updated,allowLegacyReduction:true)
-        try LocalSnapshotBridge.publish(deletion)
+        try publishDeletion(deletion)
         let reduction:Bool
         do{reduction=try disk.save(updated,allowLegacyReduction:true)}
         catch{
@@ -1554,6 +1604,7 @@ final class HostRepositoryEngine:@unchecked Sendable {
             throw HostError.io("桌面删除已请求，但本机记录未保存。请重试删除；不会恢复旧桌面数据")
         }
         s=updated;recordReduction(reduction)
+        if deferBridgeFlush{return s}
         if !reduction{syncBridge(&s,disk:disk)}
         else{_=try? LocalSnapshotBridge.publishPendingDeletions(s.deletedComponents ?? [:])}
         LocalSnapshotBridge.requestReloads();return s
@@ -1617,6 +1668,9 @@ enum HostRepository{
 
     static func perform(_ command:HostCommand,expectedOwner:HostCommandOwner?=nil,followup:(any HostCommitFollowup)?=nil)async throws->HostCommit{
         try await engine.perform(command,expectedOwner:expectedOwner,followup:followup)
+    }
+    static func deleteBatch(_ owners:[HostCommandOwner],followups:[UUID:any HostCommitFollowup])async throws->LibraryDeleteBatchResult{
+        try await engine.deleteBatch(owners,followups:followups)
     }
     static func performEdit<E:HostStateEdit>(_ edit:E)async throws->HostCommit{try await engine.performEdit(edit)}
     static func performFile<C:HostFileCommand>(_ command:C)async throws->C.Output{try await engine.performFile(command)}

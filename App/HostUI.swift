@@ -479,7 +479,226 @@ private struct LibraryDeleteDrag {
     let preview:LibraryPreviewFamily
     let logicalSize:CGSize
     var point:CGPoint
+    let origin:CGPoint
+    var movedAway=false
     var overTarget:Bool
+}
+
+private struct LibraryManageEntry:Identifiable {let id=UUID();let initial:UUID?}
+private struct FrozenLibrarySelection:Identifiable {let id=UUID();let owners:[HostCommandOwner]}
+
+@MainActor
+private struct LibraryManageSheet:View {
+    @ObservedObject var store:HostStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected:Set<UUID>
+    @State private var confirm:FrozenLibrarySelection?
+    @State private var resultMessage:String?
+    @State private var busy=false
+    let finished:(String)->Void
+    init(store:HostStore,initial:UUID?,finished:@escaping(String)->Void) {
+        self.store=store;self.finished=finished
+        _selected=State(initialValue:initial.map{[$0]} ?? [])
+    }
+    // One coherent grid, independent of the search field on the main shelf.
+    private var packages:[ComponentPackage]{store.packages}
+    private var custom:Set<UUID>{Set(packages.filter{!store.isFeatured(packageID:$0.id)}.map(\.id))}
+    private var chosen:Set<UUID>{selected.intersection(custom)}
+    private func prepare(){
+        let targets=packages.filter{chosen.contains($0.id)}
+        let owners=targets.compactMap{store.confirmedOwner(for:$0)}
+        guard !owners.isEmpty,owners.count==targets.count else{resultMessage="组件已变化，请重新选择。";return}
+        confirm = .init(owners:owners)
+    }
+    private func execute(_ selection:FrozenLibrarySelection){
+        guard !busy else{return};busy=true
+        Task{@MainActor in
+            defer{busy=false}
+            do{
+                let result=try await store.deleteSelection(selection.owners)
+                selected.subtract(result.removed)
+                let summary="已删除 \(result.removed.count) 个自建组件。"
+                if let failure=result.failure{
+                    let name=selection.owners.first{$0.packageID==result.stoppedAt}?.packageName ?? "组件"
+                    resultMessage=summary+"「"+name+"」未删除："+failure+"。其余未处理项已保留。"
+                    if let warning=result.cleanupWarnings.first{resultMessage=(resultMessage ?? "")+" "+warning}
+                }else{
+                    finished(summary+(result.cleanupWarnings.first.map{" "+$0} ?? ""));dismiss()
+                }
+            }catch{resultMessage="没有删除任何组件。"+error.localizedDescription}
+        }
+    }
+    var body:some View {
+        NavigationStack{
+            VStack(alignment:.leading,spacing:10){
+                HStack {
+                    Text("横划勾选，竖划浏览").font(.subheadline).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(chosen==custom && !custom.isEmpty ? "取消全选":"全选自建"){
+                        selected = chosen==custom ? []:custom;resultMessage=nil
+                    }.disabled(custom.isEmpty || busy).accessibilityIdentifier("bulk.selectAll")
+                }.padding(.horizontal,20)
+                if let message=resultMessage{
+                    Text(message).font(.footnote).foregroundStyle(.primary).padding(.horizontal,20)
+                        .accessibilityIdentifier("bulk.result")
+                }
+                LibrarySelectionGrid(store:store,packages:packages,selected:$selected)
+                    .disabled(busy)
+                HStack{
+                    Text(busy ? "正在删除…" : "已选 \(chosen.count) 个").font(.callout).monospacedDigit()
+                        .accessibilityIdentifier("bulk.count")
+                    Spacer()
+                    Button(role:.destructive,action:prepare){Label("删除",systemImage:"trash")}
+                        .buttonStyle(.borderedProminent).tint(.red).disabled(busy || chosen.isEmpty)
+                        .accessibilityIdentifier("bulk.delete")
+                }.padding(.horizontal,20).padding(.vertical,10)
+            }
+            .navigationTitle("管理组件").navigationBarTitleDisplayMode(.inline)
+            .toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}.disabled(busy).accessibilityIdentifier("bulk.cancel")}}
+            .interactiveDismissDisabled(busy)
+            .confirmationDialog("删除所选自建组件？",isPresented:Binding(get:{confirm != nil},set:{if !$0{confirm=nil}}),
+                                titleVisibility:.visible,presenting:confirm){plan in
+                Button("确认删除 \(plan.owners.count) 个",role:.destructive){execute(plan)}
+                Button("取消",role:.cancel){}
+            }message:{plan in
+                let names=plan.owners.prefix(3).compactMap(\.packageName).joined(separator:"、")
+                Text(names+(plan.owners.count>3 ? " 等 \(plan.owners.count) 项":"")+"。内置精选和其他组件不会删除。")
+            }
+        }
+    }
+}
+
+// Native vertical scrolling and horizontal selection have separate recognizers.
+// UIHostingConfiguration reuses actual widget thumbnails; selection never changes a package.
+@MainActor
+private struct LibrarySelectionGrid:UIViewRepresentable{
+    let store:HostStore
+    let packages:[ComponentPackage]
+    @Binding var selected:Set<UUID>
+    func makeCoordinator()->Coordinator{Coordinator(self)}
+    func makeUIView(context:Context)->UICollectionView{
+        let layout=UICollectionViewFlowLayout()
+        layout.minimumInteritemSpacing=8;layout.minimumLineSpacing=10
+        layout.sectionInset=UIEdgeInsets(top:6,left:16,bottom:16,right:16)
+        let v=UICollectionView(frame:.zero,collectionViewLayout:layout)
+        v.backgroundColor = .clear;v.alwaysBounceVertical=true
+        v.register(UICollectionViewCell.self,forCellWithReuseIdentifier:"cell")
+        let c=context.coordinator;v.dataSource=c;v.delegate=c;c.view=v
+        let pan=UIPanGestureRecognizer(target:c,action:#selector(Coordinator.sweep(_:)))
+        pan.maximumNumberOfTouches=1;pan.delegate=c;v.addGestureRecognizer(pan)
+        v.panGestureRecognizer.require(toFail:pan)
+        v.accessibilityIdentifier="bulk.grid"
+        return v
+    }
+    func updateUIView(_ view:UICollectionView,context:Context){
+        let c=context.coordinator
+        let changed=c.owner.packages.map(\.id) != packages.map(\.id) || c.owner.packages.map(\.version) != packages.map(\.version)
+        c.owner=self
+        if changed{c.finishSweep();view.reloadData()}else{c.updateVisible()}
+    }
+    static func dismantleUIView(_ u:UICollectionView,coordinator:Coordinator){coordinator.finishSweep()}
+    @MainActor final class Coordinator:NSObject,UICollectionViewDelegateFlowLayout,UICollectionViewDataSource,UIGestureRecognizerDelegate{
+        var owner:LibrarySelectionGrid;weak var view:UICollectionView?
+        private var mode:Bool?,lastTouch:CGPoint?,visited=Set<UUID>()
+        private var scrollTimer:Timer?,lastScreenPoint:CGPoint?
+        init(_ owner:LibrarySelectionGrid){self.owner=owner}
+        func collectionView(_ cv:UICollectionView,numberOfItemsInSection s:Int)->Int{owner.packages.count}
+        func collectionView(_ cv:UICollectionView,layout:UICollectionViewLayout,sizeForItemAt path:IndexPath)->CGSize{
+            let cols:CGFloat=cv.traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? 2:(cv.bounds.width<320 ? 2:3)
+            return CGSize(width:floor((cv.bounds.width-32-(cols-1)*8)/cols),height:cv.traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? 132:110)
+        }
+        func collectionView(_ cv:UICollectionView,cellForItemAt path:IndexPath)->UICollectionViewCell{
+            let cell=cv.dequeueReusableCell(withReuseIdentifier:"cell",for:path)
+            configure(cell,path);return cell
+        }
+        func configure(_ cell:UICollectionViewCell,_ path:IndexPath){
+            guard owner.packages.indices.contains(path.item) else{return}
+            let p=owner.packages[path.item],built=owner.store.isFeatured(packageID:p.id),on=owner.selected.contains(p.id)
+            let sig=p.id.uuidString+"|"+String(p.version)+(on ? "+":"-")
+            if cell.accessibilityValue != nil,cell.layer.name==sig{return};cell.layer.name=sig
+            let host=owner.store
+            cell.contentConfiguration=UIHostingConfiguration{
+                VStack(spacing:3){
+                    ZStack(alignment:.topTrailing){
+                        PackageThumb(store:host,package:p,size:62)
+                        Image(systemName:built ? "lock.fill":on ? "checkmark.circle.fill":"circle")
+                            .font(.system(size:17,weight:.semibold)).symbolRenderingMode(.palette)
+                            .foregroundStyle(built ? Color.secondary:on ? Color.accentColor:Color.secondary,Color(uiColor:.systemBackground))
+                            .background(Circle().fill(Color(uiColor:.systemBackground)))
+                            .offset(x:5,y:-2)
+                    }
+                    Text(p.name).font(.caption).lineLimit(2).multilineTextAlignment(.center)
+                }.frame(maxWidth:.infinity,maxHeight:.infinity)
+            }.margins(.all,2)
+            cell.isAccessibilityElement=true;cell.accessibilityLabel=p.name;cell.accessibilityValue=built ? "内置精选，不可选择":on ? "已选":"未选"
+            cell.accessibilityTraits=built ? [.notEnabled]:on ? [.button,.selected]:[.button]
+            cell.accessibilityIdentifier="bulk.card."+p.name
+        }
+        func updateVisible(){guard let v=view else{return};for p in v.indexPathsForVisibleItems{if let cell=v.cellForItem(at:p){configure(cell,p)}}}
+        func collectionView(_ cv:UICollectionView,didSelectItemAt path:IndexPath){
+            cv.deselectItem(at:path,animated:false)
+            guard owner.packages.indices.contains(path.item) else{return}
+            let id=owner.packages[path.item].id
+            guard !owner.store.isFeatured(packageID:id) else{return}
+            if owner.selected.contains(id){owner.selected.remove(id)}else{owner.selected.insert(id)}
+        }
+        func gestureRecognizerShouldBegin(_ g:UIGestureRecognizer)->Bool{
+            guard let pan=g as? UIPanGestureRecognizer,let v=view else{return false}
+            let velocity=pan.velocity(in:v),point=pan.location(in:v),delta=pan.translation(in:v)
+            let initial=CGPoint(x:point.x-delta.x,y:point.y-delta.y)
+            guard abs(velocity.x)>1.15*abs(velocity.y),let i=v.indexPathForItem(at:initial)?.item,
+                  owner.packages.indices.contains(i),!owner.store.isFeatured(packageID:owner.packages[i].id) else{return false}
+            return true
+        }
+        func follow(_ point:CGPoint){
+            guard let mode,let v=view else{return}
+            let start=lastTouch ?? point,dx=point.x-start.x,dy=point.y-start.y
+            // Test the actual travelled segment. Jumping to another row must not
+            // select unrelated cells just because their model indices fall in between.
+            let steps=max(1,Int(ceil(hypot(dx,dy)/7)))
+            var ids=owner.selected
+            for step in 0...steps{
+                let t=CGFloat(step)/CGFloat(steps)
+                guard let i=v.indexPathForItem(at:CGPoint(x:start.x+t*dx,y:start.y+t*dy))?.item,
+                      owner.packages.indices.contains(i) else{continue}
+                let id=owner.packages[i].id
+                if !owner.store.isFeatured(packageID:id),visited.insert(id).inserted{if mode{ids.insert(id)}else{ids.remove(id)}}
+            }
+            lastTouch=point;if ids != owner.selected{owner.selected=ids}
+        }
+        func finishSweep(){scrollTimer?.invalidate();scrollTimer=nil;mode=nil;lastTouch=nil;visited.removeAll();lastScreenPoint=nil}
+        @objc func sweep(_ pan:UIPanGestureRecognizer){
+            guard let v=view else{return}
+            let point=pan.location(in:v)
+            switch pan.state{
+            case .began:
+                finishSweep()
+                let d=pan.translation(in:v)
+                guard let i=v.indexPathForItem(at:CGPoint(x:point.x-d.x,y:point.y-d.y))?.item,owner.packages.indices.contains(i) else{return}
+                mode = !owner.selected.contains(owner.packages[i].id);follow(CGPoint(x:point.x-d.x,y:point.y-d.y))
+                let timer=Timer(timeInterval:0.04,target:self,selector:#selector(edgeScroll),userInfo:nil,repeats:true)
+                RunLoop.main.add(timer,forMode:.common);scrollTimer=timer
+                fallthrough
+            case .changed:
+                lastScreenPoint=v.convert(point,to:nil)
+                follow(point)
+            case .ended:
+                follow(point);finishSweep()
+            default:finishSweep()
+            }
+        }
+        @objc func edgeScroll(){
+            guard let v=view,let point=lastScreenPoint,mode != nil else{return}
+            let p=v.convert(point,from:nil),y=p.y-v.bounds.minY,h=v.bounds.height
+            let delta:CGFloat=y<40 ? -7:y>h-40 ? 7:0
+            let maxY=max(-v.adjustedContentInset.top,v.contentSize.height-h+v.adjustedContentInset.bottom)
+            let pos=min(maxY,max(-v.adjustedContentInset.top,v.contentOffset.y+delta))
+            guard delta != 0,pos != v.contentOffset.y else{return}
+            v.setContentOffset(CGPoint(x:v.contentOffset.x,y:pos),animated:false)
+            let new=v.convert(point,from:nil)
+            follow(CGPoint(x:new.x,y:max(v.bounds.minY+4,min(v.bounds.maxY-4,new.y))))
+        }
+    }
 }
 
 @MainActor
@@ -514,6 +733,7 @@ private struct LibraryPage:View{
     @State private var notice:String?
     @State private var noticeCreatedID:UUID?
     @State private var dragging:LibraryDeleteDrag?
+    @State private var management:LibraryManageEntry?
     @State private var pendingDeletion:LibraryConfirmedTarget?
     @State private var deletionPresented=false
     @State private var pendingReset:LibraryConfirmedTarget?
@@ -569,7 +789,7 @@ private struct LibraryPage:View{
     // A single visible management action at a time; do not present a
     // second dialog or start another navigation from an old action closure.
     private var libraryDialogIdle:Bool{
-        !store.isCommitting && !deletionPresented && !resetPresented && pendingDeletion==nil && pendingReset==nil &&
+        management==nil && !store.isCommitting && !deletionPresented && !resetPresented && pendingDeletion==nil && pendingReset==nil &&
         !showAdd && pendingCreation==nil && newEditor==nil && openedPackageID==nil &&
         !previewDetail && scenePhase == .active
     }
@@ -683,7 +903,7 @@ private struct LibraryPage:View{
             withAnimation(AppMotion.press(reducedMotion)){
                 dragging=LibraryDeleteDrag(id:live.id,name:live.name,order:visibleIDs,
                     filter:filter,sort:sort,search:search,preview:previewFamily,
-                    logicalSize:previewFamily.logicalSize(wide:isWidePackage(live)),point:point,overTarget:false)
+                    logicalSize:previewFamily.logicalSize(wide:isWidePackage(live)),point:point,origin:point,overTarget:false)
             }
         case .moved(let point):
             guard var current=dragging,current.id==p.id else{return}
@@ -691,6 +911,7 @@ private struct LibraryPage:View{
             let over=target.contains(point)
             if over != current.overTarget, !reducedMotion{UISelectionFeedbackGenerator().selectionChanged()}
             current.point=point;current.overTarget=over
+            current.movedAway = current.movedAway || hypot(point.x-current.origin.x,point.y-current.origin.y)>14
             // Keep the preview directly under the gesture without spring
             // lag or interpolation. Only hover state has a visual accent.
             dragging=current
@@ -699,6 +920,8 @@ private struct LibraryPage:View{
             let dropped=validDrag(current) && target.contains(point)
             dismissDrag()
             if dropped{askDelete(p)}
+            else if !current.movedAway,hypot(point.x-current.origin.x,point.y-current.origin.y)<=14,
+                    let live=actionTarget(p,featured:false){management = .init(initial:live.id)}
         case .cancelled:
             if dragging?.id==p.id{dismissDrag()}
         }
@@ -825,6 +1048,11 @@ private struct LibraryPage:View{
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden,for:.navigationBar)
+        .sheet(item:$management){entry in
+            LibraryManageSheet(store:store,initial:entry.initial){text in
+                noticeCreatedID=nil;notice=text;normalizeFocus();AppMotion.feedback(reducedMotion,.medium)
+            }.presentationDragIndicator(.visible)
+        }
         .sheet(isPresented:$showAdd,onDismiss:{
             guard let creation=pendingCreation else{return}
             pendingCreation=nil;openCreated(creation.packageID,advanced:creation.advanced)
@@ -848,6 +1076,12 @@ private struct LibraryPage:View{
         VStack(alignment:.leading,spacing:12){
             HStack(alignment:.center,spacing:8){
                 HostPageTitle(title:"组件库",subtitle:shelfCount + (previewFamily == .designed ? "":" · "+previewFamily.title+"预览"))
+                if !allPackages.isEmpty{
+                    Button("管理"){
+                        guard dragging==nil,libraryDialogIdle else{return}
+                        searching=false;management = .init(initial:nil)
+                    }.buttonStyle(.glass).accessibilityIdentifier("library.manage")
+                }
                 Button{
                     guard dragging==nil,libraryDialogIdle else{return}
                     searching=false
@@ -975,6 +1209,7 @@ private struct LibraryPage:View{
                             if store.isFeatured(packageID:p.id){
                                 Button("重置为默认设计",systemImage:"arrow.counterclockwise"){askReset(p)}
                             }else{
+                                Button("选择多个",systemImage:"checkmark.circle"){management = .init(initial:p.id)}
                                 Button("删除组件",systemImage:"trash",role:.destructive){askDelete(p)}
                             }
                         }
@@ -1424,7 +1659,7 @@ private struct LibraryCoverFlow:View{
                                     .accessibilityElement(children:.ignore)
                                     .accessibilityLabel(p.name)
                                     .accessibilityValue(libraryIdentityDescription(store:store,package:p))
-                                    .accessibilityHint(centered ? (store.isFeatured(packageID:p.id) ? "打开组件详情":"打开详情；长按后可拖动删除"):"移到中心")
+                                    .accessibilityHint(centered ? (store.isFeatured(packageID:p.id) ? "打开组件详情":"打开详情；长按可多选，也可拖动删除"):"移到中心")
                                     .accessibilityAddTraits(centered ? [.isSelected,.isButton]:.isButton)
                                     .accessibilityActions{
                                         if confirmedCenter(p),draggingID==nil{

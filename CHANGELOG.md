@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 (Build 43) — bulk management in the widget library
+- Open **管理**, choose **全选自建** or sweep across individual cards, then **删除 → 确认删除**. Built-ins stay visible and protected. Start on a selected card to deselect; scroll vertically to browse. Cancel exits without changes. The original deck, mixed sizes, Reduce Motion and single-delete shortcut remain available.
+- Validate all selected identities and capacity together on the existing serial queue. Each successful removal retains its own durable deletion record. If a removal fails, show what was actually deleted and keep the failed and remaining items selectable. This is not a guarantee that iOS already removed a desktop snapshot.
+- [Library management QA](docs/BUILD43-LIBRARY-QA.md): 24 durability and safety checks; 3 iOS 27.3 simulator interaction tests; physical-device/desktop receipt is a separate acceptance step.
+
+
 ## 0.7.0 (Build 42) — isolated asynchronous host transactions, Stage A
 
 - Move existing App storage, backup/import/file work, and host publication operations to one background serial repository executor. The MainActor applies the actual committed state, exact session/ordered completion and observed receipts only; a queued job is not a desktop receipt. Keep the existing schema 1, publication sequence, failure semantics, file limits, and signed feature boundary. UI forms keep edits or show truthful local completion/failure instead of dismissing on a speculative save.

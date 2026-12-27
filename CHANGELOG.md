@@ -1,5 +1,10 @@
 # Changelog
 
+## Resource-only candidate — 18 approved expanded companion clips
+- Historical Build39 resource baseline plus exactly two independently approved additions: Ox salary S01 and Rabbit anticipation S02. Companion motion manifest now contains 18 compiled expanded clips; total native file inventory is 65, including legacy states/stills and masks. This is not 18 newly drawn motions or a complete 238-motion library. Four new extension-only resource files total 1,961,463 bytes, 9 independently drawn whole poses per new clip, earlier 61 native files/16 expanded manifests and 42 static artworks unchanged.
+- Both new color fonts/first-frame stills independently passed 160/320 CoreText, 80 boundary GSUB checks each, exact source/slot mappings and domain checks. Rabbit real final-shift-end 30-minute route is tested, but stitching into the latest provider timeline and a physical iPhone acceptance have not occurred. No Build41/42 changes, version bump, CI, merge or installation.
+
+
 ## Pending native companion addition — Rabbit anticipation
 - New independently reviewed plush Rabbit S02 sequence (nine genuinely drawn complete poses; 1.46s source, 20 × 100ms playback slots plus terminal rest). A real leap leaves the ground and returns, no changing individual limb layers. Only two extension-only assets; no original assets redrawn or modified.
 - Pure work-context route uses the genuine final shift end, including overtime: working and strictly within the last 30 minutes, or an explicitly identified countdown preview. No anticipation for missing data, breaks, nonwork or completed work. Generic Rabbit hop and salary remain distinct. Provides bounded anticipation timeline candidate function and tests; actual provider integration against the latest approved scheduler remains pending.

@@ -337,6 +337,15 @@ enum LivingPetWeatherQuality:String {
     case currentObservation, forecast, staleObservation, unavailable
 }
 
+enum LivingPetRainStrength:String {
+    // A present, unquantified shower still needs continuous rain. This is
+    // distinct from no rain and must not be sent to V1's .none mask.
+    case noRain, unquantified, light, medium, heavy
+}
+enum LivingPetPayStatus:String {
+    case positive, zero, unavailable
+}
+
 // LegacyPhase and legacyWeather retain the exact V1 presentation behavior
 // while new manifests use the stricter cues. This type isn't serialized.
 struct LivingPetSceneState:Equatable {
@@ -345,10 +354,10 @@ struct LivingPetSceneState:Equatable {
     var awake=true
     var legacyWeather:WeatherScene = .unknown
     var weatherQuality:LivingPetWeatherQuality = .unavailable
-    var rainLevel:WeatherRainLevel = .none
+    var rainStrength:LivingPetRainStrength = .noRain
 
     static let anticipationLead:TimeInterval=30*60
-    static func work(kind:ModuleKind,phase:WorkPhase?,at date:Date,scheduledEnd:Date?=nil,payAvailable:Bool?=nil)->Self? {
+    static func work(kind:ModuleKind,phase:WorkPhase?,at date:Date,scheduledEnd:Date?=nil,payStatus:LivingPetPayStatus = .unavailable)->Self? {
         let scene:LivingPetScene
         switch kind{
         case .earnedToday:scene = .salary
@@ -363,7 +372,11 @@ struct LivingPetSceneState:Equatable {
             if scene == .salary {
                 // A valid configuration can yield exactly zero at the start
                 // of a shift; "unknown" is not the same as zero earned.
-                cue = payAvailable == true ? .earning:.salaryUnavailable
+                switch payStatus{
+                case .positive:cue = .earning
+                case .zero:cue = .notEarning
+                case .unavailable:cue = .salaryUnavailable
+                }
             }else{
                 let remaining=scheduledEnd?.timeIntervalSince(date)
                 cue = remaining.map{$0>0 && $0<=anticipationLead} == true ? .towardFinalStop:.regularWork
@@ -381,24 +394,29 @@ struct LivingPetSceneState:Equatable {
     // Read the actual paying segment (not accumulated amount). At 08:30
     // the earned amount is zero even though the current wage rate is positive;
     // after regular work a zero-rate overtime segment may show old earnings.
-    static func earningNow(_ readout:WorkReadout?,at date:Date)->Bool {
-        guard let readout,readout.salaryEnabled,let reading=readout.reading(at:date),
-              reading.phase == .working,reading.amount != nil,
+    private static func payStatus(_ readout:WorkReadout?,reading:WorkReadout.Reading?,at date:Date)->LivingPetPayStatus {
+        guard let readout,readout.salaryEnabled,let reading,reading.amount != nil,
               let row=readout.days.first(where:{$0.date==reading.day.description}),
-              row.estimateUnavailable != true else{return false}
+              row.estimateUnavailable != true else{return .unavailable}
+        guard reading.phase == .working else{return .zero}
         let elapsed=date.timeIntervalSince(reading.day.midnight)
         if let segments=row.paySegments {
             guard let active=segments.first(where:{Double($0.start*60)<=elapsed && elapsed<Double($0.end*60)}),
-                  let value=WorkReadout.number(active.amount) else{return false}
-            return value>0
+                  let value=WorkReadout.number(active.amount) else{return .unavailable}
+            return value>0 ? .positive:.zero
         }
-        // Older snapshots have only a positive daily estimate and shifts.
-        return row.dailyEstimate.flatMap(WorkReadout.number).map{$0>0} == true
+        // Older snapshots have only the daily estimate and shifts.
+        guard let value=row.dailyEstimate.flatMap(WorkReadout.number) else{return .unavailable}
+        return value>0 ? .positive:.zero
+    }
+    static func earningNow(_ readout:WorkReadout?,at date:Date)->Bool {
+        payStatus(readout,reading:readout?.reading(at:date),at:date) == .positive
     }
 
     static func work(kind:ModuleKind,readout:WorkReadout?,at date:Date)->Self? {
         let reading=readout?.reading(at:date)
-        return work(kind:kind,phase:reading?.phase,at:date,scheduledEnd:reading?.stops,payAvailable:earningNow(readout,at:date))
+        let pay:LivingPetPayStatus = kind == .earnedToday ? payStatus(readout,reading:reading,at:date):.unavailable
+        return work(kind:kind,phase:reading?.phase,at:date,scheduledEnd:reading?.stops,payStatus:pay)
     }
 
     static func weather(_ value:WeatherReadout?,at date:Date)->Self {
@@ -420,13 +438,13 @@ struct LivingPetSceneState:Equatable {
         let scene=usable && (legacy != .rain || namedRain) ? legacy:WeatherScene.unknown
         let cue=LivingPetCue(weather:scene)
         let text=condition.text ?? ""
-        let intensity:WeatherRainLevel
-        if cue != .rain{intensity = .none}
+        let intensity:LivingPetRainStrength
+        if cue != .rain{intensity = .noRain}
         else if text.contains("暴雨") || text.contains("大雨") || text.contains("强降雨"){intensity = .heavy}
         else if text.contains("中雨"){intensity = .medium}
         else if ["小雨","毛毛雨","零星雨","微雨","细雨"].contains(where:text.contains){intensity = .light}
-        else{intensity = .none}
-        return .init(scene:.weather,cue:cue,legacyWeather:legacy,weatherQuality:quality,rainLevel:intensity)
+        else{intensity = .unquantified}
+        return .init(scene:.weather,cue:cue,legacyWeather:legacy,weatherQuality:quality,rainStrength:intensity)
     }
 }
 

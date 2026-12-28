@@ -209,6 +209,11 @@ import Foundation
                positiveAndZero.reading(at:workAt(1021))?.amount==200 &&
                !LivingPetSceneState.earningNow(positiveAndZero,at:workAt(1021)))
         expect("legacy daily estimate known positive still earns",LivingPetSceneState.earningNow(pureOldPay,at:workAt(542)))
+        let pureZeroPay=WorkReadout(start:payDay,days:[.init(date:payDay,shifts:[.init(start:540,end:720)],
+                      dailyEstimate:"0")],salaryEnabled:true)
+        try pureZeroPay.validate(needsPay:true)
+        expect("valid zero legacy pay is known paused rather than unavailable",
+               LivingPetSceneState.work(kind:.earnedToday,readout:pureZeroPay,at:workAt(542))?.cue == .notEarning)
         expect("unconfigured or off-hours no new earnings",!LivingPetSceneState.earningNow(weekday,at:workAt(600)) &&
                !LivingPetSceneState.earningNow(positiveAndZero,at:workAt(750)) && !LivingPetSceneState.earningNow(nil,at:workAt(600)))
         let sOn=LivingPetSceneState.work(kind:.earnedToday,readout:positiveAndZero,at:workAt(541))!
@@ -221,9 +226,9 @@ import Foundation
                LivingPetSceneState.work(kind:.offDutyCountdown,readout:positiveAndZero,at:workAt(1109,59))?.cue == .regularWork &&
                LivingPetSceneState.work(kind:.offDutyCountdown,readout:positiveAndZero,at:workAt(1139,59))?.cue == .towardFinalStop &&
                LivingPetSceneState.work(kind:.offDutyCountdown,readout:positiveAndZero,at:workAt(750))?.cue == .breakTime)
-        expect("no wage or stale schedule is explicit",
+        expect("separate zero pay, missing wage, and stale schedule",
                LivingPetSceneState.work(kind:.earnedToday,readout:weekday,at:workAt(600))?.cue == .salaryUnavailable &&
-               LivingPetSceneState.work(kind:.earnedToday,readout:positiveAndZero,at:workAt(1021))?.cue == .salaryUnavailable &&
+               LivingPetSceneState.work(kind:.earnedToday,readout:positiveAndZero,at:workAt(1021))?.cue == .notEarning &&
                LivingPetSceneState.work(kind:.earnedToday,readout:nil,at:workAt(600))?.cue == .missingSchedule)
         expect("night sleep cannot replace actual working; before work stays before work",
                LivingPetSceneState.work(kind:.offDutyCountdown,phase:.working,at:workAt(1420),scheduledEnd:workAt(1430))?.cue == .towardFinalStop &&
@@ -267,9 +272,9 @@ import Foundation
                LivingPetBehaviorResolver.proposedV2(role:.penguin,state:weatherStates[2]).legacyReference == .penguinRain &&
                LivingPetBehaviorResolver.proposedV2(role:.sheep,state:sOn).legacyReference==nil)
         let noon=workAt(720)
-        for (condition,level) in [("小雨",WeatherRainLevel.light),("中雨",.medium),("大雨",.heavy),("阵雨",.none),("雷阵雨",.none)]{
+        for (condition,level) in [("小雨",LivingPetRainStrength.light),("中雨",.medium),("大雨",.heavy),("雨",.unquantified),("阵雨",.unquantified),("雷阵雨",.unquantified)]{
             let state=LivingPetSceneState.weather(weatherFixture(condition,at:noon),at:noon)
-            expect("rain only uses stated severity",state.cue == .rain && state.rainLevel==level)
+            expect("rain only uses stated severity",state.cue == .rain && state.rainStrength==level)
         }
         let oldObservation=LivingPetSceneState.weather(weatherFixture("大雨",at:noon,age:3*3600),at:noon)
         expect("stale observation means v2 unknown, existing legacy still same",oldObservation.weatherQuality == .staleObservation && oldObservation.cue == .unknownWeather && oldObservation.legacyWeather == .rain)
@@ -278,9 +283,9 @@ import Foundation
         let absent=LivingPetSceneState.weather(nil,at:noon),expiredWeather=LivingPetSceneState.weather(weatherFixture("小雨",at:noon,age:25*3600),at:noon)
         expect("no station/unavailable/expired neutral",absent.cue == .unknownWeather && expiredWeather.cue == .unknownWeather && expiredWeather.weatherQuality == .unavailable)
         let thunder=LivingPetSceneState.weather(weatherFixture("雷",at:noon),at:noon)
-        expect("thunder alone not invented rain",thunder.cue == .unknownWeather && thunder.rainLevel == .none)
+        expect("thunder alone not invented rain",thunder.cue == .unknownWeather && thunder.rainStrength == .noRain)
         let nightRain=LivingPetSceneState.weather(weatherFixture("中雨",at:workAt(1200)),at:workAt(1200))
-        expect("night rain never becomes invented clear night",nightRain.cue == .rain && nightRain.rainLevel == .medium)
+        expect("night rain never becomes invented clear night",nightRain.cue == .rain && nightRain.rainStrength == .medium)
 
         print("PET STATE: \(count) PASS")
     }

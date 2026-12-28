@@ -126,6 +126,7 @@ struct HostCompositionSample:View {
             .overlay{GeometryReader{g in
                 let scale=min(g.size.width/w,g.size.height/h)
                 NativeRenderView(plan:displayPlan,mode:.widget)
+                    .environment(\.livingPetAppPreview,!forceStill)
                     .environment(\.desktopNativeCanvas,true)
                     .environment(\.desktopArtworkFooterInset,0)
                     .environment(\.desktopMaterial,material)
@@ -3785,8 +3786,8 @@ private struct ComponentAppearanceSheet:View{
     private var previewCaption:String{
         if useColor,DesktopMaterial.rgb(custom)==nil{return "颜色尚未通过校验 · 仅已保存颜色示意"}
         if value.animal.livingRole != nil && supportsLivingPets {
-            if PersonalGlassDeployment.isThreeKindBuild,previewMaterial != .ordinary{return "鲜活伙伴 · 静态前景 · 玻璃由 iOS 桌面显示"}
-            return "鲜活伙伴 · 当前仅已审核静态形象"
+            if PersonalGlassDeployment.isThreeKindBuild,previewMaterial != .ordinary{return "鲜活伙伴 · 前景效果预览 · 真实玻璃由 iOS 桌面显示"}
+            return "鲜活伙伴 · 已审核匹配动作预览，其他场景静态"
         }
         if PersonalGlassDeployment.isThreeKindBuild,previewMaterial != .ordinary{return "仅前景示意 · 真实壁纸效果由 iOS 桌面渲染"}
         if !PersonalGlassDeployment.isThreeKindBuild,value.material == .system{
@@ -3817,6 +3818,9 @@ private struct ComponentAppearanceSheet:View{
         guard value.motion != option else{return}
         value.motion=option;AppMotion.feedback(reduced)
     }
+    private func appAnimalTitle(_ option:ComponentAnimalPreference)->String{
+        option.livingRole.map{"鲜活 · "+$0.label} ?? option.title
+    }
     @ViewBuilder private func animalTile(_ option:ComponentAnimalPreference)->some View{
         let active=value.animal==option
         Button{pickAnimal(option)}label:{
@@ -3831,7 +3835,7 @@ private struct ComponentAppearanceSheet:View{
                     Image(systemName:option == .inherit ? "arrow.uturn.backward.circle":"pawprint")
                         .font(.title2).foregroundStyle(.secondary).frame(height:45)
                 }
-                Text(option.title).font(.caption2.weight(active ? .semibold:.regular)).lineLimit(2)
+                Text(appAnimalTitle(option)).font(.caption2.weight(active ? .semibold:.regular)).lineLimit(2)
                     .foregroundStyle(.primary).multilineTextAlignment(.center)
             }.frame(maxWidth:.infinity,minHeight:68).padding(.vertical,4)
                 .background(active ? hostAccent.opacity(0.11):Color(uiColor:.tertiarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:13))
@@ -3839,7 +3843,7 @@ private struct ComponentAppearanceSheet:View{
                 .overlay(alignment:.topTrailing){if active{Image(systemName:"checkmark.circle.fill").font(.caption2).foregroundStyle(hostAccent).padding(4)}}
                 .contentShape(Rectangle())
         }.buttonStyle(AppEditorPressStyle()).animation(AppMotion.selection(reduced),value:active)
-            .accessibilityLabel(option.title).accessibilityIdentifier("appearance.animal."+option.rawValue)
+            .accessibilityLabel(appAnimalTitle(option)).accessibilityIdentifier("appearance.animal."+option.rawValue)
             .accessibilityAddTraits(active ? .isSelected:[])
     }
     @ViewBuilder private func motionTile(_ option:ComponentMotionPreference)->some View{
@@ -3928,14 +3932,14 @@ private struct ComponentAppearanceSheet:View{
                             Text(PersonalGlassDeployment.isThreeKindBuild ? "普通入口保存后自动收到该颜色；两种玻璃忽略普通底色。":"仅用于全彩普通背景。系统清透/着色由 iOS 控制。").font(.caption).foregroundStyle(.secondary)
                         }
                         Section("伙伴外观"){
-                            selectorRow("动物",current:value.animal.title,type:.animal)
+                            selectorRow("动物",current:appAnimalTitle(value.animal),type:.animal)
                             if selector == .animal{
                                 if supportsLivingPets{
-                                    Text("鲜活伙伴 · 新版静态候选").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                    Text("鲜活伙伴 · 新版").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:4),spacing:7){
                                         ForEach(ComponentAnimalPreference.livingV2){animalTile($0)}
                                     }.padding(.vertical,4).transition(reduced ? .identity:.opacity)
-                                    Text("主动选择新版才会替换伙伴；目前仅显示已审核静态形象，动作素材尚未完成。").font(.caption).foregroundStyle(.secondary)
+                                    Text("主动选择新版才会替换伙伴；App预览仅播放已审核且匹配的动作，其他场景保持静态。").font(.caption).foregroundStyle(.secondary)
                                     Text("原版伙伴 · 兼容").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                                 }else if value.animal.livingRole != nil{
                                     Text("此组件当前结构不支持新版伙伴，原始图像保留。可切换回原版选择。").font(.caption).foregroundStyle(.secondary)
@@ -3952,7 +3956,7 @@ private struct ComponentAppearanceSheet:View{
                                     ForEach(ComponentMotionPreference.allCases){motionTile($0)}
                                 }.padding(.vertical,4).transition(reduced ? .identity:.opacity)
                             }
-                            Text(value.animal.livingRole != nil ? "新版动态场景尚待完整姿态验收，目前仅静态；动画设置保留。" : "仅毛绒风的已验收场景播放对应动作；其他风格及未适配场景保持静态。通用注意/探察和动作预览不代表实际业务状态。").font(.caption).foregroundStyle(.secondary)
+                            Text(value.animal.livingRole != nil ? "App预览可播放已审核匹配动作；桌面动作仍需独立真机验证。" : "仅毛绒风的已验收场景播放对应动作；其他风格及未适配场景保持静态。通用注意/探察和动作预览不代表实际业务状态。").font(.caption).foregroundStyle(.secondary)
                         }
                         if let issue{Section{Label(issue,systemImage:"exclamationmark.triangle").foregroundStyle(.orange).accessibilityIdentifier("appearance.error")}}
                     }.scrollDismissesKeyboard(.interactively)

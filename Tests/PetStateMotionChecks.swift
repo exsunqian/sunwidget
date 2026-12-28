@@ -618,11 +618,13 @@ import Foundation
             let penguinGaming=LivingPetEpisodeAssetKey(role:.penguin,artVersion:"v2",episode:.homeGame)
             let rabbitReading=LivingPetEpisodeAssetKey(role:.rabbit,artVersion:"v2",episode:.workDocuments)
             let sheepRain=LivingPetEpisodeAssetKey(role:.sheep,artVersion:"v2",episode:.rainListen)
-            let productionKeys:Set<LivingPetEpisodeAssetKey>=[pigOffice,penguinGaming,rabbitReading,sheepRain]
+            let pigCoin=LivingPetEpisodeAssetKey(role:.pig,artVersion:"v2",episode:.collectCoin)
+            let productionKeys:Set<LivingPetEpisodeAssetKey>=[pigOffice,penguinGaming,rabbitReading,sheepRain,pigCoin]
             let produced=shipped.availability(backend:.app,material:.ordinary)
-            expect("production contains precisely four reviewed scene episodes",
-                   shipped.count==4 && shipped.rejected==0 &&
-                   produced.motionReady==productionKeys && produced.approvedStill==productionKeys)
+            expect("production contains precisely five reviewed scene episodes",
+                   shipped.count==5 && shipped.rejected==0 &&
+                   produced.motionReady==productionKeys && produced.approvedStill==productionKeys &&
+                   produced.oneShotOnly==Set([pigCoin]))
             let materials:[DesktopMaterial]=[.ordinary,.clear,.refractive]
             for material in materials{
                 let desktop=shipped.availability(backend:.widget,material:material)
@@ -639,7 +641,7 @@ import Foundation
                    shipped.clip(for:pigOffice)?.record.authoredPoseCount==12 &&
                    shipped.clip(for:penguinGaming)?.record.authoredPoseCount==12 &&
                    shipped.clip(for:rabbitReading)?.record.authoredPoseCount==20)
-            for (role,sceneState,key) in [(LivingPetRole.pig,sOn,pigOffice),(.rabbit,workNow,rabbitReading),
+            for (role,sceneState,key) in [(LivingPetRole.pig,workNow,pigOffice),(.rabbit,workNow,rabbitReading),
                                         (.penguin,cHome,penguinGaming),(.sheep,weatherStates[2],sheepRain)]{
                 let appChoice=LivingPetBehaviorResolver.episode(role:role,state:sceneState,componentID:identifier,
                     at:clock,availability:produced,appPreview:true)
@@ -648,6 +650,30 @@ import Foundation
                 expect("reviewed scenario resolves to App motion and desktop still",
                        appChoice.asset==key && appChoice.playback == .motion &&
                        quietChoice.asset==key && quietChoice.playback == .still)
+            }
+            let coin=shipped.clip(for:pigCoin)!.record
+            expect("living pig uses nine independently reviewed poses with a retained last frame",
+                   coin.mode == .oneShotThenStill && coin.authoredPoseCount==9 && coin.frames.count==9 &&
+                   coin.durationMS==2600 && coin.stillIndex==8 && coin.native==nil &&
+                   LivingPetEpisodeFrameClock.frameIndex(record:coin,elapsed:0.399)==0 &&
+                   LivingPetEpisodeFrameClock.frameIndex(record:coin,elapsed:0.4)==1 &&
+                   LivingPetEpisodeFrameClock.frameIndex(record:coin,elapsed:1.601)==8 &&
+                   LivingPetEpisodeFrameClock.frameIndex(record:coin,elapsed:2.6)==8 &&
+                   LivingPetEpisodeFrameClock.frameIndex(record:coin,elapsed:300)==8)
+            let earningChoices=(0..<2).map{i in
+                let t=workAt(600+i*30)
+                let state=LivingPetSceneState.work(kind:.earnedToday,readout:positiveAndZero,at:t)!
+                return LivingPetBehaviorResolver.episode(role:.pig,state:state,componentID:identifier,at:t,availability:produced,appPreview:true)
+            }
+            expect("real positive salary alternates coin one-shot and office",
+                   Set(earningChoices.compactMap{$0.asset})==Set([pigCoin,pigOffice]) &&
+                   earningChoices.allSatisfy{$0.playback == ($0.asset==pigCoin ? .oneShotThenStill:.motion)})
+            let deskPig=LivingPetBehaviorResolver.episode(role:.pig,state:sOn,componentID:identifier,at:clock,
+                           availability:shipped.availability(backend:.widget,material:.ordinary))
+            expect("Widget uses matching office still rather than unverified transient",deskPig.asset==pigOffice && deskPig.playback == .still)
+            for state in [zeroState,noWage,sOff]{
+                expect("zero, unknown or non-earning states never select coin",
+                       LivingPetBehaviorResolver.episode(role:.pig,state:state,componentID:identifier,at:clock,availability:produced,appPreview:true).asset != pigCoin)
             }
             if CommandLine.arguments.count>2 {
                 let fixture=URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true)
@@ -670,6 +696,20 @@ import Foundation
                 let rainKey=LivingPetEpisodeAssetKey(role:.rabbit,artVersion:"v2",episode:.rainShelter)
                 let coinKey=LivingPetEpisodeAssetKey(role:.pig,artVersion:"v2",episode:.collectCoin)
                 let workKey=LivingPetEpisodeAssetKey(role:.penguin,artVersion:"v2",episode:.workKeyboard)
+                let staticRole=LivingPetEpisodeAssetCatalog.load(root:validURL,allowFixture:true,onlyRole:.rabbit,verifyFor:.widget)
+                expect("Widget loads only selected role still pairs, never App motion",
+                       staticRole.count==1 && staticRole.rejected==0 &&
+                       staticRole.availability(backend:.widget,material:.ordinary).approvedStill==Set([rainKey]) &&
+                       staticRole.availability(backend:.widget,material:.ordinary).motionReady.isEmpty &&
+                       staticRole.availability(backend:.app,material:.ordinary).motionReady.isEmpty &&
+                       staticRole.clip(for:rainKey)?.png(index:5,surface:.ordinary)==nil)
+                let motionTamper=fixture.appendingPathComponent("tampered-motion-only")
+                expect("Only unloaded motion bytes can be absent or corrupt on static backend",
+                       LivingPetEpisodeAssetCatalog.load(root:motionTamper,allowFixture:true,onlyRole:.rabbit).count==0 &&
+                       LivingPetEpisodeAssetCatalog.load(root:motionTamper,allowFixture:true,onlyRole:.rabbit,verifyFor:.widget).count==1 &&
+                       LivingPetEpisodeAssetCatalog.load(root:fixture.appendingPathComponent("tampered"),allowFixture:true,onlyRole:.rabbit,verifyFor:.widget).count==0)
+                expect("Role filter still rejects duplicate global key",
+                       LivingPetEpisodeAssetCatalog.load(root:fixture.appendingPathComponent("conflict"),allowFixture:true,onlyRole:.rabbit,verifyFor:.widget).count==0)
                 let rainClip=validCatalog.clip(for:rainKey)!,coinClip=validCatalog.clip(for:coinKey)!
                 let workClip=validCatalog.clip(for:workKey)!
                 expect("loaded actual PNG pairs and distinct pose duration manifest",
@@ -770,7 +810,7 @@ import Foundation
                        samePhase==LivingPetEpisodeFrameClock.nativeAnchor(componentID:identifier,key:rainKey,at:clock.addingTimeInterval(10)) &&
                        Set(otherPhases).count>1)
                 expect("no shipped fixture row or old asset enters real registry",
-                       shipped.count==4 && shipped.rejected==0)
+                       shipped.count==5 && shipped.rejected==0)
             }
         }
 

@@ -152,7 +152,7 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
            let scene=LivingPetSceneEligibility.scene(for:plan),scene != .weather,
            let composition=plan.composition,let readout=composition.workReadout,
            current.petMotion == .automatic,!ProcessInfo.processInfo.isLowPowerModeEnabled,!UIAccessibility.isReduceMotionEnabled {
-            let availability=LivingPetEpisodeAssetCatalog.shipped.availability(backend:.widget,material:material)
+            let availability=LivingPetEpisodeAssetCatalog.shippedFor(role,backend:.widget).availability(backend:.widget,material:material)
             let matched=availability.motionReady.contains{key in
                 key.role==role && (key.context == .sharedWorkState ||
                     (scene == .salary && key.context == .salary) ||

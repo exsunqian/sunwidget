@@ -12,6 +12,8 @@ private struct DesktopPetMotionKey:EnvironmentKey {static let defaultValue=Deskt
 /// App thumbnails and quiet preview slots explicitly opt out of every visual
 /// loop, not just the known pet glyph. Desktop entry rendering defaults true.
 private struct DesktopVisualMotionAllowedKey:EnvironmentKey {static let defaultValue=true}
+// Host samples preserve desktop geometry; only the V2 playback backend differs.
+private struct LivingPetAppPreviewKey:EnvironmentKey {static let defaultValue=false}
 private struct DesktopNativeCanvasKey:EnvironmentKey {static let defaultValue=false}
 private struct DesktopArtworkFooterKey:EnvironmentKey {static let defaultValue:CGFloat=0}
 extension EnvironmentValues {
@@ -19,6 +21,7 @@ extension EnvironmentValues {
     var desktopCustomSurface:Bool {get {self[DesktopCustomSurfaceKey.self]} set {self[DesktopCustomSurfaceKey.self]=newValue}}
     var desktopPetMotion:DesktopPetMotion {get {self[DesktopPetMotionKey.self]} set {self[DesktopPetMotionKey.self]=newValue}}
     var desktopVisualMotionAllowed:Bool {get {self[DesktopVisualMotionAllowedKey.self]} set {self[DesktopVisualMotionAllowedKey.self]=newValue}}
+    var livingPetAppPreview:Bool {get {self[LivingPetAppPreviewKey.self]} set {self[LivingPetAppPreviewKey.self]=newValue}}
     var desktopNativeCanvas:Bool {get {self[DesktopNativeCanvasKey.self]} set {self[DesktopNativeCanvasKey.self]=newValue}}
     var desktopArtworkFooterInset:CGFloat {get {self[DesktopArtworkFooterKey.self]} set {self[DesktopArtworkFooterKey.self]=newValue}}
 }
@@ -786,19 +789,21 @@ private struct LivingPetSceneForeground:View {
     @Environment(\.widgetRenderingMode) private var renderingMode
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.desktopVisualMotionAllowed) private var visualMotionAllowed
+    @Environment(\.livingPetAppPreview) private var hostLivingPreview
+    private var livingAppPlayback:Bool{mode == .appPreview || hostLivingPreview}
 
     private var clip:LivingPetLoadedEpisode?{
         guard let key=presentation.episode.asset,key.role==presentation.role,key.sceneMatched else{return nil}
-        return LivingPetEpisodeAssetCatalog.shipped.clip(for:key)
+        return LivingPetEpisodeAssetCatalog.shippedFor(key.role,backend:livingAppPlayback ? .app:.widget).clip(for:key)
     }
     @ViewBuilder private func episode(_ clip:LivingPetLoadedEpisode,still:UIImage,width:CGFloat,height:CGFloat,
                                       surface:LivingPetEpisodeSurface)->some View{
         let play=presentation.episode.playback.isAnimated && visualMotionAllowed && !reduceMotion &&
             !ProcessInfo.processInfo.isLowPowerModeEnabled
-        if play && mode == .appPreview {
+        if play && livingAppPlayback {
             LivingPetAppEpisodeView(clip:clip,presentation:presentation,surface:surface,width:width,height:height,still:still)
                 .id(presentation.componentID.uuidString+"|"+clip.key.path+"|"+String(presentation.storyBucket))
-        }else if play && mode == .widget && presentation.episode.playback == .motion &&
+        }else if play && !livingAppPlayback && mode == .widget && presentation.episode.playback == .motion &&
                   renderingMode == .fullColor && clip.record.permitsNative(material) &&
                   NativeMotionFonts.readyLiving(clip,surface:surface),let font=clip.record.native?.font(surface) {
             // The native path is the existing system-updated color glyph,
@@ -935,6 +940,8 @@ private struct CompositionNativeView:View {
     @Environment(\.desktopPetSelection) private var petSelection
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.desktopVisualMotionAllowed) private var visualMotionAllowed
+    @Environment(\.livingPetAppPreview) private var hostLivingPreview
+    private var livingAppPlayback:Bool{mode == .appPreview || hostLivingPreview}
     @Environment(\.desktopNativeCanvas) private var nativeCanvas
     @Environment(\.desktopArtworkFooterInset) private var footerInset
     private var fullColor:Bool{mode == .appPreview || renderingMode == .fullColor}
@@ -972,12 +979,14 @@ private struct CompositionNativeView:View {
                     nativeMotion:nativeCanvas){
                 let data=scene.data,art=scene.illustration,work=composition.modules[0],picture=composition.modules[1]
                 let effective=ComponentAnimalPreference.effective(selection:petSelection,stored:plan.appearance?.animal)
-                let livingAvailable=LivingPetEpisodeAssetCatalog.shipped.availability(backend:mode == .appPreview ? .app:.widget,
-                        material:material,nativeAllowed:renderingMode == .fullColor)
+                let livingAvailable=effective.livingRole.map{role in
+                    LivingPetEpisodeAssetCatalog.shippedFor(role,backend:livingAppPlayback ? .app:.widget)
+                        .availability(backend:livingAppPlayback ? .app:.widget,material:material,nativeAllowed:renderingMode == .fullColor)
+                } ?? .pending
                 let lowPower=ProcessInfo.processInfo.isLowPowerModeEnabled
                 let living=LivingPetPresentation.resolve(plan:plan,selection:petSelection,at:renderedAt,motion:petMotion,
                         visualAllowed:visualMotionAllowed && !lowPower,reduceMotion:reducedMotion,
-                        lowPower:lowPower,appPreview:mode == .appPreview,availability:livingAvailable)
+                        lowPower:lowPower,appPreview:livingAppPlayback,availability:livingAvailable)
                 let chosen=effective.species
                 let artChoice=NativeCompanionCatalog.choice(image:picture.image,requested:chosen)
                 let replacement=NativeCompanionImages.load(artChoice.replacement)
@@ -1049,6 +1058,8 @@ struct NativeRenderView:View {
     @Environment(\.desktopCustomSurface) private var customSurface
     @Environment(\.desktopPetMotion) private var petMotion
     @Environment(\.desktopVisualMotionAllowed) private var visualMotionAllowed
+    @Environment(\.livingPetAppPreview) private var hostLivingPreview
+    private var livingAppPlayback:Bool{mode == .appPreview || hostLivingPreview}
     @Environment(\.desktopWeather) private var liveWeather
     @Environment(\.desktopPetSelection) private var petSelection
     private var matchingWeather:WeatherReadout?{
@@ -1153,12 +1164,14 @@ struct NativeRenderView:View {
     }
     private var livingPresentation:LivingPetPresentation?{livingPresentation(at:renderedAt ?? Date())}
     private func livingPresentation(at date:Date)->LivingPetPresentation?{
-        let available=LivingPetEpisodeAssetCatalog.shipped.availability(backend:mode == .appPreview ? .app:.widget,
+        guard let role=effectiveAnimal.livingRole else{return nil}
+        let available=LivingPetEpisodeAssetCatalog.shippedFor(role,backend:livingAppPlayback ? .app:.widget)
+                            .availability(backend:livingAppPlayback ? .app:.widget,
                             material:material,nativeAllowed:renderingMode == .fullColor)
         let lowPower=ProcessInfo.processInfo.isLowPowerModeEnabled
         return LivingPetPresentation.resolve(plan:plan,selection:petSelection,at:date,weather:liveWeather,
                        motion:petMotion,visualAllowed:visualMotionAllowed && !lowPower,reduceMotion:reducedMotion,
-                       lowPower:lowPower,appPreview:mode == .appPreview,availability:available)
+                       lowPower:lowPower,appPreview:livingAppPlayback,availability:available)
     }
     private var legacyPet:NativePetSpecies? {NativePetSpecies.legacyPoster(plan.poster)}
     private var legacyReplacement:UIImage?{
@@ -1378,7 +1391,7 @@ struct NativeRenderView:View {
     var body:some View{
         GeometryReader{g in
             if plan.kind == .composition,let composition=plan.composition{
-                if mode == .appPreview{
+                if mode == .appPreview || (hostLivingPreview && visualMotionAllowed && effectiveAnimal.livingRole != nil && LivingPetSceneEligibility.scene(for:plan) != nil){
                     TimelineView(.periodic(from:Date(),by:30)){context in
                         CompositionNativeView(plan:plan,composition:composition,renderedAt:context.date,mode:mode)
                     }
@@ -1386,13 +1399,13 @@ struct NativeRenderView:View {
                     CompositionNativeView(plan:plan,composition:composition,renderedAt:renderedAt ?? Date(),mode:mode)
                 }
             }else if let living=livingPresentation,living.scene == .weather{
-                if mode == .appPreview && living.episode.rotationEnabled{
+                if livingAppPlayback && visualMotionAllowed && living.episode.rotationEnabled{
                     // Low-frequency App-only scene selection; actual frames
                     // are rendered by the inner App animation schedule.
                     TimelineView(.periodic(from:Date(),by:30)){context in
                         let refreshed=livingPresentation(at:context.date) ?? living
                         livingWeatherScene(refreshed,width:max(1,g.size.width),height:max(1,g.size.height))
-                            .clipShape(RoundedRectangle(cornerRadius:20))
+                            .clipShape(RoundedRectangle(cornerRadius:mode == .appPreview ? 20:(nativeCanvas ? 0:8)))
                     }
                 }else{
                     livingWeatherScene(living,width:max(1,g.size.width),height:max(1,g.size.height))

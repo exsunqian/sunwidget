@@ -337,6 +337,9 @@ def make_fixture(root):
     tampered=root/"tampered"
     shutil.copytree(valid,tampered)
     (tampered/"v2/rabbit/weather/rainShelter/frames/000-ordinary.png").write_bytes(b"invalid")
+    tampered_motion=root/"tampered-motion-only"
+    shutil.copytree(valid,tampered_motion)
+    (tampered_motion/"v2/rabbit/weather/rainShelter/frames/005-ordinary.png").write_bytes(b"invalid")
     conflict=root/"conflict"
     shutil.copytree(valid,conflict)
     write(conflict,records+[records[0]])
@@ -380,7 +383,7 @@ def make_fixture(root):
         change(clone)
         write(candidate,[clone])
         bad_slots.append(candidate)
-    for invalid in [tampered,conflict,wrong,bad_native]+bad_slots:
+    for invalid in [tampered,tampered_motion,conflict,wrong,bad_native]+bad_slots:
         try:validate(invalid,fixture=True)
         except ValueError:pass
         else:raise AssertionError("invalid fixture accepted")

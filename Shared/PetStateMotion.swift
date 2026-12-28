@@ -1169,6 +1169,7 @@ struct LivingPetLoadedEpisode {
     let record:LivingPetEpisodeRecord
     let directory:URL
     let key:LivingPetEpisodeAssetKey
+    let verifiedAllFrames:Bool
     private func safeFile(_ relative:String)->URL?{
         let base=directory.resolvingSymlinksInPath().standardizedFileURL
         let path=base.appendingPathComponent(relative).resolvingSymlinksInPath().standardizedFileURL
@@ -1176,7 +1177,8 @@ struct LivingPetLoadedEpisode {
         return path
     }
     func png(index:Int,surface:LivingPetEpisodeSurface)->Data?{
-        guard let filename=record.frameFile(index,surface:surface),let url=safeFile(filename),
+        guard verifiedAllFrames || index==record.stillIndex,
+              let filename=record.frameFile(index,surface:surface),let url=safeFile(filename),
               let bytes=try? AtomicFiles.read(url,maxBytes:LivingPetEpisodeRecord.maxFrameBytes),
               WidgetCodec.sha256(bytes)==record.frames[index].sha(surface),
               Self.isRGBA(bytes,side:record.canvas) else{return nil}
@@ -1200,14 +1202,19 @@ struct LivingPetLoadedEpisode {
         else{return nil}
         return url
     }
-    static func load(_ record:LivingPetEpisodeRecord,root:URL)->Self?{
+    static func load(_ record:LivingPetEpisodeRecord,root:URL,verifyFor backend:LivingPetEpisodeBackend = .app)->Self?{
         guard record.metadataValid(),let key=record.key,let relative=record.relativeDirectory else{return nil}
         let base=root.resolvingSymlinksInPath().standardizedFileURL
         let directory=base.appendingPathComponent(relative).resolvingSymlinksInPath().standardizedFileURL
         guard directory.path.hasPrefix(base.path+"/") else{return nil}
-        let clip=Self(record:record,directory:directory,key:key)
+        let all:Bool
+        switch backend {
+        case .app: all=true
+        case .widget: all=record.native != nil
+        }
+        let clip=Self(record:record,directory:directory,key:key,verifiedAllFrames:all)
         var total=0
-        for i in record.frames.indices{
+        for i in (all ? Array(record.frames.indices) : [record.stillIndex]){
             for surface in LivingPetEpisodeSurface.allCases{
                 guard let data=clip.png(index:i,surface:surface) else{return nil}
                 total += data.count
@@ -1229,44 +1236,60 @@ struct LivingPetEpisodeAssetCatalog {
 
     // The App and extension use only the shipped read-only bundle. Tests
     // explicitly load an isolated temporary directory, never into shipped.
-    static let shipped:Self = {
+    private static let cacheLock=NSLock()
+    private static var roleCache:[String:Self]=[:]
+    static func shippedFor(_ role:LivingPetRole,backend:LivingPetEpisodeBackend)->Self{
+        let backendID:String
+        switch backend{case .app:backendID="app";case .widget:backendID="widget"}
+        let k=backendID+"|"+role.rawValue
+        cacheLock.lock();defer{cacheLock.unlock()}
+        if let c=roleCache[k]{return c}
         guard let root=Bundle.main.resourceURL?.appendingPathComponent("LivingPets/Episodes",isDirectory:true) else{return .empty}
-        return load(root:root)
-    }()
-    static func load(root:URL,allowFixture:Bool=false)->Self{
+        let c=load(root:root,onlyRole:role,verifyFor:backend)
+        roleCache[k]=c
+        return c
+    }
+    static func load(root:URL,allowFixture:Bool=false,onlyRole:LivingPetRole?=nil,
+                     verifyFor backend:LivingPetEpisodeBackend = .app)->Self{
         guard let data=try? AtomicFiles.read(root.appendingPathComponent("catalog.json"),maxBytes:512*1024),
               let document=try? JSONDecoder().decode(LivingPetEpisodeManifestDocument.self,from:data),
               document.schema==1,document.episodes.count<=140 else{return .init(clips:[:],rejected:1)}
-        let good=document.episodes.compactMap{ record -> LivingPetLoadedEpisode? in
+        // Scan small metadata globally before selecting a role so that
+        // lazy role loading cannot bypass cross-role key or hash conflicts.
+        let metadata=document.episodes.filter{record in
+            guard record.metadataValid() else{return false}
             let proofs=record.native.map{Array($0.ordinary.deviceProof.values)+Array($0.foreground.deviceProof.values)} ?? []
-            if !allowFixture && ([record.approvalID,record.poseReviewID,record.spaceReviewID]+proofs).contains(where:{$0.lowercased().hasPrefix("fixture-")}){return nil}
-            return LivingPetLoadedEpisode.load(record,root:root)
+            return allowFixture || !([record.approvalID,record.poseReviewID,record.spaceReviewID]+proofs).contains(where:{$0.lowercased().hasPrefix("fixture-")})
         }
         var keyCounts:[LivingPetEpisodeAssetKey:Int]=[:],hashCounts:[String:Int]=[:]
-        for clip in good{
-            keyCounts[clip.key,default:0]+=1
-            for hash in clip.record.frames.map({$0.foregroundSHA})+clip.record.frames.map({$0.ordinarySHA}){
+        for record in metadata{
+            guard let key=record.key else{continue}
+            keyCounts[key,default:0]+=1
+            for hash in record.frames.map({$0.foregroundSHA})+record.frames.map({$0.ordinarySHA}){
                 hashCounts[hash,default:0]+=1
             }
         }
         var accepted:[LivingPetEpisodeAssetKey:LivingPetLoadedEpisode]=[:]
-        for clip in good{
-            let hashes=clip.record.frames.map{$0.foregroundSHA}+clip.record.frames.map{$0.ordinarySHA}
+        for record in metadata{
+            guard let key=record.key,onlyRole==nil || key.role==onlyRole else{continue}
+            let hashes=record.frames.map{$0.foregroundSHA}+record.frames.map{$0.ordinarySHA}
             // Different main episodes/scene domains cannot silently share
             // exact frame bytes. Equivalent work scenes share ONE key.
-            if keyCounts[clip.key]==1 && hashes.allSatisfy({hashCounts[$0]==1}){
-                accepted[clip.key]=clip
+            if keyCounts[key]==1 && hashes.allSatisfy({hashCounts[$0]==1}),
+               let clip=LivingPetLoadedEpisode.load(record,root:root,verifyFor:backend){
+                accepted[key]=clip
             }
         }
-        return .init(clips:accepted,rejected:document.episodes.count-accepted.count)
+        let selected=document.episodes.filter{onlyRole==nil || $0.role==onlyRole?.rawValue}.count
+        return .init(clips:accepted,rejected:selected-accepted.count)
     }
     func clip(for key:LivingPetEpisodeAssetKey)->LivingPetLoadedEpisode?{clips[key]}
     func availability(backend:LivingPetEpisodeBackend,material:DesktopMaterial,nativeAllowed:Bool=true)->LivingPetEpisodeAvailability{
         let stills=Set(clips.keys)
         let motion=Set(clips.values.filter{clip in
             switch backend{
-            case .app:return true
-            case .widget:return nativeAllowed && clip.record.permitsNative(material)
+            case .app:return clip.verifiedAllFrames
+            case .widget:return clip.verifiedAllFrames && nativeAllowed && clip.record.permitsNative(material)
             }
         }.map{$0.key})
         let singles=Set(clips.values.filter{$0.record.mode == .oneShotThenStill}.map{$0.key})

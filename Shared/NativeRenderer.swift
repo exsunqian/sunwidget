@@ -39,6 +39,23 @@ private enum NativeMotionFonts {
             (!name.hasPrefix("PetPose") || CTFontGetSymbolicTraits(face).contains(.traitColorGlyphs))
         tested[name]=valid;return valid
     }
+    // V2 faces use a different reserved name and exact checked resource.
+    // Merely finding an old PetPose face or App frames cannot enable a
+    // native animation. CoreText must register the expected color face.
+    static func readyLiving(_ clip:LivingPetLoadedEpisode,surface:LivingPetEpisodeSurface)->Bool{
+        guard let native=clip.record.native else{return false}
+        let descriptor=native.font(surface)
+        guard descriptor.postScriptName==clip.record.expectedFontName(surface),let url=clip.fontURL(surface) else{return false}
+        let cacheKey=descriptor.postScriptName+"|"+descriptor.sha256
+        lock.lock();defer{lock.unlock()}
+        if let value=tested[cacheKey]{return value}
+        _=CTFontManagerRegisterFontsForURL(url as CFURL,.process,nil)
+        let face=CTFontCreateWithName(descriptor.postScriptName as CFString,18,nil)
+        let valid=(CTFontCopyPostScriptName(face) as String)==descriptor.postScriptName &&
+                  CTFontGetSymbolicTraits(face).contains(.traitColorGlyphs)
+        tested[cacheKey]=valid
+        return valid
+    }
     static func still(_ action:NativePetAction)->UIImage? {
         guard let url=Bundle.main.url(forResource:action.still,withExtension:"png") else{return nil}
         return UIImage(contentsOfFile:url.path)
@@ -720,18 +737,99 @@ enum LivingPetStaticImages {
     }
 }
 
-private struct LivingPetStaticForeground:View {
+private enum LivingPetEpisodeImages {
+    private static let cache:NSCache<NSString,UIImage>={
+        let c=NSCache<NSString,UIImage>();c.totalCostLimit=12*1024*1024;c.countLimit=12;return c
+    }()
+    static func image(clip:LivingPetLoadedEpisode,index:Int,surface:LivingPetEpisodeSurface)->UIImage?{
+        guard clip.record.frames.indices.contains(index) else{return nil}
+        let key=clip.record.frames[index].sha(surface) as NSString
+        if let cached=cache.object(forKey:key){return cached}
+        guard let data=clip.png(index:index,surface:surface),let image=UIImage(data:data),let cg=image.cgImage,
+              cg.width==clip.record.canvas,cg.height==clip.record.canvas else{return nil}
+        cache.setObject(image,forKey:key,cost:cg.bytesPerRow*cg.height)
+        return image
+    }
+}
+
+private struct LivingPetAppEpisodeView:View {
+    let clip:LivingPetLoadedEpisode,presentation:LivingPetPresentation,surface:LivingPetEpisodeSurface
+    let width:CGFloat,height:CGFloat
+    let still:UIImage
+    @State private var enteredAt=Date()
+    @State private var finished=false
+
+    var body:some View{
+        // This schedule is App only; 30 Hz is a presentation opportunity,
+        // not a promise of 30 distinct poses. Every frame is an independently
+        // verified full composition, with the actual authored hold time.
+        TimelineView(.animation(minimumInterval:1.0/30,paused:finished)){ context in
+            let start=clip.record.mode == .oneShotThenStill ? enteredAt:
+                LivingPetEpisodeClock.nextBoundary(componentID:presentation.componentID,scene:presentation.scene,after:presentation.renderedAt)
+                    .addingTimeInterval(-LivingPetEpisodeClock.period)
+            let index=LivingPetEpisodeFrameClock.frameIndex(record:clip.record,elapsed:context.date.timeIntervalSince(start))
+            let frame=LivingPetEpisodeImages.image(clip:clip,index:index,surface:surface) ?? still
+            Image(uiImage:frame).renderingMode(.original).resizable().scaledToFit()
+                .frame(width:width,height:height,alignment:.bottom)
+                .onChange(of:index){_,newIndex in
+                    if clip.record.mode == .oneShotThenStill && newIndex==clip.record.frames.count-1{finished=true}
+                }
+        }
+    }
+}
+
+private struct LivingPetSceneForeground:View {
     let presentation:LivingPetPresentation
     let width:CGFloat,height:CGFloat,bottomInset:CGFloat
-    // The static phase must never present episode props or animate a v1
-    // face. Complete room/foreground assets will use the same role identity
-    // and verified manifest when available.
+    let mode:RenderMode
+    @Environment(\.desktopMaterial) private var material
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.desktopVisualMotionAllowed) private var visualMotionAllowed
+
+    private var clip:LivingPetLoadedEpisode?{
+        guard let key=presentation.episode.asset,key.role==presentation.role,key.sceneMatched else{return nil}
+        return LivingPetEpisodeAssetCatalog.shipped.clip(for:key)
+    }
+    @ViewBuilder private func episode(_ clip:LivingPetLoadedEpisode,still:UIImage,width:CGFloat,height:CGFloat,
+                                      surface:LivingPetEpisodeSurface)->some View{
+        let play=presentation.episode.playback.isAnimated && visualMotionAllowed && !reduceMotion &&
+            !ProcessInfo.processInfo.isLowPowerModeEnabled
+        if play && mode == .appPreview {
+            LivingPetAppEpisodeView(clip:clip,presentation:presentation,surface:surface,width:width,height:height,still:still)
+                .id(clip.key.path+"|"+String(presentation.storyBucket))
+        }else if play && mode == .widget && presentation.episode.playback == .motion &&
+                  renderingMode == .fullColor && clip.record.permitsNative(material) &&
+                  NativeMotionFonts.readyLiving(clip,surface:surface),let font=clip.record.native?.font(surface) {
+            // The native path is the existing system-updated color glyph,
+            // not an App animation schedule or background WidgetKit timer.
+            // Only a separately device-reviewed 2s loop is eligible.
+            let side=max(1,min(width,height,240))
+            let anchor=LivingPetEpisodeFrameClock.nativeAnchor(componentID:presentation.componentID,key:clip.key,at:presentation.renderedAt)
+            Group {
+                if material == .refractive {
+                    NativePoseGlyph(fontName:font.postScriptName,start:anchor,size:side,pigment:.purple,accented:false)
+                        .mask{Color.white}
+                }else{
+                    NativePoseGlyph(fontName:font.postScriptName,start:anchor,size:side,pigment:.primary,accented:true)
+                }
+            }.frame(width:width,height:height,alignment:.bottom)
+        }else{
+            Image(uiImage:still).renderingMode(.original).resizable().widgetAccentedRenderingMode(.fullColor)
+                .scaledToFit().frame(width:width,height:height,alignment:.bottom)
+        }
+    }
     var body:some View{
         let margin=max(3,min(width,height)*0.035)
         let w=max(1,width-2*margin),h=max(1,height-bottomInset-margin)
+        let surface=LivingPetEpisodeSurface.forMaterial(material)
+        let selected=clip
+        let episodeStill=selected.flatMap{LivingPetEpisodeImages.image(clip:$0,index:$0.record.stillIndex,surface:surface)}
         let checked=LivingPetStaticImages.image(presentation.role)
         Group{
-            if let image=checked{
+            if let selected,let episodeStill{
+                episode(selected,still:episodeStill,width:w,height:h,surface:surface)
+            }else if let image=checked{
                 Image(uiImage:image).renderingMode(.original).resizable()
                     .widgetAccentedRenderingMode(.fullColor).scaledToFit()
                     .frame(width:w,height:h,alignment:.bottom)
@@ -744,7 +842,7 @@ private struct LivingPetStaticForeground:View {
         .frame(width:width,height:max(1,height-bottomInset),alignment:.bottom)
         .frame(width:width,height:height,alignment:.top).clipped()
         .accessibilityElement(children:.ignore)
-        .accessibilityLabel(Text(verbatim:presentation.role.label+(checked == nil ? " · 素材暂不可用":" · 静态伙伴")))
+        .accessibilityLabel(Text(verbatim:presentation.role.label+(checked == nil && episodeStill == nil ? " · 素材暂不可用":" · 伙伴")))
     }
 }
 
@@ -871,9 +969,12 @@ private struct CompositionNativeView:View {
                     nativeMotion:nativeCanvas){
                 let data=scene.data,art=scene.illustration,work=composition.modules[0],picture=composition.modules[1]
                 let effective=ComponentAnimalPreference.effective(selection:petSelection,stored:plan.appearance?.animal)
+                let livingAvailable=LivingPetEpisodeAssetCatalog.shipped.availability(backend:mode == .appPreview ? .app:.widget,
+                        material:material,nativeAllowed:renderingMode == .fullColor)
+                let lowPower=ProcessInfo.processInfo.isLowPowerModeEnabled
                 let living=LivingPetPresentation.resolve(plan:plan,selection:petSelection,at:renderedAt,motion:petMotion,
-                        visualAllowed:visualMotionAllowed,reduceMotion:reducedMotion,
-                        lowPower:ProcessInfo.processInfo.isLowPowerModeEnabled,appPreview:mode == .appPreview)
+                        visualAllowed:visualMotionAllowed && !lowPower,reduceMotion:reducedMotion,
+                        lowPower:lowPower,appPreview:mode == .appPreview,availability:livingAvailable)
                 let chosen=effective.species
                 let artChoice=NativeCompanionCatalog.choice(image:picture.image,requested:chosen)
                 let replacement=NativeCompanionImages.load(artChoice.replacement)
@@ -888,7 +989,7 @@ private struct CompositionNativeView:View {
                     ? petMotion.selectedAction(species:known,scene:known?.explicitScenePreview(kind:work.kind,at:renderedAt,phase:semanticState?.legacyPhase),automatic:action):nil
                 ZStack(alignment:.topLeading){
                     if let living {
-                        LivingPetStaticForeground(presentation:living,width:art.width,height:art.height,bottomInset:3)
+                        LivingPetSceneForeground(presentation:living,width:art.width,height:art.height,bottomInset:3,mode:mode)
                             .offset(x:art.x,y:art.y)
                     }else{
                         PetSceneIllustration(module:picture,kind:work.kind,ink:ink(work),night:hour<6 || hour>=19,
@@ -1047,10 +1148,14 @@ struct NativeRenderView:View {
     private var effectiveAnimal:ComponentAnimalPreference {
         .effective(selection:petSelection,stored:plan.appearance?.animal)
     }
-    private var livingPresentation:LivingPetPresentation?{
-        LivingPetPresentation.resolve(plan:plan,selection:petSelection,at:renderedAt ?? Date(),weather:liveWeather,
-                       motion:petMotion,visualAllowed:visualMotionAllowed,reduceMotion:reducedMotion,
-                       lowPower:ProcessInfo.processInfo.isLowPowerModeEnabled,appPreview:mode == .appPreview)
+    private var livingPresentation:LivingPetPresentation?{livingPresentation(at:renderedAt ?? Date())}
+    private func livingPresentation(at date:Date)->LivingPetPresentation?{
+        let available=LivingPetEpisodeAssetCatalog.shipped.availability(backend:mode == .appPreview ? .app:.widget,
+                            material:material,nativeAllowed:renderingMode == .fullColor)
+        let lowPower=ProcessInfo.processInfo.isLowPowerModeEnabled
+        return LivingPetPresentation.resolve(plan:plan,selection:petSelection,at:date,weather:liveWeather,
+                       motion:petMotion,visualAllowed:visualMotionAllowed && !lowPower,reduceMotion:reducedMotion,
+                       lowPower:lowPower,appPreview:mode == .appPreview,availability:available)
     }
     private var legacyPet:NativePetSpecies? {NativePetSpecies.legacyPoster(plan.poster)}
     private var legacyReplacement:UIImage?{
@@ -1189,7 +1294,7 @@ struct NativeRenderView:View {
         return ZStack(alignment:.topLeading){
             material == .ordinary && (mode == .appPreview || renderingMode == .fullColor)
                 ? ThemeColor.color(plan.background):Color.clear
-            LivingPetStaticForeground(presentation:living,width:artWidth,height:artHeight,bottomInset:bottom)
+            LivingPetSceneForeground(presentation:living,width:artWidth,height:artHeight,bottomInset:bottom,mode:mode)
                 .offset(x:split,y:wide ? 0:header)
             posterText(fg,ac,metricSize:wide ? 29:22,small:!wide,detail:wide)
                 .shadow(color:material == .ordinary ? .clear:.white.opacity(0.55),radius:1)
@@ -1278,8 +1383,18 @@ struct NativeRenderView:View {
                     CompositionNativeView(plan:plan,composition:composition,renderedAt:renderedAt ?? Date(),mode:mode)
                 }
             }else if let living=livingPresentation,living.scene == .weather{
-                livingWeatherScene(living,width:max(1,g.size.width),height:max(1,g.size.height))
-                    .clipShape(RoundedRectangle(cornerRadius:mode == .appPreview ? 20:(nativeCanvas ? 0:8)))
+                if mode == .appPreview && living.episode.rotationEnabled{
+                    // Low-frequency App-only scene selection; actual frames
+                    // are rendered by the inner App animation schedule.
+                    TimelineView(.periodic(from:Date(),by:30)){context in
+                        let refreshed=livingPresentation(at:context.date) ?? living
+                        livingWeatherScene(refreshed,width:max(1,g.size.width),height:max(1,g.size.height))
+                            .clipShape(RoundedRectangle(cornerRadius:20))
+                    }
+                }else{
+                    livingWeatherScene(living,width:max(1,g.size.width),height:max(1,g.size.height))
+                        .clipShape(RoundedRectangle(cornerRadius:mode == .appPreview ? 20:(nativeCanvas ? 0:8)))
+                }
             }else if let bytes=plan.poster,let image=PosterCache.thumbnail(bytes),
                mode == .appPreview || renderingMode == .fullColor || hasAlternativeSurface {
                 if mode == .widget,nativeCanvas,let legacyPet {

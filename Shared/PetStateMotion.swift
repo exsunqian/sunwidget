@@ -962,11 +962,14 @@ enum LivingPetSceneEligibility {
 struct LivingPetPresentation:Equatable {
     let role:LivingPetRole,scene:LivingPetScene,state:LivingPetSceneState
     let episode:LivingPetEpisodeSelection
+    let componentID:UUID,renderedAt:Date
+    var storyBucket:Int64{LivingPetEpisodeClock.bucket(componentID:componentID,scene:scene,at:renderedAt)}
     // Renderer uses this identity for the verified complete static image;
     // missing image means a neutral placeholder, not the old character.
     static func resolve(plan:RenderPlan,selection:ComponentAnimalPreference,at date:Date,weather:WeatherReadout?=nil,
                         motion:DesktopPetMotion = .automatic,visualAllowed:Bool=true,
-                        reduceMotion:Bool=false,lowPower:Bool=false,appPreview:Bool=false)->Self?{
+                        reduceMotion:Bool=false,lowPower:Bool=false,appPreview:Bool=false,
+                        availability:LivingPetEpisodeAvailability = .pending)->Self?{
         let choice=ComponentAnimalPreference.effective(selection:selection,stored:plan.appearance?.animal)
         guard let role=choice.livingRole,let scene=LivingPetSceneEligibility.scene(for:plan) else{return nil}
         let state:LivingPetSceneState
@@ -983,11 +986,275 @@ struct LivingPetPresentation:Equatable {
             }
             state=LivingPetSceneState.weather(matching,at:date)
         }
-        // No episode motion assets are approved yet. Static character rows
-        // are separate from episode approval, and cannot masquerade as clips.
+        // Base approved static images are separate from episode approval.
+        // App and Widget supply independently validated player availability.
+        // Native one-shots remain disabled until a real device proves them.
         let episode=LivingPetBehaviorResolver.episode(role:role,state:state,componentID:plan.instanceID,at:date,
-                        availability:.pending,requested:motion,visualAllowed:visualAllowed,reduceMotion:reduceMotion,
+                        availability:availability,requested:motion,visualAllowed:visualAllowed && !lowPower,reduceMotion:reduceMotion,
                         lowPower:lowPower,appPreview:appPreview)
-        return .init(role:role,scene:scene,state:state,episode:episode)
+        return .init(role:role,scene:scene,state:state,episode:episode,componentID:plan.instanceID,renderedAt:date)
+    }
+}
+
+
+// MARK: - Reviewed episode assets and bounded two-player manifest
+
+enum LivingPetEpisodeSurface:String,CaseIterable {
+    case ordinary,foreground
+    static func forMaterial(_ material:DesktopMaterial)->Self {
+        material == .ordinary ? .ordinary:.foreground
+    }
+}
+enum LivingPetClipMode:String,Codable {
+    case loop,oneShotThenStill
+}
+enum LivingPetEpisodeBackend {
+    case app,widget
+}
+struct LivingPetEpisodeAnchor:Codable,Equatable {
+    let id:String,x:Int,y:Int
+}
+struct LivingPetEpisodeFrameRecord:Codable,Equatable {
+    let poseID:String
+    let durationMS:Int
+    let ordinarySHA:String,foregroundSHA:String
+    func sha(_ surface:LivingPetEpisodeSurface)->String{
+        surface == .ordinary ? ordinarySHA:foregroundSHA
+    }
+}
+struct LivingPetEpisodeFontRecord:Codable,Equatable {
+    let postScriptName:String,sha256:String
+    // Each key is a separately reviewed actual-device material route.
+    // The ID is an opaque public review record, not a device/user identifier.
+    let deviceProof:[String:String]
+}
+struct LivingPetEpisodeNativeRecord:Codable,Equatable {
+    let format:String
+    let ordinary:LivingPetEpisodeFontRecord,foreground:LivingPetEpisodeFontRecord
+    func font(_ surface:LivingPetEpisodeSurface)->LivingPetEpisodeFontRecord{
+        surface == .ordinary ? ordinary:foreground
+    }
+}
+struct LivingPetEpisodeRecord:Codable,Equatable {
+    let role:String,artVersion:String,context:String,episode:String
+    let mode:LivingPetClipMode
+    let approvalID:String,poseReviewID:String,spaceReviewID:String
+    let canvas:Int
+    let left:Int,top:Int,right:Int,bottom:Int
+    let anchors:[LivingPetEpisodeAnchor]
+    let frames:[LivingPetEpisodeFrameRecord]
+    let stillIndex:Int
+    let native:LivingPetEpisodeNativeRecord?
+
+    var key:LivingPetEpisodeAssetKey? {
+        guard artVersion==LivingPetStaticCatalog.version,
+              let role=LivingPetRole(rawValue:role),
+              let context=LivingPetEpisodeContext(rawValue:context),
+              let episode=LivingPetEpisodeID(rawValue:episode) else{return nil}
+        let result=LivingPetEpisodeAssetKey(role:role,artVersion:artVersion,episode:episode,context:context)
+        return result.sceneMatched ? result:nil
+    }
+    var durationMS:Int {frames.reduce(0){$0+$1.durationMS}}
+    var relativeDirectory:String?{
+        // Never accept an arbitrary URL or path from manifest data.
+        key.map{"\($0.artVersion)/\($0.role.rawValue)/\($0.context.rawValue)/\($0.episode.rawValue)"}
+    }
+    func expectedFontName(_ surface:LivingPetEpisodeSurface)->String?{
+        key.map{"LivingPoseV2"+$0.role.rawValue.capitalized+$0.episode.rawValue.capitalized+surface.rawValue.capitalized+"-Regular"}
+    }
+    func frameFile(_ index:Int,surface:LivingPetEpisodeSurface)->String?{
+        guard frames.indices.contains(index) else{return nil}
+        return "frames/"+String(format:"%03d",index)+"-"+surface.rawValue+".png"
+    }
+    func fontFile(_ surface:LivingPetEpisodeSurface)->String{surface.rawValue+".ttf"}
+    static func safeID(_ value:String)->Bool{
+        (1...96).contains(value.utf8.count) && value.utf8.allSatisfy{(48...57).contains($0)||(65...90).contains($0)||(97...122).contains($0)||$0==45||$0==95}
+    }
+    static func digest(_ value:String)->Bool{
+        value.utf8.count==64 && value.utf8.allSatisfy{(48...57).contains($0)||(97...102).contains($0)}
+    }
+    static let maxFrameBytes=512*1024
+    static let maxFontBytes=4*1024*1024
+    static let maxClipBytes=24*1024*1024
+    func metadataValid()->Bool{
+        guard let key,[approvalID,poseReviewID,spaceReviewID].allSatisfy(Self.safeID),
+              (160...512).contains(canvas),left>=2,top>=2,right<=canvas-2,bottom<=canvas-2,right>left,bottom>top,
+              (1...12).contains(anchors.count),Set(anchors.map{$0.id}).count==anchors.count,
+              anchors.allSatisfy({Self.safeID($0.id) && $0.x>=left && $0.x<=right && $0.y>=top && $0.y<=bottom}),
+              anchors.contains(where:{$0.id=="support"}),
+              (6...60).contains(frames.count),frames.indices.contains(stillIndex) else{return false}
+        let single:Set<LivingPetEpisodeID>=[.collectCoin,.shiftCelebrate,.anticipatePack,.sleepYawn,.sleepCovers]
+        guard (mode == .oneShotThenStill)==single.contains(key.episode) else{return false}
+        for (index,frame) in frames.enumerated(){
+            guard frame.poseID==String(format:"pose%03d",index),(20...1500).contains(frame.durationMS),
+                  Self.digest(frame.ordinarySHA),Self.digest(frame.foregroundSHA),
+                  frame.ordinarySHA != frame.foregroundSHA else{return false}
+        }
+        let ordinary=Set(frames.map{$0.ordinarySHA}),foreground=Set(frames.map{$0.foregroundSHA})
+        // Holds are durations, not duplicated PNGs posing as distinct frames.
+        guard ordinary.count==frames.count,foreground.count==frames.count,
+              ordinary.isDisjoint(with:foreground),(300...15000).contains(durationMS) else{return false}
+        if let native{
+            // Phase 4 deliberately accepts the existing proven native
+            // 2-second/20-slot color glyph format only. Its bitmaps must
+            // match these exact 160px PNGs (checked by the resource script).
+            // Higher-resolution App art is supported with native=nil.
+            guard mode == .loop,canvas==160,durationMS==2000,native.format=="stopwatchDecisecondV1",
+                  frames.allSatisfy({$0.durationMS%100==0}) else{return false}
+            for surface in LivingPetEpisodeSurface.allCases{
+                let descriptor=native.font(surface)
+                let materialKeys:Set<String>=surface == .ordinary ? ["ordinary"]:["clear","refractive"]
+                guard descriptor.postScriptName==expectedFontName(surface),Self.digest(descriptor.sha256),
+                      Set(descriptor.deviceProof.keys).isSubset(of:materialKeys),
+                      descriptor.deviceProof.values.allSatisfy(Self.safeID) else{return false}
+            }
+            guard !native.ordinary.deviceProof.isEmpty || !native.foreground.deviceProof.isEmpty else{return false}
+        }
+        return true
+    }
+    func permitsNative(_ material:DesktopMaterial)->Bool{
+        guard mode == .loop,let native else{return false}
+        let materialKey:String
+        switch material{
+        case .ordinary:materialKey="ordinary"
+        case .clear:materialKey="clear"
+        case .refractive:materialKey="refractive"
+        }
+        return native.font(.forMaterial(material)).deviceProof[materialKey] != nil
+    }
+}
+
+struct LivingPetEpisodeManifestDocument:Codable {
+    let schema:Int
+    let episodes:[LivingPetEpisodeRecord]
+}
+
+struct LivingPetLoadedEpisode {
+    let record:LivingPetEpisodeRecord
+    let directory:URL
+    let key:LivingPetEpisodeAssetKey
+    private func safeFile(_ relative:String)->URL?{
+        let base=directory.resolvingSymlinksInPath().standardizedFileURL
+        let path=base.appendingPathComponent(relative).resolvingSymlinksInPath().standardizedFileURL
+        guard path.path.hasPrefix(base.path+"/") else{return nil}
+        return path
+    }
+    func png(index:Int,surface:LivingPetEpisodeSurface)->Data?{
+        guard let filename=record.frameFile(index,surface:surface),let url=safeFile(filename),
+              let bytes=try? AtomicFiles.read(url,maxBytes:LivingPetEpisodeRecord.maxFrameBytes),
+              WidgetCodec.sha256(bytes)==record.frames[index].sha(surface),
+              Self.isRGBA(bytes,side:record.canvas) else{return nil}
+        return bytes
+    }
+    static func isRGBA(_ data:Data,side:Int)->Bool{
+        guard data.count>=33,data.starts(with:[137,80,78,71,13,10,26,10]) else{return false}
+        let a=Array(data.prefix(33))
+        func u32(_ index:Int)->Int{
+            a[index...(index+3)].reduce(0){$0*256+Int($1)}
+        }
+        guard Array(a[12...15])==Array("IHDR".utf8),u32(8)==13,u32(16)==side,u32(20)==side,
+              a[24]==8,a[25]==6,a[26]==0,a[27]==0,a[28]==0,
+              let pixels=try? SchemaValidator.image(data),pixels==side*side else{return false}
+        return true
+    }
+    func fontURL(_ surface:LivingPetEpisodeSurface)->URL?{
+        guard let native=record.native,let url=safeFile(record.fontFile(surface)),
+              let bytes=try? AtomicFiles.read(url,maxBytes:LivingPetEpisodeRecord.maxFontBytes),
+              bytes.starts(with:[0,1,0,0]),WidgetCodec.sha256(bytes)==native.font(surface).sha256
+        else{return nil}
+        return url
+    }
+    static func load(_ record:LivingPetEpisodeRecord,root:URL)->Self?{
+        guard record.metadataValid(),let key=record.key,let relative=record.relativeDirectory else{return nil}
+        let base=root.resolvingSymlinksInPath().standardizedFileURL
+        let directory=base.appendingPathComponent(relative).resolvingSymlinksInPath().standardizedFileURL
+        guard directory.path.hasPrefix(base.path+"/") else{return nil}
+        let clip=Self(record:record,directory:directory,key:key)
+        var total=0
+        for i in record.frames.indices{
+            for surface in LivingPetEpisodeSurface.allCases{
+                guard let data=clip.png(index:i,surface:surface) else{return nil}
+                total += data.count
+                guard total<=LivingPetEpisodeRecord.maxClipBytes else{return nil}
+            }
+        }
+        if record.native != nil {
+            for surface in LivingPetEpisodeSurface.allCases{guard clip.fontURL(surface) != nil else{return nil}}
+        }
+        return clip
+    }
+}
+
+struct LivingPetEpisodeAssetCatalog {
+    private let clips:[LivingPetEpisodeAssetKey:LivingPetLoadedEpisode]
+    let rejected:Int
+    var count:Int{clips.count}
+    static let empty=Self(clips:[:],rejected:0)
+
+    // The App and extension use only the shipped read-only bundle. Tests
+    // explicitly load an isolated temporary directory, never into shipped.
+    static let shipped:Self = {
+        guard let root=Bundle.main.resourceURL?.appendingPathComponent("LivingPets/Episodes",isDirectory:true) else{return .empty}
+        return load(root:root)
+    }()
+    static func load(root:URL,allowFixture:Bool=false)->Self{
+        guard let data=try? AtomicFiles.read(root.appendingPathComponent("catalog.json"),maxBytes:512*1024),
+              let document=try? JSONDecoder().decode(LivingPetEpisodeManifestDocument.self,from:data),
+              document.schema==1,document.episodes.count<=140 else{return .init(clips:[:],rejected:1)}
+        let good=document.episodes.compactMap{ record -> LivingPetLoadedEpisode? in
+            let proofs=record.native.map{Array($0.ordinary.deviceProof.values)+Array($0.foreground.deviceProof.values)} ?? []
+            if !allowFixture && ([record.approvalID,record.poseReviewID,record.spaceReviewID]+proofs).contains(where:{$0.lowercased().hasPrefix("fixture-")}){return nil}
+            return LivingPetLoadedEpisode.load(record,root:root)
+        }
+        var keyCounts:[LivingPetEpisodeAssetKey:Int]=[:],hashCounts:[String:Int]=[:]
+        for clip in good{
+            keyCounts[clip.key,default:0]+=1
+            for hash in clip.record.frames.map({$0.foregroundSHA})+clip.record.frames.map({$0.ordinarySHA}){
+                hashCounts[hash,default:0]+=1
+            }
+        }
+        var accepted:[LivingPetEpisodeAssetKey:LivingPetLoadedEpisode]=[:]
+        for clip in good{
+            let hashes=clip.record.frames.map{$0.foregroundSHA}+clip.record.frames.map{$0.ordinarySHA}
+            // Different main episodes/scene domains cannot silently share
+            // exact frame bytes. Equivalent work scenes share ONE key.
+            if keyCounts[clip.key]==1 && hashes.allSatisfy({hashCounts[$0]==1}){
+                accepted[clip.key]=clip
+            }
+        }
+        return .init(clips:accepted,rejected:document.episodes.count-accepted.count)
+    }
+    func clip(for key:LivingPetEpisodeAssetKey)->LivingPetLoadedEpisode?{clips[key]}
+    func availability(backend:LivingPetEpisodeBackend,material:DesktopMaterial,nativeAllowed:Bool=true)->LivingPetEpisodeAvailability{
+        let stills=Set(clips.keys)
+        let motion=Set(clips.values.filter{clip in
+            switch backend{
+            case .app:return true
+            case .widget:return nativeAllowed && clip.record.permitsNative(material)
+            }
+        }.map{$0.key})
+        return .init(approvedStill:stills,motionReady:motion)
+    }
+}
+
+enum LivingPetEpisodeFrameClock {
+    static func frameIndex(record:LivingPetEpisodeRecord,elapsed:TimeInterval)->Int{
+        guard !record.frames.isEmpty,record.durationMS>0,elapsed.isFinite,elapsed>=0 else{return 0}
+        let t=elapsed*1000,total=Double(record.durationMS)
+        if record.mode == .oneShotThenStill && t>=total{return record.frames.count-1}
+        let within=t.truncatingRemainder(dividingBy:total)
+        var end=0
+        for (index,frame) in record.frames.enumerated(){
+            end+=frame.durationMS
+            if within<Double(end){return index}
+        }
+        return record.frames.count-1
+    }
+    // A stable decisecond phase for the proven 2-second native loop. This
+    // does not move the related business time or reschedule WidgetKit.
+    static func nativeAnchor(componentID:UUID,key:LivingPetEpisodeAssetKey,at date:Date)->Date{
+        let hash=WidgetCodec.sha256(Data(("living-pet-phase|"+componentID.uuidString.lowercased()+"|"+key.path).utf8))
+        let phase=(UInt64(String(hash.prefix(16)),radix:16) ?? 0)%20
+        return Calendar(identifier:.gregorian).startOfDay(for:date).addingTimeInterval(-60-Double(phase)/10)
     }
 }

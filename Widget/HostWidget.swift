@@ -1,6 +1,7 @@
 import SwiftUI
 import WidgetKit
 import OSLog
+import UIKit
 
 struct HostEntry:TimelineEntry{
     let date:Date
@@ -141,6 +142,41 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
             let next=current.weather?.recommendedRefresh(at:current.date) ?? current.date.addingTimeInterval(15*60)
             return Timeline(entries:[current],policy:.after(next))
         }
+
+        // Only a genuinely approved, native-material-qualified V2 episode
+        // pack can add scene/story boundaries. App-ready PNGs are not
+        // WidgetKit-ready fonts. With the shipped empty episode manifest
+        // this branch is inactive and the approved static roles continue
+        // using the existing data-only refresh below.
+        if let plan=current.plan,let role=current.animal.livingRole,
+           let scene=LivingPetSceneEligibility.scene(for:plan),scene != .weather,
+           let composition=plan.composition,let readout=composition.workReadout,
+           current.petMotion == .automatic,!ProcessInfo.processInfo.isLowPowerModeEnabled,!UIAccessibility.isReduceMotionEnabled {
+            let availability=LivingPetEpisodeAssetCatalog.shipped.availability(backend:.widget,material:material)
+            let matched=availability.motionReady.contains{key in
+                key.role==role && (key.context == .sharedWorkState ||
+                    (scene == .salary && key.context == .salary) ||
+                    (scene == .countdown && key.context == .countdown))
+            }
+            if matched,let presentation=LivingPetPresentation.resolve(plan:plan,selection:current.animal,at:current.date,
+                                 motion:current.petMotion,availability:availability),
+               let capabilities=LivingPetTimelineCapabilities.living(scene:scene,enabled:true,selection:presentation.episode){
+                // Unverified one-shot desktop playback stays disabled.
+                let first=LivingPetEpisodeClock.nextBoundary(componentID:plan.instanceID,scene:scene,after:current.date)
+                let stories=capabilities.tracksStories ? [first,first.addingTimeInterval(LivingPetEpisodeClock.period)]:[]
+                let schedule=NativePetStateTimeline.schedule(readout,after:current.date,capabilities:capabilities,
+                                 optionalStoryBoundaries:stories)
+                if scene == .salary,let refresh=CompositionClock.nextRefresh(composition,after:current.date){
+                    let window=schedule.salaryWindow(refresh:refresh)
+                    return Timeline(entries:[current]+window.boundaries.map{current.at($0)},policy:.after(window.refreshAfter))
+                }
+                if !schedule.boundaries.isEmpty{
+                    let policy:TimelineReloadPolicy=schedule.refreshAfter.map{.after($0)} ?? .atEnd
+                    return Timeline(entries:[current]+schedule.boundaries.map{current.at($0)},policy:policy)
+                }
+            }
+        }
+
         // A v2 static selection preserves the real generic composition
         // refresh and must not accidentally schedule a legacy pose through
         // its intentionally nil NativePetSpecies.

@@ -607,6 +607,118 @@ import Foundation
             }
         }
 
+
+        // Phase 4 compares real runtime loading/scene decisions with an
+        // explicitly isolated synthetic PNG/color-font fixture. These
+        // rectangles are not animal art or actual device proof.
+        if CommandLine.arguments.count>1{
+            let resources=URL(fileURLWithPath:CommandLine.arguments[1]).deletingLastPathComponent()
+            let shipped=LivingPetEpisodeAssetCatalog.load(root:resources.appendingPathComponent("LivingPets/Episodes"))
+            expect("production episode manifest remains explicitly empty and valid until review",
+                   shipped.count==0 && shipped.rejected==0 &&
+                   shipped.availability(backend:.app,material:.ordinary).motionReady.isEmpty &&
+                   shipped.availability(backend:.widget,material:.clear).motionReady.isEmpty)
+            if CommandLine.arguments.count>2 {
+                let fixture=URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true)
+                let validURL=fixture.appendingPathComponent("valid")
+                let validCatalog=LivingPetEpisodeAssetCatalog.load(root:validURL,allowFixture:true)
+                expect("real loader accepts isolated synthetic manifest only in explicit test mode",
+                       validCatalog.count==3 && validCatalog.rejected==0 &&
+                       LivingPetEpisodeAssetCatalog.load(root:validURL).count==0)
+                let rainKey=LivingPetEpisodeAssetKey(role:.rabbit,artVersion:"v2",episode:.rainShelter)
+                let coinKey=LivingPetEpisodeAssetKey(role:.pig,artVersion:"v2",episode:.collectCoin)
+                let workKey=LivingPetEpisodeAssetKey(role:.penguin,artVersion:"v2",episode:.workKeyboard)
+                let rainClip=validCatalog.clip(for:rainKey)!,coinClip=validCatalog.clip(for:coinKey)!
+                let workClip=validCatalog.clip(for:workKey)!
+                expect("loaded actual PNG pairs and distinct pose duration manifest",
+                       rainClip.record.frames.count==6 && rainClip.record.durationMS==1000 &&
+                       coinClip.record.mode == .oneShotThenStill && workClip.record.canvas==192 &&
+                       rainClip.png(index:0,surface:.ordinary) != nil && rainClip.png(index:0,surface:.foreground) != nil &&
+                       rainClip.png(index:0,surface:.ordinary) != rainClip.png(index:0,surface:.foreground) &&
+                       rainClip.png(index:6,surface:.ordinary)==nil)
+                expect("actual frame boundaries hold source poses for authored time",
+                       LivingPetEpisodeFrameClock.frameIndex(record:rainClip.record,elapsed:0)==0 &&
+                       LivingPetEpisodeFrameClock.frameIndex(record:rainClip.record,elapsed:0.099)==0 &&
+                       LivingPetEpisodeFrameClock.frameIndex(record:rainClip.record,elapsed:0.1)==1 &&
+                       LivingPetEpisodeFrameClock.frameIndex(record:rainClip.record,elapsed:0.299)==1 &&
+                       LivingPetEpisodeFrameClock.frameIndex(record:rainClip.record,elapsed:0.3)==2 &&
+                       LivingPetEpisodeFrameClock.frameIndex(record:rainClip.record,elapsed:1)==0)
+                expect("one-shot stops rather than replaying at end",
+                       LivingPetEpisodeFrameClock.frameIndex(record:coinClip.record,elapsed:0.1)==1 &&
+                       LivingPetEpisodeFrameClock.frameIndex(record:coinClip.record,elapsed:1)==5 &&
+                       LivingPetEpisodeFrameClock.frameIndex(record:coinClip.record,elapsed:300)==5)
+                expect("wrong package data rejects affected record only, others still independently usable",
+                       LivingPetEpisodeAssetCatalog.load(root:fixture.appendingPathComponent("tampered"),allowFixture:true).count==2 &&
+                       LivingPetEpisodeAssetCatalog.load(root:fixture.appendingPathComponent("conflict"),allowFixture:true).count==2 &&
+                       LivingPetEpisodeAssetCatalog.load(root:fixture.appendingPathComponent("wrong-context"),allowFixture:true).count==2 &&
+                       LivingPetEpisodeAssetCatalog.load(root:fixture.appendingPathComponent("bad-native"),allowFixture:true).count==2)
+                let appReady=validCatalog.availability(backend:.app,material:.ordinary)
+                let widgetStills=validCatalog.availability(backend:.widget,material:.ordinary)
+                expect("App PNG poses do not imply Widget native playback",
+                       appReady.motionReady==Set([rainKey,coinKey,workKey]) &&
+                       widgetStills.motionReady.isEmpty && widgetStills.approvedStill==appReady.approvedStill)
+                let syntheticNative=LivingPetEpisodeAssetCatalog.load(root:fixture.appendingPathComponent("native-valid"),allowFixture:true)
+                expect("isolated color-font bytes and explicit material flags load, no other backend substitution",
+                       syntheticNative.count==3 &&
+                       syntheticNative.clip(for:rainKey)?.fontURL(.ordinary) != nil &&
+                       syntheticNative.clip(for:rainKey)?.fontURL(.foreground) != nil &&
+                       syntheticNative.availability(backend:.widget,material:.ordinary).motionReady==Set([rainKey]) &&
+                       syntheticNative.availability(backend:.widget,material:.clear).motionReady==Set([rainKey]) &&
+                       syntheticNative.availability(backend:.widget,material:.refractive).motionReady.isEmpty &&
+                       syntheticNative.availability(backend:.widget,material:.ordinary,nativeAllowed:false).motionReady.isEmpty)
+                expect("native fixture cannot be admitted as shipped proof",
+                       LivingPetEpisodeAssetCatalog.load(root:fixture.appendingPathComponent("native-valid")).count==0)
+                let actualWeather=weatherFixture("小雨",at:clock)
+                let weatherSource=try BuiltinCatalog.editableDefault(.otter,resourceDirectory:resources)
+                var realPlan=try WidgetCompiler.compile(package:weatherSource.package,instance:weatherSource.instance,
+                          globals:[:],component:[:],revision:1,publicationID:UUID(),createdAt:clock)
+                realPlan.weatherStation = .hangzhou
+                realPlan.appearance = .init(animal:.livingRabbitV2)
+                let app=LivingPetPresentation.resolve(plan:realPlan,selection:.inherit,at:clock,weather:actualWeather,
+                             appPreview:true,availability:appReady)
+                let unsupportedNative=LivingPetPresentation.resolve(plan:realPlan,selection:.inherit,at:clock,weather:actualWeather,
+                             availability:widgetStills)
+                let allowedNative=LivingPetPresentation.resolve(plan:realPlan,selection:.inherit,at:clock,weather:actualWeather,
+                             availability:syntheticNative.availability(backend:.widget,material:.ordinary))
+                let deniedRefract=LivingPetPresentation.resolve(plan:realPlan,selection:.inherit,at:clock,weather:actualWeather,
+                             availability:syntheticNative.availability(backend:.widget,material:.refractive))
+                expect("real weather entry app plays correct role/story; Widget only native-qualified material",
+                       app?.episode.asset==rainKey && app?.episode.playback == .motion &&
+                       unsupportedNative?.episode.asset==rainKey && unsupportedNative?.episode.playback == .still &&
+                       allowedNative?.episode.asset==rainKey && allowedNative?.episode.playback == .motion &&
+                       deniedRefract?.episode.asset==rainKey && deniedRefract?.episode.playback == .still)
+                for preview in [false,true] {
+                    let quiet=LivingPetPresentation.resolve(plan:realPlan,selection:.inherit,at:clock,weather:actualWeather,
+                              motion:.still,lowPower:true,appPreview:preview,availability:appReady)
+                    expect("same approved still when motion disabled for either entry",quiet?.episode.asset==rainKey && quiet?.episode.playback == .still)
+                }
+                expect("weather data loss cannot wear a specific rain scene",
+                       LivingPetPresentation.resolve(plan:realPlan,selection:.inherit,at:clock,weather:nil,
+                             appPreview:true,availability:appReady)?.episode.asset==nil)
+                let salarySource=try BuiltinCatalog.editableDefault(.pig,resourceDirectory:resources)
+                var salaryPlan=try WidgetCompiler.compile(package:salarySource.package,instance:salarySource.instance,
+                              globals:[:],component:[:],revision:1,publicationID:UUID(),createdAt:clock,
+                              workProfile:profile,monthlyPay:"10000",workDate:clock)
+                salaryPlan.appearance = .init(animal:.livingPigV2)
+                let appCoin=LivingPetPresentation.resolve(plan:salaryPlan,selection:.inherit,at:clock,
+                             appPreview:true,availability:appReady)
+                let deskCoin=LivingPetPresentation.resolve(plan:salaryPlan,selection:.inherit,at:clock,
+                             availability:syntheticNative.availability(backend:.widget,material:.ordinary))
+                expect("real positive salary App one-shot and Widget matching static only",
+                       appCoin?.episode.asset==coinKey && appCoin?.episode.playback == .oneShotThenStill &&
+                       deskCoin?.episode.asset==coinKey && deskCoin?.episode.playback == .still)
+                let samePhase=LivingPetEpisodeFrameClock.nativeAnchor(componentID:identifier,key:rainKey,at:clock)
+                let otherPhases=(0..<8).map{i in
+                    LivingPetEpisodeFrameClock.nativeAnchor(componentID:UUID(uuidString:String(format:"00000000-0000-4000-8000-%012d",i))!,key:rainKey,at:clock)
+                }
+                expect("native clock phase stable for same identity and spread across independent widgets",
+                       samePhase==LivingPetEpisodeFrameClock.nativeAnchor(componentID:identifier,key:rainKey,at:clock.addingTimeInterval(10)) &&
+                       Set(otherPhases).count>1)
+                expect("no shipped fixture row or old asset enters real registry",
+                       LivingPetEpisodeAssetCatalog.shipped.count==0)
+            }
+        }
+
         print("PET STATE: \(count) PASS")
     }
 }

@@ -3,11 +3,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 python3 Scripts/check-animal-assets.py
 python3 Scripts/check-native-pet-motion.py
+python3 Scripts/check-living-pet-episodes.py
 /bin/sh Scripts/check-personal-glass.sh
 xcrun swift Scripts/check-native-pet-shaping.swift Resources/NativePetMotion
 ./Scripts/check-workday.sh
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+python3 Scripts/check-living-pet-episodes.py --make-fixture "$WORK/living-episodes-fixture"
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift Shared/WidgetCache.swift Tests/DomainChecks.swift -o "$WORK/domain"
 "$WORK/domain" "$WORK/domain-run"
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift Shared/WidgetCache.swift App/ProjectBackup.swift Tests/ProjectBackupChecks.swift -o "$WORK/backup"
@@ -37,7 +39,7 @@ xcrun swiftc -swift-version 5 Shared/WeatherReadout.swift App/HostWeatherPreview
 "$WORK/weather-preview"
 
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift Shared/WidgetCache.swift Tests/PetStateMotionChecks.swift -o "$WORK/petstates"
-"$WORK/petstates" "$PWD/App/Resources/AnimalAssets"
+"$WORK/petstates" "$PWD/App/Resources/AnimalAssets" "$WORK/living-episodes-fixture"
 "$WORK/weather"
 
 

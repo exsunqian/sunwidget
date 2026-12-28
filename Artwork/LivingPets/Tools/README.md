@@ -38,3 +38,5 @@ proof is implied. Exact input/output checksums are in the review JSON.
   bodies or make extra body poses out of prop-only slots. Both stories are
   one-shot 2s; no GIF rewind, no native qualification. The individual frame
   and source archive SHA records remain in review JSON, not a build input.
+
+- penguin_anticipate_clock.py takes --source (corrected original nine-pose character sheet), --fixed-evidence (approved empty desk/clock and room), --output. Each complete independent source pose is registered at the same scale and near-foot contact; never moves separate feet/wings. Fixed furniture, two-second subtle look at clock loop, three review previews with one palette each. No native qualification.

@@ -629,10 +629,11 @@ import Foundation
             let penguinBlink=LivingPetEpisodeAssetKey(role:.penguin,artVersion:"v2",episode:.idleLook)
             let rabbitCoin=LivingPetEpisodeAssetKey(role:.rabbit,artVersion:"v2",episode:.collectCoin)
             let penguinCoin=LivingPetEpisodeAssetKey(role:.penguin,artVersion:"v2",episode:.collectCoin)
-            let productionKeys:Set<LivingPetEpisodeAssetKey>=[pigOffice,penguinGaming,rabbitReading,sheepRain,pigCoin,rabbitRain,rabbitSleep,rabbitAnticipate,penguinRain,sheepBlink,pigBlink,rabbitBlink,penguinBlink,rabbitCoin,penguinCoin]
+            let penguinAnticipate=LivingPetEpisodeAssetKey(role:.penguin,artVersion:"v2",episode:.anticipateClock)
+            let productionKeys:Set<LivingPetEpisodeAssetKey>=[pigOffice,penguinGaming,rabbitReading,sheepRain,pigCoin,rabbitRain,rabbitSleep,rabbitAnticipate,penguinRain,sheepBlink,pigBlink,rabbitBlink,penguinBlink,rabbitCoin,penguinCoin,penguinAnticipate]
             let produced=shipped.availability(backend:.app,material:.ordinary)
-            expect("production contains precisely fifteen reviewed scene episodes",
-                   shipped.count==15 && shipped.rejected==0 &&
+            expect("production contains precisely sixteen reviewed scene episodes",
+                   shipped.count==16 && shipped.rejected==0 &&
                    produced.motionReady==productionKeys && produced.approvedStill==productionKeys &&
                    produced.oneShotOnly==Set([pigCoin,rabbitCoin,penguinCoin]))
             if CommandLine.arguments.count > 3 {
@@ -755,12 +756,22 @@ import Foundation
                 expect("unrelated context cannot choose anticipating near-final-stop clip",
                        LivingPetBehaviorResolver.episode(role:.rabbit,state:unrelated,componentID:identifier,at:clock,availability:produced,appPreview:true).asset != rabbitAnticipate)
             }
+            let penguinClock=shipped.clip(for:penguinAnticipate)!.record
+            expect("penguin clock anticipation has nine independent poses and two-second loop",
+                   penguinClock.frames.count==9 && penguinClock.authoredPoseCount==9 && penguinClock.durationMS==2000 &&
+                   penguinClock.mode == .loop && penguinClock.native==nil &&
+                   LivingPetEpisodeFrameClock.frameIndex(record:penguinClock,elapsed:1.999)==8 &&
+                   LivingPetEpisodeFrameClock.frameIndex(record:penguinClock,elapsed:2.0)==0)
+            for unrelated in [sOn,sOff,workNow,cHome,deepNight,weatherStates[2],missing]{
+                expect("penguin look at clock is confined to real countdown near final shift end",
+                       LivingPetBehaviorResolver.episode(role:.penguin,state:unrelated,componentID:identifier,at:clock,availability:produced,appPreview:true).asset != penguinAnticipate)
+            }
             expect("genuine independent pose counts for other roles",
                    shipped.clip(for:pigOffice)?.record.authoredPoseCount==12 &&
                    shipped.clip(for:penguinGaming)?.record.authoredPoseCount==12 &&
                    shipped.clip(for:rabbitReading)?.record.authoredPoseCount==20)
             for (role,sceneState,key) in [(LivingPetRole.pig,workNow,pigOffice),(.rabbit,workNow,rabbitReading),
-                                        (.penguin,cHome,penguinGaming),(.sheep,weatherStates[2],sheepRain),(.rabbit,weatherStates[2],rabbitRain),(.rabbit,deepNight,rabbitSleep),(.rabbit,cAnt,rabbitAnticipate),(.penguin,weatherStates[2],penguinRain)]{
+                                        (.penguin,cHome,penguinGaming),(.sheep,weatherStates[2],sheepRain),(.rabbit,weatherStates[2],rabbitRain),(.rabbit,deepNight,rabbitSleep),(.rabbit,cAnt,rabbitAnticipate),(.penguin,weatherStates[2],penguinRain),(.penguin,cAnt,penguinAnticipate)]{
                 let appChoice=LivingPetBehaviorResolver.episode(role:role,state:sceneState,componentID:identifier,
                     at:clock,availability:produced,appPreview:true)
                 let quietChoice=LivingPetBehaviorResolver.episode(role:role,state:sceneState,componentID:identifier,
@@ -986,7 +997,7 @@ import Foundation
                        samePhase==LivingPetEpisodeFrameClock.nativeAnchor(componentID:identifier,key:rainKey,at:clock.addingTimeInterval(10)) &&
                        Set(otherPhases).count>1)
                 expect("no shipped fixture row or old asset enters real registry",
-                       shipped.count==15 && shipped.rejected==0)
+                       shipped.count==16 && shipped.rejected==0)
             }
         }
 

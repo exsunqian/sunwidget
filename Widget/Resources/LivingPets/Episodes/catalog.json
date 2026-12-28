@@ -1762,6 +1762,85 @@
       ],
       "stillIndex": 11,
       "sourcePoseCount": 10
+    },
+    {
+      "role": "penguin",
+      "artVersion": "v2",
+      "context": "countdown",
+      "episode": "anticipateClock",
+      "mode": "loop",
+      "approvalID": "user-workflow-20261228-1536",
+      "poseReviewID": "penguin-clock-20261228-reviewed",
+      "spaceReviewID": "penguin-desk-clock-20261228-reviewed",
+      "canvas": 448,
+      "left": 59,
+      "top": 87,
+      "right": 439,
+      "bottom": 374,
+      "anchors": [
+        {
+          "id": "support",
+          "x": 154,
+          "y": 370
+        }
+      ],
+      "frames": [
+        {
+          "poseID": "pose000",
+          "durationMS": 350,
+          "foregroundSHA": "a8e8cb2a6d7b181ca7896bdbc3ef83f8929db75bf37d9744a89ceff91a7eb8f3",
+          "ordinarySHA": "b14508502c9c53df791ed938911d3b6176328d79d2dd74dade8411f698f5e508"
+        },
+        {
+          "poseID": "pose001",
+          "durationMS": 180,
+          "foregroundSHA": "dd45575d3984042e00e524054b6947f5fe98733432354942c83a3d522b426a6e",
+          "ordinarySHA": "1da6bd5401877f4e1f9468cc4e2165c10742a235452e5c9e1057632b7143e3d8"
+        },
+        {
+          "poseID": "pose002",
+          "durationMS": 160,
+          "foregroundSHA": "22c8d2d5f269acf1616298f6cbc3c88ca838d0d07e7baa88ff5af16c946bafa7",
+          "ordinarySHA": "a0061d3728a7cd45a8dc832ee9c231a9a3856230490d8a67b9ab90ee6f4cfc06"
+        },
+        {
+          "poseID": "pose003",
+          "durationMS": 160,
+          "foregroundSHA": "de68ff8a2521313194136d686544963379b698d94f5a939022a0892469ef6ab9",
+          "ordinarySHA": "f143cf2dd97c0d591e6cd97d76581b34e2adb27a94e7dfcf177998f7c25cde77"
+        },
+        {
+          "poseID": "pose004",
+          "durationMS": 150,
+          "foregroundSHA": "2c050481acdb40ecc942215ad62a9731ee1fa4a87d950fe2567ce9dcd4b9f536",
+          "ordinarySHA": "7288e6eb4d36cc202d4d92028b2df1724ca49f2cf3271c016091ed35eeabcae8"
+        },
+        {
+          "poseID": "pose005",
+          "durationMS": 160,
+          "foregroundSHA": "94373d20fd84d853b41b91319fe49874244e2f1992bcf2a47b4c2ff174aacfea",
+          "ordinarySHA": "bd0e7455c4cdd05041ccddd25fc4f035dc1848de84cb888ff7232d741a3b63a4"
+        },
+        {
+          "poseID": "pose006",
+          "durationMS": 230,
+          "foregroundSHA": "39aca5360fd32a0c9916c1b8fdf2b9ef20e7bbb49c975189e6b8c030d87ba26c",
+          "ordinarySHA": "38f23831968f902f40cf656cbf22c28cb16d57e18dea5e67b020da1c22e17b84"
+        },
+        {
+          "poseID": "pose007",
+          "durationMS": 200,
+          "foregroundSHA": "d2dbc3cb5a9cc9d1c56caa5e51726abd1e4e1ceb18a12debe21ec2938d817009",
+          "ordinarySHA": "eb091470426e996d7b4e3425bd7493aa4691d3934dc2725ad2da7cb17e7b18e8"
+        },
+        {
+          "poseID": "pose008",
+          "durationMS": 410,
+          "foregroundSHA": "331592f3317388f55a85fdac00655a182928d8b32fb9da763e5c05e1bfc7c61d",
+          "ordinarySHA": "5c9a1300802d5ea4038e17285e3ee223c0ae3ab2c3086822a7368509b4256dd9"
+        }
+      ],
+      "stillIndex": 0
     }
   ]
 }

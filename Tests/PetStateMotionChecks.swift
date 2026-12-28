@@ -627,12 +627,14 @@ import Foundation
             let pigBlink=LivingPetEpisodeAssetKey(role:.pig,artVersion:"v2",episode:.idleLook)
             let rabbitBlink=LivingPetEpisodeAssetKey(role:.rabbit,artVersion:"v2",episode:.idleLook)
             let penguinBlink=LivingPetEpisodeAssetKey(role:.penguin,artVersion:"v2",episode:.idleLook)
-            let productionKeys:Set<LivingPetEpisodeAssetKey>=[pigOffice,penguinGaming,rabbitReading,sheepRain,pigCoin,rabbitRain,rabbitSleep,rabbitAnticipate,penguinRain,sheepBlink,pigBlink,rabbitBlink,penguinBlink]
+            let rabbitCoin=LivingPetEpisodeAssetKey(role:.rabbit,artVersion:"v2",episode:.collectCoin)
+            let penguinCoin=LivingPetEpisodeAssetKey(role:.penguin,artVersion:"v2",episode:.collectCoin)
+            let productionKeys:Set<LivingPetEpisodeAssetKey>=[pigOffice,penguinGaming,rabbitReading,sheepRain,pigCoin,rabbitRain,rabbitSleep,rabbitAnticipate,penguinRain,sheepBlink,pigBlink,rabbitBlink,penguinBlink,rabbitCoin,penguinCoin]
             let produced=shipped.availability(backend:.app,material:.ordinary)
-            expect("production contains precisely thirteen reviewed scene episodes",
-                   shipped.count==13 && shipped.rejected==0 &&
+            expect("production contains precisely fifteen reviewed scene episodes",
+                   shipped.count==15 && shipped.rejected==0 &&
                    produced.motionReady==productionKeys && produced.approvedStill==productionKeys &&
-                   produced.oneShotOnly==Set([pigCoin]))
+                   produced.oneShotOnly==Set([pigCoin,rabbitCoin,penguinCoin]))
             if CommandLine.arguments.count > 3 {
                 let widgetRoot=URL(fileURLWithPath:CommandLine.arguments[3],isDirectory:true)
                 let compact=LivingPetEpisodeAssetCatalog.load(root:widgetRoot,verifyFor:.widget)
@@ -776,6 +778,47 @@ import Foundation
                    LivingPetEpisodeFrameClock.frameIndex(record:coin,elapsed:1.601)==8 &&
                    LivingPetEpisodeFrameClock.frameIndex(record:coin,elapsed:2.6)==8 &&
                    LivingPetEpisodeFrameClock.frameIndex(record:coin,elapsed:300)==8)
+            let reviewedSalary:[(LivingPetRole,LivingPetEpisodeAssetKey,LivingPetEpisodeAssetKey?,Int,[Int],[Int])]=[
+                (.rabbit,rabbitCoin,rabbitReading,11,[0,1,2,3,4,5,6,7,8,9,10,10],[240,100,100,100,110,110,130,110,110,100,240,550]),
+                (.penguin,penguinCoin,nil,10,[0,1,2,3,4,5,6,7,8,8,9,9],[200,110,90,100,110,100,130,110,110,90,250,600])]
+            for (role,key,other,bodies,map,holds) in reviewedSalary {
+                let record=shipped.clip(for:key)!.record
+                let terminalStart=Double(2000-holds.last!)/1000.0
+                expect("recovered salary counts original bodies, not external coin slots",
+                       record.authoredPoseCount==bodies && record.frames.count==12 &&
+                       record.frames.compactMap{$0.sourcePoseID}==map.map{String(format:"pose%03d",$0)} &&
+                       record.frames.map{$0.durationMS}==holds && record.mode == .oneShotThenStill &&
+                       record.stillIndex==11 && record.durationMS==2000 && record.native==nil &&
+                       LivingPetEpisodeFrameClock.frameIndex(record:record,elapsed:terminalStart-0.001)==10 &&
+                       LivingPetEpisodeFrameClock.frameIndex(record:record,elapsed:terminalStart+0.001)==11 &&
+                       LivingPetEpisodeFrameClock.frameIndex(record:record,elapsed:2.0)==11 &&
+                       LivingPetEpisodeFrameClock.frameIndex(record:record,elapsed:300)==11)
+                expect("salary no source count, wrong still, wrong timing and extra body rejected",
+                       rejectsMutation(record){r in
+                           _=r.removeValue(forKey:"sourcePoseCount")
+                           var f=r["frames"] as! [[String:Any]];for i in f.indices{_=f[i].removeValue(forKey:"sourcePoseID")};r["frames"]=f
+                       } && rejectsMutation(record){r in r["stillIndex"]=0} &&
+                       rejectsMutation(record){r in
+                           var f=r["frames"] as! [[String:Any]];f[0]["durationMS"]=101;r["frames"]=f
+                       } && rejectsMutation(record){r in r["sourcePoseCount"]=12})
+                let choices=(0..<4).map{i in
+                    let t=workAt(600+i*30)
+                    let state=LivingPetSceneState.work(kind:.earnedToday,readout:positiveAndZero,at:t)!
+                    return LivingPetBehaviorResolver.episode(role:role,state:state,componentID:identifier,
+                               at:t,availability:produced,appPreview:true)
+                }
+                expect("actual positive earning can select own coin exactly once per scene",
+                       Set(choices.compactMap{$0.asset})==Set([key]+(other.map{[$0]} ?? [])) &&
+                       choices.allSatisfy{$0.playback == ($0.asset==key ? .oneShotThenStill:.motion)})
+                for state in [zeroState,noWage,sOff,missing,workNow,cAnt,cHome,deepNight,weatherStates[2]] {
+                    expect("recovered salary clip never substitutes unrelated states",
+                           LivingPetBehaviorResolver.episode(role:role,state:state,componentID:identifier,at:clock,
+                               availability:produced,appPreview:true).asset != key)
+                }
+                let desk=LivingPetBehaviorResolver.episode(role:role,state:sOn,componentID:identifier,at:clock,
+                           availability:shipped.availability(backend:.widget,material:.ordinary))
+                expect("unproven recovered salary never starts desktop motion",desk.asset==(other ?? key) && desk.playback == .still)
+            }
             let earningChoices=(0..<2).map{i in
                 let t=workAt(600+i*30)
                 let state=LivingPetSceneState.work(kind:.earnedToday,readout:positiveAndZero,at:t)!
@@ -810,6 +853,16 @@ import Foundation
                             "rain-source-native","rain-source-timing","rain-source-role","rain-source-orphan"]{
                     expect("bad environmental source provenance is rejected: "+bad,
                            LivingPetEpisodeAssetCatalog.load(root:fixture.appendingPathComponent(bad),allowFixture:true).count==0)
+                }
+                let validSalary=LivingPetEpisodeAssetCatalog.load(root:fixture.appendingPathComponent("salary-source-slots"),allowFixture:true)
+                expect("exact approved salary body/prop fixture shape without native motion",
+                       validSalary.count==2 && validSalary.clip(for:rabbitCoin)?.record.authoredPoseCount==11 &&
+                       validSalary.clip(for:penguinCoin)?.record.authoredPoseCount==10 &&
+                       validSalary.availability(backend:.widget,material:.ordinary).motionReady.isEmpty)
+                for bad in ["salary-source-wrong-hold","salary-source-wrong-still","salary-source-wrong-timing","salary-source-loop","salary-source-omitted"] {
+                    let checked=LivingPetEpisodeAssetCatalog.load(root:fixture.appendingPathComponent(bad),allowFixture:true)
+                    expect("reject incorrect salary provenance but preserve unrelated valid record: "+bad,
+                           checked.count==1 && checked.clip(for:rabbitCoin)==nil && checked.clip(for:penguinCoin) != nil)
                 }
                 let validURL=fixture.appendingPathComponent("valid")
                 let validCatalog=LivingPetEpisodeAssetCatalog.load(root:validURL,allowFixture:true)
@@ -933,7 +986,7 @@ import Foundation
                        samePhase==LivingPetEpisodeFrameClock.nativeAnchor(componentID:identifier,key:rainKey,at:clock.addingTimeInterval(10)) &&
                        Set(otherPhases).count>1)
                 expect("no shipped fixture row or old asset enters real registry",
-                       shipped.count==13 && shipped.rejected==0)
+                       shipped.count==15 && shipped.rejected==0)
             }
         }
 

@@ -1532,6 +1532,236 @@
           ]
         ]
       }
+    },
+    {
+      "role": "rabbit",
+      "artVersion": "v2",
+      "context": "salary",
+      "episode": "collectCoin",
+      "mode": "oneShotThenStill",
+      "approvalID": "user-workflow-20261228-1536",
+      "poseReviewID": "rabbit-coin-source-20261228-reviewed",
+      "spaceReviewID": "rabbit-coin-prop-20261228-reviewed",
+      "canvas": 448,
+      "left": 48,
+      "top": 52,
+      "right": 394,
+      "bottom": 379,
+      "anchors": [
+        {
+          "id": "support",
+          "x": 185,
+          "y": 371
+        },
+        {
+          "id": "coin-deposit",
+          "x": 339,
+          "y": 350
+        }
+      ],
+      "frames": [
+        {
+          "poseID": "pose000",
+          "sourcePoseID": "pose000",
+          "durationMS": 240,
+          "ordinarySHA": "f436fcefdcac43bde4431878dc72d3caf33a031e05a315c47fa563d9aafca714",
+          "foregroundSHA": "2604cee40569cf273d09fbf40f6598b060f40e3185e29d0b6b19e5f054f2033b"
+        },
+        {
+          "poseID": "pose001",
+          "sourcePoseID": "pose001",
+          "durationMS": 100,
+          "ordinarySHA": "3a953d5e4b2f6c76e83d171b6f14a7a650fa88876c62c9c82c095ae018c75d42",
+          "foregroundSHA": "3caccbd4eeaee0b68e7851f749bd1b4d12f9afa48de0d23cfb3b15697dbe6207"
+        },
+        {
+          "poseID": "pose002",
+          "sourcePoseID": "pose002",
+          "durationMS": 100,
+          "ordinarySHA": "0be2c57d561b992776c02eac8bac2e6b70210088a69fd206a2205bbe16bfc1cb",
+          "foregroundSHA": "4af613a8730618fde38852e5ae971178fa0956a5d95d7dc0dd5d2e6082cfc4be"
+        },
+        {
+          "poseID": "pose003",
+          "sourcePoseID": "pose003",
+          "durationMS": 100,
+          "ordinarySHA": "c0d187ddae04bba910cc55d84c027c39b9ab875d289b949effd2c23335ff19ff",
+          "foregroundSHA": "92fa6f0d930d524e6ec6ba6c389f5b985c793b09f507885ec8af53bce336c67d"
+        },
+        {
+          "poseID": "pose004",
+          "sourcePoseID": "pose004",
+          "durationMS": 110,
+          "ordinarySHA": "c53b3dbc4b5a222fc84ef8f46f9fbec77bcf5e4368e57faed6722f1442586a11",
+          "foregroundSHA": "64e70bc8e5a71b45a1a322e89fa577b6d0801d0a6ef6b87b2e80a6d6cd1689e7"
+        },
+        {
+          "poseID": "pose005",
+          "sourcePoseID": "pose005",
+          "durationMS": 110,
+          "ordinarySHA": "d46e3ac6147728a88f6cecf7bf09d6f6d08afba705c3fa206b83c6b9bb5b3c8e",
+          "foregroundSHA": "41921faa60241af41783236ad0143988c0241505afbdd0ba5472199976f81af1"
+        },
+        {
+          "poseID": "pose006",
+          "sourcePoseID": "pose006",
+          "durationMS": 130,
+          "ordinarySHA": "12c8d542836b26bdf89192ab33a4682d952049a4f4077769948c76b61a74161d",
+          "foregroundSHA": "765fa46754940d137f3afbbaf9d906bfc4ace1d738e8497499692ea9ce5fc863"
+        },
+        {
+          "poseID": "pose007",
+          "sourcePoseID": "pose007",
+          "durationMS": 110,
+          "ordinarySHA": "b7dc71f7395e851ce0deeb654a5ef59a2903377f93cfa00ccd8afa81b229e713",
+          "foregroundSHA": "80a627448dd992a89233b99955d70fa7ed0bc3f169ac5099b900a19720cdaa38"
+        },
+        {
+          "poseID": "pose008",
+          "sourcePoseID": "pose008",
+          "durationMS": 110,
+          "ordinarySHA": "bfd4d84a29b6dc303f79f8e274b46c823c8c4183b15dceef665630613714132f",
+          "foregroundSHA": "3f67572a75441c2f03e5b3c57547d90c19c79be1f5d1bde548dda1a6a9f5bf44"
+        },
+        {
+          "poseID": "pose009",
+          "sourcePoseID": "pose009",
+          "durationMS": 100,
+          "ordinarySHA": "6c7ae3b91eff726e6eb240ac7622ca4d9e7a92d5db63918e540d080ea98cc117",
+          "foregroundSHA": "129768f6581156500fc1f14dfce0059694b182aff8890f00f5fc709adcefbc0f"
+        },
+        {
+          "poseID": "pose010",
+          "sourcePoseID": "pose010",
+          "durationMS": 240,
+          "ordinarySHA": "ed3980009e9285d3c4c54d0c47aef60b2b99b6fd0261bf52f7ef29bb8e9d95c1",
+          "foregroundSHA": "0381b681d7c978bd13d09423e640616da21fc1f673af1e1b5eccfc0aa455ede3"
+        },
+        {
+          "poseID": "pose011",
+          "sourcePoseID": "pose010",
+          "durationMS": 550,
+          "ordinarySHA": "11d5894c9bee493a2c03bef73f5ae45ec3259c1155ef380506daa5fa1aec8035",
+          "foregroundSHA": "34e676566322498044be6f2138467d6b04559470879f13e4c2b734f74932ae21"
+        }
+      ],
+      "stillIndex": 11,
+      "sourcePoseCount": 11
+    },
+    {
+      "role": "penguin",
+      "artVersion": "v2",
+      "context": "salary",
+      "episode": "collectCoin",
+      "mode": "oneShotThenStill",
+      "approvalID": "user-workflow-20261228-1536",
+      "poseReviewID": "penguin-coin-source-20261228-reviewed",
+      "spaceReviewID": "penguin-coin-prop-20261228-reviewed",
+      "canvas": 448,
+      "left": 61,
+      "top": 62,
+      "right": 394,
+      "bottom": 379,
+      "anchors": [
+        {
+          "id": "support",
+          "x": 159,
+          "y": 368
+        },
+        {
+          "id": "coin-deposit",
+          "x": 339,
+          "y": 350
+        }
+      ],
+      "frames": [
+        {
+          "poseID": "pose000",
+          "sourcePoseID": "pose000",
+          "durationMS": 200,
+          "ordinarySHA": "36918b3408b309bfa03e3679c2a553215b3d046e1b9a09398bfc929ffed5e716",
+          "foregroundSHA": "10c661dfc4395624f536f3206f8d7047eb8120885746d5150c9063cf39184956"
+        },
+        {
+          "poseID": "pose001",
+          "sourcePoseID": "pose001",
+          "durationMS": 110,
+          "ordinarySHA": "5c2e101b88c434a645507ec29f8ca5a043c69353e462c2316f38d58a8ea3d972",
+          "foregroundSHA": "812524d5155554a688df2eeaaf49d16557376c6d72d89fa2d8b02a5d96c7d8b8"
+        },
+        {
+          "poseID": "pose002",
+          "sourcePoseID": "pose002",
+          "durationMS": 90,
+          "ordinarySHA": "6d6a333f04a9dbc0a3504bca1c154122202be8352b355dab84c47021d59a97a6",
+          "foregroundSHA": "2b00f56ac2bc938c414e6c638f14464fcad4b8c5f47beec5a395a5710b35d21c"
+        },
+        {
+          "poseID": "pose003",
+          "sourcePoseID": "pose003",
+          "durationMS": 100,
+          "ordinarySHA": "6ba04d512c0d33ffe912bfb3b73682a82f24810c2af22f8725105a0d67ff4826",
+          "foregroundSHA": "347a5357d7cef5b034e4ea790ae77181c87e116db27d18502ee7149bff8eccf6"
+        },
+        {
+          "poseID": "pose004",
+          "sourcePoseID": "pose004",
+          "durationMS": 110,
+          "ordinarySHA": "4c4201985cafca19c16b389a523bc2c25dbfdc01f74e123829fe5013f596faa1",
+          "foregroundSHA": "d2d6b3e978eb4957310addb882d7fe37eb2c03428137a2996d9405414793fc0a"
+        },
+        {
+          "poseID": "pose005",
+          "sourcePoseID": "pose005",
+          "durationMS": 100,
+          "ordinarySHA": "01b6460e402dedc0ba8f19a92b137f715ff523d26eaced0846c53bb228b0c460",
+          "foregroundSHA": "8483930a7e20c1b403ff9de65c746b669f9c9c2c2eab556dd4abf2f362d11a02"
+        },
+        {
+          "poseID": "pose006",
+          "sourcePoseID": "pose006",
+          "durationMS": 130,
+          "ordinarySHA": "90903b90639af86fcd277b24100b8d367128549a3d17933d2d7b129854c5af76",
+          "foregroundSHA": "246b5c307ff4271764196bd12891699762d3a7e02d4d1631e410930de63a25dd"
+        },
+        {
+          "poseID": "pose007",
+          "sourcePoseID": "pose007",
+          "durationMS": 110,
+          "ordinarySHA": "dee2bc3d3917b1746b75f47a8e8ccb75acb104d1168b853cebc49bc2be0d4796",
+          "foregroundSHA": "9d2bf894c94f4dcae7c8a9a6a82705bc6b8962695030110b8e9999ad508cea91"
+        },
+        {
+          "poseID": "pose008",
+          "sourcePoseID": "pose008",
+          "durationMS": 110,
+          "ordinarySHA": "359bbe5d8eaa22b5880e2d56eb9b151fb9a3aca313dab41094322454587da33a",
+          "foregroundSHA": "1f0ae73e29860c126d54555ca45a059e9c2a9db4401e4da6eb2d49562afe67dc"
+        },
+        {
+          "poseID": "pose009",
+          "sourcePoseID": "pose008",
+          "durationMS": 90,
+          "ordinarySHA": "0ed5a6937bf5b404455b77ef3e49da2e72a4f3fed8631735b04539117b1afc91",
+          "foregroundSHA": "f937a7fcd38b3fe516856d66574ce981c8ab9f7fa766026abfff6d2b5794957a"
+        },
+        {
+          "poseID": "pose010",
+          "sourcePoseID": "pose009",
+          "durationMS": 250,
+          "ordinarySHA": "09ab8be998f72d58b6d28991f496d88cf7a6a9b128e6e51cf10d0be4a797d7a0",
+          "foregroundSHA": "48a98eb91ea149a0b1c231b9d7f17184033ae4b175d4fa512ab840d9594b5fc0"
+        },
+        {
+          "poseID": "pose011",
+          "sourcePoseID": "pose009",
+          "durationMS": 600,
+          "ordinarySHA": "3fa528cacbecc8f1a42b48aa7d7798edc3830838f624ef07b8777774d957ce80",
+          "foregroundSHA": "f2a71898c5648b927434189393530e9598217f05a9a00ef6811286cbb11339e6"
+        }
+      ],
+      "stillIndex": 11,
+      "sourcePoseCount": 10
     }
   ]
 }

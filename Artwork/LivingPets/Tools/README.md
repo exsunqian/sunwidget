@@ -27,3 +27,14 @@ Do not copy them wholesale into the shipped catalog. No desktop animation
 proof is implied. Exact input/output checksums are in the review JSON.
 
 - pig_idle_eyelid.py, rabbit_idle_eyelid.py, penguin_idle_eyelid.py use the role-specific original static art with the same CLI flags as the sheep tool. These render local eye motion, not full-body poses; penguin has one visible eye. Preview encoding uses a fixed global palette to avoid unrelated color flicker.
+
+
+- rabbit_penguin_collect_coin.py uses --source-dir (four exact local archives:
+  rabbit_payday_frames.zip, Penguin-salary-plush-frames.zip,
+  pig-salary-png-poses.zip and SunWidget-Pig-Depth-Layers.zip) and --output-dir.
+  Restores complete independently authored animal bodies, independently
+  composites a fixed external dish, one coin and post-deposit sparkle prop,
+  and writes ordinary/transparent pairs and evidence. It does not draw new
+  bodies or make extra body poses out of prop-only slots. Both stories are
+  one-shot 2s; no GIF rewind, no native qualification. The individual frame
+  and source archive SHA records remain in review JSON, not a build input.

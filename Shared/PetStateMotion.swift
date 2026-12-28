@@ -1027,7 +1027,7 @@ struct LivingPetEpisodeAnchor:Codable,Equatable {
 }
 struct LivingPetEpisodeFrameRecord:Codable,Equatable {
     let poseID:String
-    // Optional source animal pose for separately reviewed rain display slots.
+    // Optional original body pose for exact reviewed rain or salary-prop display slots.
     let sourcePoseID:String?
     let durationMS:Int
     let ordinarySHA:String,foregroundSHA:String
@@ -1063,8 +1063,8 @@ struct LivingPetEpisodeRecord:Codable,Equatable {
     let left:Int,top:Int,right:Int,bottom:Int
     let anchors:[LivingPetEpisodeAnchor]
     let frames:[LivingPetEpisodeFrameRecord]
-    // A rain scene can have 20 distinct rendered display slots while reusing
-    // held source animal poses. The two counts must never be conflated.
+    // Original independent body count; exact reviewed rain or external-coin slots
+    // can reuse a held body. Never count changing props as new body poses.
     let sourcePoseCount:Int?
     let eyeBlink:LivingPetEyeBlinkRecord?
     let stillIndex:Int
@@ -1142,20 +1142,36 @@ struct LivingPetEpisodeRecord:Codable,Equatable {
                   eyeBlink.progressPermille==expected.progress,eyeBlink.eyeROIs==expected.rois,
                   frames.map({$0.durationMS})==expected.durations else{return false}
         }
+        if key.episode == .collectCoin && (key.role == .rabbit || key.role == .penguin) {
+            // Recovered current salary records must declare their original body count.
+            guard sourcePoseCount != nil else{return false}
+        }
         if let sourcePoseCount {
-            // Only the separately reviewed rain sequence is allowed to
-            // declare a held animal pose across distinct environmental slots.
             let expected:[Int]
-            switch (key.role,key.episode,sourcePoseCount) {
-            case (.sheep,.rainListen,12): expected=[0,0,1,1,2,3,3,4,4,5,6,6,7,7,8,9,9,10,10,11]
-            case (.rabbit,.rainListen,16): expected=[0,0,1,2,3,4,5,6,7,8,8,9,10,11,11,12,13,14,15,15]
-            case (.penguin,.rainShelter,9): expected=[0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,8]
-            default: return false
+            switch key.context {
+            case .weather:
+                switch (key.role,key.episode,sourcePoseCount) {
+                case (.sheep,.rainListen,12): expected=[0,0,1,1,2,3,3,4,4,5,6,6,7,7,8,9,9,10,10,11]
+                case (.rabbit,.rainListen,16): expected=[0,0,1,2,3,4,5,6,7,8,8,9,10,11,11,12,13,14,15,15]
+                case (.penguin,.rainShelter,9): expected=[0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,8]
+                default:return false
+                }
+                guard mode == .loop,native == nil,frames.count==20,durationMS==2000,
+                      frames.allSatisfy({$0.durationMS==100}) else{return false}
+            case .salary:
+                let durations:[Int]
+                guard key.episode == .collectCoin,mode == .oneShotThenStill,native == nil,eyeBlink == nil,
+                      canvas==448,frames.count==12,stillIndex==11,durationMS==2000 else{return false}
+                switch (key.role,sourcePoseCount) {
+                case (.rabbit,11): expected=[0,1,2,3,4,5,6,7,8,9,10,10];durations=[240,100,100,100,110,110,130,110,110,100,240,550]
+                case (.penguin,10): expected=[0,1,2,3,4,5,6,7,8,8,9,9];durations=[200,110,90,100,110,100,130,110,110,90,250,600]
+                default:return false
+                }
+                guard frames.map({$0.durationMS})==durations else{return false}
+            default:return false
             }
-            guard key.context == .weather,mode == .loop,native == nil,frames.count == 20,
-                  durationMS == 2000,frames.allSatisfy({$0.durationMS==100}) else{return false}
             let valid=Dictionary(uniqueKeysWithValues:(0..<sourcePoseCount).map{(String(format:"pose%03d",$0),$0)})
-            let sequence=frames.compactMap{frame in frame.sourcePoseID.flatMap{valid[$0]}}
+            let sequence=frames.compactMap{f in f.sourcePoseID.flatMap{valid[$0]}}
             guard sequence==expected,sequence.count==frames.count,sequence.first==0,sequence.last==sourcePoseCount-1,
                   zip(sequence,sequence.dropFirst()).allSatisfy({pair in pair.1-pair.0>=0 && pair.1-pair.0<=1}),
                   Set(sequence).count==sourcePoseCount else{return false}

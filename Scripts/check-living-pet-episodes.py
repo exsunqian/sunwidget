@@ -248,30 +248,44 @@ def validate(root, fixture=False):
                     and [f.get("durationMS") for f in frames]==durations,
                     "only exact reviewed bounded role-specific idle eyelid micro-motion")
             eye_rois=blink["eyeROIs"]
-        # A distinct rain display slot is not necessarily a distinct body pose.
+        # Distinct weather/prop display slots are not necessarily distinct body poses.
         source_count=r.get("sourcePoseCount")
+        if r["episode"]=="collectCoin" and r["role"] in {"rabbit","penguin"}:
+            require("sourcePoseCount" in r,"recovered salary clip must count original bodies")
         if "sourcePoseCount" in r:
-            approved_maps={
-                ("sheep","rainListen",12):[0,0,1,1,2,3,3,4,4,5,6,6,7,7,8,9,9,10,10,11],
-                ("rabbit","rainListen",16):[0,0,1,2,3,4,5,6,7,8,8,9,10,11,11,12,13,14,15,15],
-                ("penguin","rainShelter",9):[0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,8],
-            }
-            require(type(source_count) is int and (r["role"],r["episode"],source_count) in approved_maps
-                    and r["context"]=="weather"
-                    and r["mode"]=="loop" and "native" not in r and len(frames)==20,
-                    "rain slot provenance (App only)")
+            require(type(source_count) is int,"exact source pose count")
+            if r["context"]=="weather":
+                approved_maps={
+                    ("sheep","rainListen",12):[0,0,1,1,2,3,3,4,4,5,6,6,7,7,8,9,9,10,10,11],
+                    ("rabbit","rainListen",16):[0,0,1,2,3,4,5,6,7,8,8,9,10,11,11,12,13,14,15,15],
+                    ("penguin","rainShelter",9):[0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,8],
+                }
+                map_key=(r["role"],r["episode"],source_count)
+                require(map_key in approved_maps and r["mode"]=="loop" and "native" not in r and len(frames)==20,
+                        "rain slot provenance (App only)")
+                expected_map=approved_maps[map_key];expected_ms=[100]*20
+            elif r["context"]=="salary":
+                approved_salary={
+                    ("rabbit",11):([0,1,2,3,4,5,6,7,8,9,10,10],[240,100,100,100,110,110,130,110,110,100,240,550]),
+                    ("penguin",10):([0,1,2,3,4,5,6,7,8,8,9,9],[200,110,90,100,110,100,130,110,110,90,250,600])
+                }
+                map_key=(r["role"],source_count)
+                require(map_key in approved_salary and r["episode"]=="collectCoin" and r["mode"]=="oneShotThenStill" and "native" not in r and "eyeBlink" not in r and side==448 and len(frames)==12 and r["stillIndex"]==11,
+                        "only exact recovered salary body/prop provenance (App one-shot)")
+                expected_map,expected_ms=approved_salary[map_key]
+            else:
+                raise ValueError("source pose provenance is exact reviewed weather or salary only")
             sequence=[f.get("sourcePoseID") for f in frames]
             ids=[f"pose{i:03}" for i in range(source_count)]
             require(all(x in ids for x in sequence),"valid source pose IDs")
             mapped=[ids.index(x) for x in sequence]
-            require(mapped==approved_maps[(r["role"],r["episode"],source_count)]
-                    and mapped[0]==0 and mapped[-1]==source_count-1
+            require(mapped==expected_map and mapped[0]==0 and mapped[-1]==source_count-1
                     and set(mapped)==set(range(source_count))
                     and all(b-a in (0,1) for a,b in zip(mapped,mapped[1:]))
-                    and all(f.get("durationMS")==100 for f in frames),
-                    "ordered complete source poses across 20 rain slots")
+                    and [f.get("durationMS") for f in frames]==expected_ms,
+                    "ordered complete source bodies across reviewed scene display slots")
         else:
-            require(not any("sourcePoseID" in f for f in frames),"source pose metadata is weather-slot only")
+            require(not any("sourcePoseID" in f for f in frames),"source pose metadata requires declared provenance")
         directory=root.joinpath(*k)
         require(directory.resolve().is_relative_to(root.resolve()),"directory escapes root")
         elapsed=clip_bytes=0
@@ -470,6 +484,33 @@ def make_fixture(root):
     penguin_map=[0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,8]
     for f,j in zip(pr["frames"],penguin_map):f["sourcePoseID"]=f"pose{j:03}"
     write(penguin_slots,[pr]);require(validate(penguin_slots,fixture=True)==1,"20 rain slots and 9 penguin poses")
+    salary_slots=root/"salary-source-slots"
+    salary_rows=[]
+    for role,mapped,durations,seed in [
+        ("rabbit",[0,1,2,3,4,5,6,7,8,9,10,10],[240,100,100,100,110,110,130,110,110,100,240,550],97),
+        ("penguin",[0,1,2,3,4,5,6,7,8,8,9,9],[200,110,90,100,110,100,130,110,110,90,250,600],151),
+    ]:
+        target=salary_slots/"v2"/role/"salary"/"collectCoin"/"frames"
+        target.mkdir(parents=True)
+        frames=[]
+        for i,(source,ms) in enumerate(zip(mapped,durations)):
+            frame=dict(poseID=f"pose{i:03}",durationMS=ms,sourcePoseID=f"pose{source:03}")
+            for surface in SURFACES:
+                raw=make_png(448,i,surface=="ordinary",seed)  # synthetic QA only
+                (target/f"{i:03}-{surface}.png").write_bytes(raw)
+                frame[surface+"SHA"]=sha(raw)
+            frames.append(frame)
+        salary_rows.append(dict(role=role,artVersion="v2",context="salary",episode="collectCoin",mode="oneShotThenStill",approvalID="fixture-salary",poseReviewID="fixture-pose",spaceReviewID="fixture-space",canvas=448,left=20,top=24,right=424,bottom=428,anchors=[dict(id="support",x=224,y=428)],frames=frames,stillIndex=11,sourcePoseCount=max(mapped)+1))
+    write(salary_slots,salary_rows);require(validate(salary_slots,fixture=True)==2,"exact two nonnative salary source-pose fixtures")
+    salary_bad=[]
+    for name,mutate in [
+        ("salary-source-wrong-hold",lambda r:[f.update(sourcePoseID=f"pose{max(0,i-1):03}") for i,f in enumerate(r["frames"])]),
+        ("salary-source-wrong-still",lambda r:r.update(stillIndex=10)),
+        ("salary-source-wrong-timing",lambda r:(r["frames"][0].update(durationMS=241),r["frames"][1].update(durationMS=99))),
+        ("salary-source-loop",lambda r:r.update(mode="loop")),
+        ("salary-source-omitted",lambda r:(r.pop("sourcePoseCount"),[f.pop("sourcePoseID") for f in r["frames"]])),
+    ]:
+        dest=root/name;shutil.copytree(salary_slots,dest);rows=copy.deepcopy(salary_rows);mutate(rows[0]);write(dest,rows);salary_bad.append(dest)
     bad_slots=[rabbit_wrong_hold]
     for name,change in [
         ("rain-source-missing",lambda r:r["frames"][2].pop("sourcePoseID")),
@@ -487,7 +528,7 @@ def make_fixture(root):
         change(clone)
         write(candidate,[clone])
         bad_slots.append(candidate)
-    for invalid in [tampered,tampered_motion,conflict,wrong,bad_native]+bad_slots:
+    for invalid in [tampered,tampered_motion,conflict,wrong,bad_native]+bad_slots+salary_bad:
         try:validate(invalid,fixture=True)
         except ValueError:pass
         else:raise AssertionError("invalid fixture accepted")

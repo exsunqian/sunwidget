@@ -697,6 +697,57 @@ private enum NativeCompanionImages {
     }
 }
 
+
+// Checked static foreground for a versioned v2 role. Crop only the audited
+// transparent allocation; never reshape a limb or use the legacy poster as
+// fallback. Both App and Widget use this exact content-fit image loader.
+enum LivingPetStaticImages {
+    private static let cache:NSCache<NSString,UIImage>={
+        let c=NSCache<NSString,UIImage>();c.totalCostLimit=4*1024*1024;c.countLimit=4;return c
+    }()
+    static func image(_ role:LivingPetRole)->UIImage?{
+        guard let asset=LivingPetStaticCatalog.asset(role:role) else{return nil}
+        let key=asset.sha256 as NSString
+        if let cached=cache.object(forKey:key){return cached}
+        guard let bytes=LivingPetStaticCatalog.data(role:role),let image=UIImage(data:bytes),let cg=image.cgImage,
+              cg.width==asset.width,cg.height==asset.height,asset.left>=0,asset.top>=0,
+              asset.right<=cg.width,asset.bottom<=cg.height,asset.right>asset.left,asset.bottom>asset.top,
+              let crop=cg.cropping(to:CGRect(x:CGFloat(asset.left),y:CGFloat(asset.top),
+                                             width:CGFloat(asset.right-asset.left),height:CGFloat(asset.bottom-asset.top))) else{return nil}
+        let foreground=UIImage(cgImage:crop,scale:1,orientation:.up)
+        cache.setObject(foreground,forKey:key,cost:crop.bytesPerRow*crop.height)
+        return foreground
+    }
+}
+
+private struct LivingPetStaticForeground:View {
+    let presentation:LivingPetPresentation
+    let width:CGFloat,height:CGFloat,bottomInset:CGFloat
+    // The static phase must never present episode props or animate a v1
+    // face. Complete room/foreground assets will use the same role identity
+    // and verified manifest when available.
+    var body:some View{
+        let margin=max(3,min(width,height)*0.035)
+        let w=max(1,width-2*margin),h=max(1,height-bottomInset-margin)
+        let checked=LivingPetStaticImages.image(presentation.role)
+        Group{
+            if let image=checked{
+                Image(uiImage:image).renderingMode(.original).resizable()
+                    .widgetAccentedRenderingMode(.fullColor).scaledToFit()
+                    .frame(width:w,height:h,alignment:.bottom)
+            }else{
+                Image(systemName:"pawprint").font(.system(size:max(12,min(w,h)*0.24),weight:.light))
+                    .foregroundStyle(.secondary)
+                    .frame(width:w,height:h,alignment:.center)
+            }
+        }
+        .frame(width:width,height:max(1,height-bottomInset),alignment:.bottom)
+        .frame(width:width,height:height,alignment:.top).clipped()
+        .accessibilityElement(children:.ignore)
+        .accessibilityLabel(Text(verbatim:presentation.role.label+(checked == nil ? " · 素材暂不可用":" · 静态伙伴")))
+    }
+}
+
 private struct PetSceneIllustration:View {
     let module:ResolvedModule, kind:ModuleKind, ink:Color, night:Bool, animalLabel:String
     let width:CGFloat,height:CGFloat
@@ -781,6 +832,8 @@ private struct CompositionNativeView:View {
     @Environment(\.desktopCustomSurface) private var customSurface
     @Environment(\.desktopPetMotion) private var petMotion
     @Environment(\.desktopPetSelection) private var petSelection
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @Environment(\.desktopVisualMotionAllowed) private var visualMotionAllowed
     @Environment(\.desktopNativeCanvas) private var nativeCanvas
     @Environment(\.desktopArtworkFooterInset) private var footerInset
     private var fullColor:Bool{mode == .appPreview || renderingMode == .fullColor}
@@ -817,7 +870,11 @@ private struct CompositionNativeView:View {
                     height:Double(max(1,g.size.height-(nativeCanvas ? footerInset:0))),
                     nativeMotion:nativeCanvas){
                 let data=scene.data,art=scene.illustration,work=composition.modules[0],picture=composition.modules[1]
-                let chosen=petSelection.species ?? plan.appearance?.animal.species
+                let effective=ComponentAnimalPreference.effective(selection:petSelection,stored:plan.appearance?.animal)
+                let living=LivingPetPresentation.resolve(plan:plan,selection:petSelection,at:renderedAt,motion:petMotion,
+                        visualAllowed:visualMotionAllowed,reduceMotion:reducedMotion,
+                        lowPower:ProcessInfo.processInfo.isLowPowerModeEnabled,appPreview:mode == .appPreview)
+                let chosen=effective.species
                 let artChoice=NativeCompanionCatalog.choice(image:picture.image,requested:chosen)
                 let replacement=NativeCompanionImages.load(artChoice.replacement)
                 let hour=CivilDay.calendar.component(.hour,from:renderedAt)
@@ -827,12 +884,18 @@ private struct CompositionNativeView:View {
                 // Keep v1 visible until separately approved v2 art is available.
                 let known=artChoice.replacement == nil || replacement != nil ? artChoice.motionSpecies:nil
                 let action=known.flatMap{species in semanticState.flatMap{LivingPetBehaviorResolver.legacyAction(species:species,state:$0)}}
-                let motionAction=mode == .widget ? petMotion.selectedAction(species:known,scene:known?.explicitScenePreview(kind:work.kind,at:renderedAt,phase:semanticState?.legacyPhase),automatic:action):nil
+                let motionAction=mode == .widget && living == nil && effective.livingRole == nil
+                    ? petMotion.selectedAction(species:known,scene:known?.explicitScenePreview(kind:work.kind,at:renderedAt,phase:semanticState?.legacyPhase),automatic:action):nil
                 ZStack(alignment:.topLeading){
-                    PetSceneIllustration(module:picture,kind:work.kind,ink:ink(work),night:hour<6 || hour>=19,
-                                         animalLabel:plan.title.isEmpty ? "伙伴插画":plan.title,width:art.width,height:art.height,
-                                         motionAction:motionAction,motionCanvas:g.size,motionAnchor:nativePetAnchor(renderedAt),replacementImage:replacement)
-                        .offset(x:art.x,y:art.y)
+                    if let living {
+                        LivingPetStaticForeground(presentation:living,width:art.width,height:art.height,bottomInset:3)
+                            .offset(x:art.x,y:art.y)
+                    }else{
+                        PetSceneIllustration(module:picture,kind:work.kind,ink:ink(work),night:hour<6 || hour>=19,
+                                             animalLabel:plan.title.isEmpty ? "伙伴插画":plan.title,width:art.width,height:art.height,
+                                             motionAction:motionAction,motionCanvas:g.size,motionAnchor:nativePetAnchor(renderedAt),replacementImage:replacement)
+                            .offset(x:art.x,y:art.y)
+                    }
                     WorkdayTile(kind:work.kind,date:renderedAt,readout:composition.workReadout,foreground:foreground,
                                 accent:ink(work),width:data.width,height:data.height,scale:1,petStyle:true,
                                 compactSalary:!scene.wide && g.size.width<=230)
@@ -840,7 +903,7 @@ private struct CompositionNativeView:View {
                         .shadow(color:material == .ordinary ? .clear:.white.opacity(0.70),radius:1)
                         .shadow(color:material == .ordinary ? .clear:.black.opacity(0.42),radius:1)
                         .clipped().offset(x:data.x,y:data.y)
-                    if mode == .widget && petMotion.isExplicitPreview && (motionAction != nil || petMotion == .attentionPreview) { Text(motionAction == nil ? "此动作暂未适配":petMotion.previewLabel).font(.system(size:7)).lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(foreground.opacity(0.68)).position(x:art.x+art.width/2,y:art.y+6) }
+                    if living == nil && mode == .widget && petMotion.isExplicitPreview && (motionAction != nil || petMotion == .attentionPreview) { Text(motionAction == nil ? "此动作暂未适配":petMotion.previewLabel).font(.system(size:7)).lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(foreground.opacity(0.68)).position(x:art.x+art.width/2,y:art.y+6) }
                 }.frame(width:g.size.width,height:g.size.height,alignment:.topLeading)
             }else if let metrics=CompositionGeometry.fit(composition,width:Double(w),height:Double(h)){
                 VStack(spacing:CGFloat(composition.spacing)){
@@ -884,10 +947,14 @@ struct NativeRenderView:View {
     @Environment(\.desktopVisualMotionAllowed) private var visualMotionAllowed
     @Environment(\.desktopWeather) private var liveWeather
     @Environment(\.desktopPetSelection) private var petSelection
+    private var matchingWeather:WeatherReadout?{
+        guard let station=plan.weatherStation,let liveWeather,liveWeather.station.code==station.code else{return nil}
+        return liveWeather
+    }
     private var visibleTitle:String{plan.weatherStation?.city ?? plan.title}
-    private var visibleMetric:String{plan.weatherStation == nil ? plan.metric:(liveWeather?.temperatureText(at:renderedAt ?? Date()) ?? "暂无实况")}
-    private var visibleSubtitle:String{plan.weatherStation == nil ? plan.subtitle:(liveWeather?.conditionText(at:renderedAt ?? Date()) ?? "暂无有效天气")}
-    private var visibleFooter:String{plan.weatherStation == nil ? plan.footer:(liveWeather?.status(at:renderedAt ?? Date()) ?? "中央气象台 · 数据待更新")}
+    private var visibleMetric:String{plan.weatherStation == nil ? plan.metric:(matchingWeather?.temperatureText(at:renderedAt ?? Date()) ?? "暂无实况")}
+    private var visibleSubtitle:String{plan.weatherStation == nil ? plan.subtitle:(matchingWeather?.conditionText(at:renderedAt ?? Date()) ?? "暂无有效天气")}
+    private var visibleFooter:String{plan.weatherStation == nil ? plan.footer:(matchingWeather?.status(at:renderedAt ?? Date()) ?? "中央气象台 · 数据待更新")}
     @Environment(\.desktopNativeCanvas) private var nativeCanvas
     @Environment(\.desktopArtworkFooterInset) private var footerInset
     private let anchor=Date(timeIntervalSinceReferenceDate:floor(Date().timeIntervalSinceReferenceDate)-60)
@@ -977,14 +1044,22 @@ struct NativeRenderView:View {
             }
         }.frame(maxWidth:.infinity,alignment:.leading).accessibilityElement(children:.combine)
     }
+    private var effectiveAnimal:ComponentAnimalPreference {
+        .effective(selection:petSelection,stored:plan.appearance?.animal)
+    }
+    private var livingPresentation:LivingPetPresentation?{
+        LivingPetPresentation.resolve(plan:plan,selection:petSelection,at:renderedAt ?? Date(),weather:liveWeather,
+                       motion:petMotion,visualAllowed:visualMotionAllowed,reduceMotion:reducedMotion,
+                       lowPower:ProcessInfo.processInfo.isLowPowerModeEnabled,appPreview:mode == .appPreview)
+    }
     private var legacyPet:NativePetSpecies? {NativePetSpecies.legacyPoster(plan.poster)}
     private var legacyReplacement:UIImage?{
         NativeCompanionImages.load(NativeCompanionCatalog.legacyReplacement(
-            poster:plan.poster,requested:petSelection.species ?? plan.appearance?.animal.species))
+            poster:plan.poster,requested:effectiveAnimal.species))
     }
     private var contextualLegacyAction:NativePetAction?{
-        guard let pet=legacyPet else{return nil}
-        if legacyReplacement != nil,let chosen=petSelection.species ?? plan.appearance?.animal.species {
+        guard effectiveAnimal.livingRole == nil,let pet=legacyPet else{return nil}
+        if legacyReplacement != nil,let chosen=effectiveAnimal.species {
             return chosen.replacementAction(original:pet,title:plan.title,metric:plan.metric,subtitle:plan.subtitle,at:renderedAt ?? Date(),weather:liveWeather)
         }
         if pet == .otter && plan.weatherStation==nil{
@@ -997,8 +1072,8 @@ struct NativeRenderView:View {
         return WeatherRainLevel(rawValue:plan.intensity) ?? .medium
     }
     private var activeLegacyAction:NativePetAction?{
-        guard mode == .widget,petMotion != .still,let pet=legacyPet else{return nil}
-        let chosen=(petSelection.species ?? plan.appearance?.animal.species) ?? pet
+        guard effectiveAnimal.livingRole == nil,mode == .widget,petMotion != .still,let pet=legacyPet else{return nil}
+        let chosen=effectiveAnimal.species ?? pet
         if petMotion == .attentionPreview { return (chosen == pet || legacyReplacement != nil) ? chosen.explicitAttentionPreview:nil }
         let fallback=legacyReplacement == nil ? pet.neutralStillAction:chosen.explicitLegacyScenePreview(original:pet,at:renderedAt ?? Date())
         let action=petMotion == .preview ? (legacyReplacement == nil ? (contextualLegacyAction ?? fallback):(fallback ?? contextualLegacyAction)):contextualLegacyAction
@@ -1094,6 +1169,36 @@ struct NativeRenderView:View {
                     alignment:.topLeading).offset(x:inset,y:textTop)
         }.frame(width:width,height:height,alignment:.topLeading).clipped()
     }
+
+    // The legacy weather poster contains an inseparable otter/background.
+    // Explicit v2 rendering never draws it. Weather text retains the real
+    // chosen city, measurement/forecast and freshness; the approved animal
+    // is a transparent static foreground. Ordinary color and native glass
+    // remain separate surfaces (no simulated wallpaper or animated rain).
+    private func livingWeatherScene(_ living:LivingPetPresentation,width:CGFloat,height:CGFloat)->some View{
+        let wide=width>=height*1.38
+        let inset:CGFloat=wide ? 13:10
+        let textTop:CGFloat=wide ? 13:5
+        let bottom=max(8,footerInset)
+        let header=min(67,max(56,height*0.36))
+        let split=wide ? width*0.46:0
+        let textWidth=max(1,wide ? width*0.45-inset:width-2*inset)
+        let artWidth=max(1,wide ? width-split:width)
+        let artHeight=max(1,wide ? height:height-header)
+        let fg=foreground,ac=accent
+        return ZStack(alignment:.topLeading){
+            material == .ordinary && (mode == .appPreview || renderingMode == .fullColor)
+                ? ThemeColor.color(plan.background):Color.clear
+            LivingPetStaticForeground(presentation:living,width:artWidth,height:artHeight,bottomInset:bottom)
+                .offset(x:split,y:wide ? 0:header)
+            posterText(fg,ac,metricSize:wide ? 29:22,small:!wide,detail:wide)
+                .shadow(color:material == .ordinary ? .clear:.white.opacity(0.55),radius:1)
+                .shadow(color:material == .ordinary ? .clear:.black.opacity(0.35),radius:1)
+                .frame(width:textWidth,height:wide ? max(1,height-bottom-2*inset):max(1,header-textTop),alignment:.topLeading)
+                .offset(x:inset,y:textTop)
+        }.frame(width:width,height:height,alignment:.topLeading).clipped()
+    }
+
     private func posterScene(_ image:UIImage,width:CGFloat,height:CGFloat)->some View{
         let wide=width>height*1.35
         let panoramic=image.size.width>image.size.height*1.4
@@ -1172,6 +1277,9 @@ struct NativeRenderView:View {
                 }else{
                     CompositionNativeView(plan:plan,composition:composition,renderedAt:renderedAt ?? Date(),mode:mode)
                 }
+            }else if let living=livingPresentation,living.scene == .weather{
+                livingWeatherScene(living,width:max(1,g.size.width),height:max(1,g.size.height))
+                    .clipShape(RoundedRectangle(cornerRadius:mode == .appPreview ? 20:(nativeCanvas ? 0:8)))
             }else if let bytes=plan.poster,let image=PosterCache.thumbnail(bytes),
                mode == .appPreview || renderingMode == .fullColor || hasAlternativeSurface {
                 if mode == .widget,nativeCanvas,let legacyPet {

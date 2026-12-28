@@ -3778,9 +3778,16 @@ private struct ComponentAppearanceSheet:View{
         p.appearance=draft
         return p.withDesktopBackground(draft.background)
     }
+    private var supportsLivingPets:Bool{
+        draftPreviewPlan.flatMap{LivingPetSceneEligibility.scene(for:$0)} != nil
+    }
     private var shownMaterial:DesktopMaterial{PersonalGlassDeployment.isThreeKindBuild ? previewMaterial:.ordinary}
     private var previewCaption:String{
         if useColor,DesktopMaterial.rgb(custom)==nil{return "颜色尚未通过校验 · 仅已保存颜色示意"}
+        if value.animal.livingRole != nil && supportsLivingPets {
+            if PersonalGlassDeployment.isThreeKindBuild,previewMaterial != .ordinary{return "鲜活伙伴 · 静态前景 · 玻璃由 iOS 桌面显示"}
+            return "鲜活伙伴 · 当前仅已审核静态形象"
+        }
         if PersonalGlassDeployment.isThreeKindBuild,previewMaterial != .ordinary{return "仅前景示意 · 真实壁纸效果由 iOS 桌面渲染"}
         if !PersonalGlassDeployment.isThreeKindBuild,value.material == .system{
             return "普通底色按 App 明暗外观示意 · iOS 主屏着色由系统控制"
@@ -3803,7 +3810,7 @@ private struct ComponentAppearanceSheet:View{
             .accessibilityHint("展开选择，下方选项即时更新上方草稿预览")
     }
     private func pickAnimal(_ option:ComponentAnimalPreference){
-        guard value.animal != option else{return}
+        guard value.animal != option,option.livingRole == nil || supportsLivingPets else{return}
         value.animal=option;AppMotion.feedback(reduced)
     }
     private func pickMotion(_ option:ComponentMotionPreference){
@@ -3814,7 +3821,9 @@ private struct ComponentAppearanceSheet:View{
         let active=value.animal==option
         Button{pickAnimal(option)}label:{
             VStack(spacing:4){
-                if let finish=originalFinish,let species=option.species,
+                if let role=option.livingRole,let image=LivingPetStaticImages.image(role){
+                    Image(uiImage:image).resizable().scaledToFit().frame(height:45)
+                }else if let finish=originalFinish,let species=option.species,
                    let animal=WorkshopAnimal(rawValue:species.rawValue.capitalized),let image=CuratedPetArt.image(animal,finish:finish){
                     Image(uiImage:image).interpolation(finish == .pixel ? .none:.medium)
                         .resizable().scaledToFit().frame(height:45)
@@ -3921,10 +3930,20 @@ private struct ComponentAppearanceSheet:View{
                         Section("伙伴外观"){
                             selectorRow("动物",current:value.animal.title,type:.animal)
                             if selector == .animal{
+                                if supportsLivingPets{
+                                    Text("鲜活伙伴 · 新版静态候选").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                    LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:4),spacing:7){
+                                        ForEach(ComponentAnimalPreference.livingV2){animalTile($0)}
+                                    }.padding(.vertical,4).transition(reduced ? .identity:.opacity)
+                                    Text("主动选择新版才会替换伙伴；目前仅显示已审核静态形象，动作素材尚未完成。").font(.caption).foregroundStyle(.secondary)
+                                    Text("原版伙伴 · 兼容").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                }else if value.animal.livingRole != nil{
+                                    Text("此组件当前结构不支持新版伙伴，原始图像保留。可切换回原版选择。").font(.caption).foregroundStyle(.secondary)
+                                }
                                 LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:4),spacing:7){
-                                    ForEach(ComponentAnimalPreference.allCases){animalTile($0)}
+                                    ForEach(ComponentAnimalPreference.allCases.filter{$0.livingRole == nil}){animalTile($0)}
                                 }.padding(.vertical,4).transition(reduced ? .identity:.opacity)
-                                Text(originalFinish.map{"沿用原组件的"+$0.label+"画风，只替换已识别的内置伙伴。"} ?? "当前组件没有已识别的内置伙伴素材；选择不会覆盖自定义图像。")
+                                Text(originalFinish.map{"原版沿用组件的"+$0.label+"画风，只替换已识别的内置伙伴。"} ?? "当前组件没有已识别的内置伙伴素材；选择不会覆盖自定义图像。")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             selectorRow("动画",current:value.motion.title,type:.motion)
@@ -3933,7 +3952,7 @@ private struct ComponentAppearanceSheet:View{
                                     ForEach(ComponentMotionPreference.allCases){motionTile($0)}
                                 }.padding(.vertical,4).transition(reduced ? .identity:.opacity)
                             }
-                            Text("仅毛绒风的已验收场景播放对应动作；其他风格及未适配场景保持静态。通用注意/探察和动作预览不代表实际业务状态。").font(.caption).foregroundStyle(.secondary)
+                            Text(value.animal.livingRole != nil ? "新版动态场景尚待完整姿态验收，目前仅静态；动画设置保留。" : "仅毛绒风的已验收场景播放对应动作；其他风格及未适配场景保持静态。通用注意/探察和动作预览不代表实际业务状态。").font(.caption).foregroundStyle(.secondary)
                         }
                         if let issue{Section{Label(issue,systemImage:"exclamationmark.triangle").foregroundStyle(.orange).accessibilityIdentifier("appearance.error")}}
                     }.scrollDismissesKeyboard(.interactively)

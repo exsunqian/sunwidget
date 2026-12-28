@@ -473,6 +473,140 @@ import Foundation
                LivingPetTimelineCapabilities.living(scene:.salary,enabled:true,selection:pick(clock,.still))?.tracksStories == false &&
                LivingPetTimelineCapabilities.living(scene:.salary,enabled:true,selection:pick(clock,.still),verifiedTransientPlayback:true)?.tracksV2PackingAndCelebration == false)
 
+
+
+        // Stage three: explicit versioned choice, real approved static art,
+        // never a fixture masquerading as an approved motion asset.
+        let versionOptions:[(ComponentAnimalPreference,LivingPetRole)]=[
+            (.livingPigV2,.pig),(.livingPenguinV2,.penguin),(.livingRabbitV2,.rabbit),(.livingSheepV2,.sheep)]
+        expect("exactly four opt-in v2 choices with no legacy NativePetSpecies",
+               ComponentAnimalPreference.livingV2==versionOptions.map{$0.0} &&
+               Set(versionOptions.map{$0.1}).count==4 &&
+               versionOptions.allSatisfy{$0.0.livingRole==$0.1 && $0.0.species==nil})
+        let encoder=JSONEncoder(),decoder=JSONDecoder()
+        for original in [ComponentAnimalPreference.inherit,.pig,.penguin,.rabbit,.goat,.otter]{
+            let raw=try encoder.encode(original)
+            let restored=try decoder.decode(ComponentAnimalPreference.self,from:raw)
+            expect("existing raw identity exactly preserved: "+original.rawValue,restored==original && restored.livingRole==nil)
+            let string=try decoder.decode(String.self,from:raw)
+            expect("existing raw string unchanged",string==original.rawValue)
+        }
+        for (option,role) in versionOptions{
+            let restored=try decoder.decode(ComponentAnimalPreference.self,from:encoder.encode(option))
+            expect("new choice round-trip "+role.rawValue,restored==option && restored.livingRole==role)
+            expect("explicit v2 overrides saved legacy, explicit legacy overrides saved v2",
+                   ComponentAnimalPreference.effective(selection:option,stored:.goat)==option &&
+                   ComponentAnimalPreference.effective(selection:.otter,stored:option) == .otter &&
+                   ComponentAnimalPreference.effective(selection:.inherit,stored:option)==option)
+        }
+        expect("four distinct approved static assets, no old goat/otter/pig reused",
+               LivingPetStaticCatalog.assets.count==4 &&
+               Set(LivingPetStaticCatalog.assets.map{$0.sha256}).count==4 &&
+               LivingPetStaticCatalog.asset(role:.pig)?.subdirectory == "LivingPets/V2" &&
+               LivingPetStaticCatalog.asset(role:.sheep)?.subdirectory == "LivingPets/V2")
+        expect("wrong version never substitutes earlier static art",
+               LivingPetStaticCatalog.asset(role:.pig,version:"v1")==nil &&
+               LivingPetStaticCatalog.asset(role:.sheep,version:"unknown")==nil)
+        if CommandLine.arguments.count>1{
+            let assetsRoot=URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
+            let resources=assetsRoot.deletingLastPathComponent()
+            for role in LivingPetRole.allCases{
+                let asset=LivingPetStaticCatalog.asset(role:role)!
+                let bytes=try Data(contentsOf:resources.appendingPathComponent(asset.relativePath))
+                let checked=LivingPetStaticCatalog.data(role:role,resourceDirectory:resources)
+                expect("actual file hash and geometry match registered role "+role.rawValue,
+                       checked==bytes && LivingPetStaticCatalog.verifies(bytes,for:asset) &&
+                       asset.left>=0 && asset.top>=0 && asset.right<=asset.width && asset.bottom<=asset.height)
+                expect("broken/truncated alpha image cannot load",!LivingPetStaticCatalog.verifies(Data(bytes.prefix(24)),for:asset))
+                for another in LivingPetRole.allCases where another != role{
+                    expect("never accept another role's PNG",!LivingPetStaticCatalog.verifies(bytes,for:LivingPetStaticCatalog.asset(role:another)!))
+                }
+            }
+            let weatherDate=workAt(600)
+            let realWeather=weatherFixture("小雨",at:weatherDate)
+            for featured in FeaturedComponent.allCases{
+                let source=try BuiltinCatalog.editableDefault(featured,resourceDirectory:resources)
+                let scene:LivingPetScene=featured == .pig ? .salary:(featured == .penguin ? .countdown:.weather)
+                let base=try WidgetCompiler.compile(package:source.package,instance:source.instance,globals:[:],component:[:],
+                          revision:1,publicationID:UUID(),createdAt:clock,workProfile:profile,monthlyPay:"10000",workDate:clock)
+                expect("untouched built-in keeps original identity and old presentation",
+                       base.instanceID==source.instance.id && base.packageID==source.package.id &&
+                       LivingPetSceneEligibility.scene(for:base)==scene &&
+                       LivingPetPresentation.resolve(plan:base,selection:.inherit,at:clock)==nil)
+                for (option,role) in versionOptions{
+                    var chosen=base
+                    chosen.appearance = .init(background:"#FFF2DD",material:.system,animal:option,motion:.automatic)
+                    if scene == .weather{chosen.weatherStation = .hangzhou}
+                    let roundtrip=try WidgetCodec.decodePlan(WidgetCodec.encodePlan(chosen))
+                    expect("real encoded plan retains UUID, parameter data, city, material and version choice",
+                           roundtrip==chosen && roundtrip.instanceID==base.instanceID &&
+                           roundtrip.composition==base.composition && roundtrip.poster==base.poster &&
+                           roundtrip.appearance?.animal==option)
+                    let app=LivingPetPresentation.resolve(plan:roundtrip,selection:.inherit,at:clock,weather:realWeather,appPreview:true)
+                    let widget=LivingPetPresentation.resolve(plan:roundtrip,selection:.inherit,at:clock,weather:realWeather)
+                    expect("actual App and Widget share correct explicit role/state; no motion assets approved",
+                           app?.role==role && app?.scene==scene && app==widget &&
+                           app?.episode.asset==nil && app?.episode.playback == .fallback)
+                    switch scene{
+                    case .salary:expect("salary still uses actual configured paying work",app?.state.cue == .earning)
+                    case .countdown:expect("countdown still uses original actual schedule",app?.state.cue == .regularWork)
+                    case .weather:
+                        expect("weather still uses selected city's real source",app?.state.cue == .rain && app?.state.weatherQuality == .currentObservation)
+                        var changedCity=roundtrip
+                        changedCity.weatherStation = .init(code:"Other1",province:"测试省",city:"测试城市")
+                        expect("does not use another city's racing rain response",
+                               LivingPetPresentation.resolve(plan:changedCity,selection:.inherit,at:clock,weather:realWeather)?.state.cue == .unknownWeather)
+                    }
+                    let reduced=LivingPetPresentation.resolve(plan:roundtrip,selection:.inherit,at:clock,weather:realWeather,motion:.still,reduceMotion:true,lowPower:true)
+                    expect("motion off/low power/reduce motion preserve role identity, no fake motion",
+                           reduced?.role==role && reduced?.episode.asset==nil)
+                    expect("old choice explicit override never accidentally falls back to v2",
+                           LivingPetPresentation.resolve(plan:roundtrip,selection:.otter,at:clock,weather:realWeather)==nil)
+                    let other:ComponentAnimalPreference=option == .livingSheepV2 ? .livingPigV2:.livingSheepV2
+                    expect("desktop explicit role can override without modifying saved selection",
+                           LivingPetPresentation.resolve(plan:roundtrip,selection:other,at:clock,weather:realWeather)?.role==other.livingRole &&
+                           roundtrip.appearance?.animal==option)
+                    var state=HostState();state.packages=[source.package];state.instances=[source.instance]
+                    state.selected=source.instance.id;state.appearances=[source.instance.id:chosen.appearance!]
+                    let restored=try decoder.decode(HostState.self,from:encoder.encode(state))
+                    expect("state identity and versioned choice survive persistence decode",
+                           restored.selected==state.selected && restored.instances==state.instances &&
+                           restored.packages==state.packages && restored.appearances==state.appearances)
+                    var reverted=roundtrip;reverted.appearance?.animal = .inherit
+                    expect("switching back to inherit leaves original data/role untouched",
+                           LivingPetPresentation.resolve(plan:reverted,selection:.inherit,at:clock,weather:realWeather)==nil &&
+                           reverted.instanceID==base.instanceID && reverted.poster==base.poster && reverted.composition==base.composition)
+                }
+                if featured == .otter{
+                    expect("unconfigured weather does not turn sample or foreign weather into real weather",
+                           LivingPetPresentation.resolve(plan:base,selection:.livingSheepV2,at:clock,weather:realWeather)?.state.cue == .unknownWeather)
+                }
+                var copy=source.package;copy.id=UUID()
+                let copyRow=InstanceRecord(id:UUID(),packageID:copy.id,name:copy.name,overrides:[:],customDefinitions:[],revision:0)
+                let copyPlan=try WidgetCompiler.compile(package:copy,instance:copyRow,globals:[:],component:[:],
+                             revision:1,publicationID:UUID(),createdAt:clock)
+                expect("independent matching copy supports v2 without original IDs",
+                       LivingPetPresentation.resolve(plan:copyPlan,selection:.livingRabbitV2,at:clock)?.role == .rabbit &&
+                       copyPlan.instanceID==copyRow.id && copyPlan.instanceID != base.instanceID && copyPlan.packageID != base.packageID)
+                if featured == .pig{
+                    var pixel=copy
+                    pixel.template.composition?.modules[1].image=try Data(contentsOf:assetsRoot.appendingPathComponent("Pixel/Pig.png"))
+                    let pixelPlan=try WidgetCompiler.compile(package:pixel,instance:copyRow,globals:[:],component:[:],
+                                  revision:1,publicationID:UUID(),createdAt:clock)
+                    expect("pixel style is not silently overwritten by new plush role",
+                            LivingPetSceneEligibility.scene(for:pixelPlan)==nil &&
+                            LivingPetPresentation.resolve(plan:pixelPlan,selection:.livingSheepV2,at:clock)==nil)
+                    var custom=copy
+                    custom.template.composition?.modules[1].image=LivingPetStaticCatalog.data(role:.pig,resourceDirectory:resources)
+                    let customPlan=try WidgetCompiler.compile(package:custom,instance:copyRow,globals:[:],component:[:],
+                                   revision:1,publicationID:UUID(),createdAt:clock)
+                    expect("unrecognized user art is preserved even if a v2 role is requested",
+                           LivingPetSceneEligibility.scene(for:customPlan)==nil &&
+                           LivingPetPresentation.resolve(plan:customPlan,selection:.livingSheepV2,at:clock)==nil)
+                }
+            }
+        }
+
         print("PET STATE: \(count) PASS")
     }
 }

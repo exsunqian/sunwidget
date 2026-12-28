@@ -141,7 +141,11 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
             let next=current.weather?.recommendedRefresh(at:current.date) ?? current.date.addingTimeInterval(15*60)
             return Timeline(entries:[current],policy:.after(next))
         }
-        if let c=current.plan?.composition,c.layout == .petScene,c.modules.count==2,
+        // A v2 static selection preserves the real generic composition
+        // refresh and must not accidentally schedule a legacy pose through
+        // its intentionally nil NativePetSpecies.
+        if current.animal.livingRole == nil,
+           let c=current.plan?.composition,c.layout == .petScene,c.modules.count==2,
            let animal=NativeCompanionCatalog.choice(image:c.modules[1].image,requested:current.animal.species).motionSpecies,
            let capabilities=LivingPetTimelineCapabilities.legacy(species:animal,kind:c.modules[0].kind) {
             guard let readout=c.workReadout else{
@@ -168,7 +172,8 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
             // A public request, not an entitlement to exact-time reloads.
             return Timeline(entries:[current],policy:.after(refresh))
         }
-        if let plan=current.plan,let pet=NativePetSpecies.legacyPoster(plan.poster),pet != .otter,
+        if current.animal.livingRole == nil,
+           let plan=current.plan,let pet=NativePetSpecies.legacyPoster(plan.poster),pet != .otter,
            NativeCompanionCatalog.legacyReplacement(poster:plan.poster,requested:current.animal.species)==nil {
             let currentAction=pet.stateAction(title:plan.title,metric:plan.metric,subtitle:plan.subtitle,at:current.date,weather:nil)
             let boundaries=NativePetStateTimeline.restBoundaries(after:current.date)

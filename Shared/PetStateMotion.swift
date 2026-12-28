@@ -358,6 +358,9 @@ enum LivingPetScene:String,CaseIterable {
 // decode through NativePetSpecies; never normalize "goat" to "sheep".
 enum LivingPetRole:String,CaseIterable {
     case pig, penguin, rabbit, sheep
+    var label:String {switch self{
+    case .pig:return "小猪";case .penguin:return "企鹅";case .rabbit:return "小兔";case .sheep:return "绵羊"
+    }}
 
     init?(legacy:NativePetSpecies) {
         switch legacy{
@@ -889,5 +892,102 @@ struct LivingPetTimelineCapabilities:Equatable {
         guard enabled,scene != .weather else{return nil}
         return .init(tracksRest:true,tracksAnticipation:scene == .countdown,tracksV2PackingAndCelebration:verifiedTransientPlayback && selection?.playback.isAnimated == true,
                      tracksStories:selection?.rotationEnabled == true)
+    }
+}
+
+
+// MARK: - Explicit v2 selection and checked bundled static assets
+
+// These four approved references are complete transparent stills, not
+// complete episode furniture scenes, animated clips or a native font pack.
+struct LivingPetStaticAsset:Equatable {
+    let role:LivingPetRole
+    let version:String,name:String,subdirectory:String,sha256:String
+    let width:Int,height:Int,left:Int,top:Int,right:Int,bottom:Int
+    var relativePath:String{subdirectory+"/"+name+".png"}
+}
+enum LivingPetStaticCatalog {
+    static let version="v2"
+    static let assets:[LivingPetStaticAsset]=[
+        .init(role:.pig,version:version,name:"Pig",subdirectory:"LivingPets/V2",
+              sha256:"47fe31dfd0d4f49cdda69df4af0abfe963e4b021fd4b036e7881511ae0db9d73",
+              width:384,height:384,left:21,top:55,right:369,bottom:348),
+        .init(role:.penguin,version:version,name:"Penguin",subdirectory:"AnimalAssets/Plush",
+              sha256:"01e331fcf3fb7ad429cc7d654ffe82aa84321720fd09b597eea4a50415558b41",
+              width:384,height:384,left:70,top:19,right:313,bottom:347),
+        .init(role:.rabbit,version:version,name:"Rabbit",subdirectory:"AnimalAssets/Plush",
+              sha256:"d90a255366344e5f5a595806b5607c246008bf7224ab4fc3d8db35834c43fd41",
+              width:384,height:384,left:49,top:9,right:334,bottom:349),
+        .init(role:.sheep,version:version,name:"Sheep",subdirectory:"LivingPets/V2",
+              sha256:"62c88d579b672c03838db6d4475d250ea496f50b75182e0001fde467d6501646",
+              width:460,height:410,left:45,top:31,right:414,bottom:382)
+    ]
+    static func asset(role:LivingPetRole,version:String=LivingPetStaticCatalog.version)->LivingPetStaticAsset?{
+        assets.first{$0.role==role && $0.version==version}
+    }
+    static func verifies(_ bytes:Data,for asset:LivingPetStaticAsset)->Bool{
+        // Descriptor must actually be the trusted catalog row; callers
+        // cannot manufacture their own approved role using arbitrary bytes.
+        guard let registered=Self.asset(role:asset.role,version:asset.version),asset==registered,
+              bytes.starts(with:[137,80,78,71,13,10,26,10]),bytes.count<=HostLimits.imageBytes,
+              WidgetCodec.sha256(bytes)==asset.sha256,
+              let pixels=try? SchemaValidator.image(bytes),pixels==asset.width*asset.height else{return false}
+        return true
+    }
+    static func data(role:LivingPetRole,version:String=LivingPetStaticCatalog.version,bundle:Bundle = .main,resourceDirectory:URL?=nil)->Data?{
+        guard let asset=Self.asset(role:role,version:version) else{return nil}
+        let url=resourceDirectory?.appendingPathComponent(asset.relativePath)
+            ?? bundle.url(forResource:asset.name,withExtension:"png",subdirectory:asset.subdirectory)
+        guard let url,let bytes=try? AtomicFiles.read(url,maxBytes:HostLimits.imageBytes),
+              verifies(bytes,for:asset) else{return nil}
+        return bytes
+    }
+}
+
+enum LivingPetSceneEligibility {
+    // New roles are explicit within the three known, compatible templates
+    // and their matching copies; never replace arbitrary custom imagery or
+    // an intentionally pixel/anime style with a plush v2 role.
+    static func scene(for plan:RenderPlan)->LivingPetScene? {
+        if plan.kind == .composition,let c=plan.composition,c.layout == .petScene,c.modules.count==2,
+           NativeCompanionCatalog.identify(c.modules[1].image)?.finish == .plush {
+            if c.modules[0].kind == .earnedToday{return .salary}
+            if c.modules[0].kind == .offDutyCountdown{return .countdown}
+        }
+        if plan.kind == .metric,NativePetSpecies.legacyPoster(plan.poster) == .otter{return .weather}
+        return nil
+    }
+}
+
+struct LivingPetPresentation:Equatable {
+    let role:LivingPetRole,scene:LivingPetScene,state:LivingPetSceneState
+    let episode:LivingPetEpisodeSelection
+    // Renderer uses this identity for the verified complete static image;
+    // missing image means a neutral placeholder, not the old character.
+    static func resolve(plan:RenderPlan,selection:ComponentAnimalPreference,at date:Date,weather:WeatherReadout?=nil,
+                        motion:DesktopPetMotion = .automatic,visualAllowed:Bool=true,
+                        reduceMotion:Bool=false,lowPower:Bool=false,appPreview:Bool=false)->Self?{
+        let choice=ComponentAnimalPreference.effective(selection:selection,stored:plan.appearance?.animal)
+        guard let role=choice.livingRole,let scene=LivingPetSceneEligibility.scene(for:plan) else{return nil}
+        let state:LivingPetSceneState
+        switch scene{
+        case .salary,.countdown:
+            guard let work=LivingPetSceneState.work(kind:scene == .salary ? .earnedToday:.offDutyCountdown,
+                                                    readout:plan.composition?.workReadout,at:date) else{return nil}
+            state=work
+        case .weather:
+            // Unconfigured weather or a racing response for the previous
+            // city never implies a condition for the selected location.
+            let matching=plan.weatherStation.flatMap{station in
+                weather.flatMap{$0.station.code == station.code ? $0:nil}
+            }
+            state=LivingPetSceneState.weather(matching,at:date)
+        }
+        // No episode motion assets are approved yet. Static character rows
+        // are separate from episode approval, and cannot masquerade as clips.
+        let episode=LivingPetBehaviorResolver.episode(role:role,state:state,componentID:plan.instanceID,at:date,
+                        availability:.pending,requested:motion,visualAllowed:visualAllowed,reduceMotion:reduceMotion,
+                        lowPower:lowPower,appPreview:appPreview)
+        return .init(role:role,scene:scene,state:state,episode:episode)
     }
 }

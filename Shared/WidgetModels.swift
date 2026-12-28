@@ -265,9 +265,25 @@ enum ComponentMaterialPreference:String,Codable,CaseIterable,Identifiable,Sendab
 }
 enum ComponentAnimalPreference:String,Codable,CaseIterable,Identifiable,Sendable{
     case inherit,rat,ox,tiger,rabbit,dragon,snake,horse,goat,monkey,rooster,dog,pig,penguin,otter
+    // Versioned opt-in values. Never reinterpret any existing raw value,
+    // particularly goat/otter or the original slot-backed pig.
+    case livingPigV2,livingPenguinV2,livingRabbitV2,livingSheepV2
     var id:String{rawValue}
-    var title:String{species?.label ?? "沿用组件"}
+    var title:String{livingRole.map{"鲜活 · "+$0.label+"（静态）"} ?? species?.label ?? "沿用组件"}
     var species:NativePetSpecies?{NativePetSpecies(rawValue:rawValue)}
+    var livingRole:LivingPetRole? {
+        switch self {
+        case .livingPigV2:return .pig
+        case .livingPenguinV2:return .penguin
+        case .livingRabbitV2:return .rabbit
+        case .livingSheepV2:return .sheep
+        default:return nil
+        }
+    }
+    static let livingV2:[Self]=[.livingPigV2,.livingPenguinV2,.livingRabbitV2,.livingSheepV2]
+    static func effective(selection:Self,stored:Self?)->Self {
+        selection == .inherit ? (stored ?? .inherit):selection
+    }
 }
 enum ComponentMotionPreference:String,Codable,CaseIterable,Identifiable,Sendable {
     case automatic,still,preview,attentionPreview

@@ -17,3 +17,5 @@ Only after explicit permission to install this isolated experimental app, compar
 
 ## Reproduce offline font data
 Run make-sheep-native-lab.py from this folder with the repository root and a new output folder outside the checkout. The generation needs Pillow/NumPy/SciPy and RAQM. make-native-rain-xcode-lab.py produces a new separate source folder using that lab output. This committed project includes the exact selected four verified assets and is ready for separate Apple SDK testing; no production build phases change.
+
+Grok #17 found the Widget protocol requires init(); the explicit default initializer and parameterized initializer now coexist. All four variants are still explicitly instantiated. Rebuild before any CoreText or device claims.

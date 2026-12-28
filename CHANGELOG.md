@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-28 · 隔离字体实验编译修复（非发布）
+
+- Grok #17 实际 Xcode 27.2 构建 exit65：Widget协议要求无参数 init()。仅补充独立实验 RainLabWidget 的默认 init 与明确 variant init，生成器同步；A/B/C/D仍为四个指定kind，不改字体、资源、正式工程或业务代码。待重新真实编译与 CoreText 检验。
+
 ## 2026-12-28 · 隔离高清桌面字体实验（非发布）
 
 - 独立实验项目 Prototypes/NativeRainFontLab：对160完整色帧、320透明全PNG、320透明dupe和160+320透明多strike作同一真实羊雨场景ABCD对照。固定普通底板与连续雨20槽采用原批准12姿态；实验资源不进入生产App/Widget目标。

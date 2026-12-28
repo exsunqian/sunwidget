@@ -217,6 +217,8 @@ struct RainLabView:View{
 }
 struct RainLabWidget:Widget{
  let variant:LabVariant
+ init(){self.variant = .a}
+ init(variant:LabVariant){self.variant=variant}
  var body:some WidgetConfiguration{
   StaticConfiguration(kind:variant.kind,provider:RainLabProvider()){RainLabView(variant:variant,entry:$0)}
    .configurationDisplayName(Text(verbatim:variant.title)).description(Text(verbatim:"Independent public rain font lab — not SunWidget"))

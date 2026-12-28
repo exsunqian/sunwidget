@@ -696,7 +696,15 @@ struct LivingPetEpisodeAssetKey:Hashable {
 struct LivingPetEpisodeAvailability {
     let approvedStill:Set<LivingPetEpisodeAssetKey>
     let motionReady:Set<LivingPetEpisodeAssetKey>
+    let oneShotOnly:Set<LivingPetEpisodeAssetKey>
+    init(approvedStill:Set<LivingPetEpisodeAssetKey>,motionReady:Set<LivingPetEpisodeAssetKey>,
+         oneShotOnly:Set<LivingPetEpisodeAssetKey>=[]){
+        self.approvedStill=approvedStill;self.motionReady=motionReady;self.oneShotOnly=oneShotOnly
+    }
     static let pending=Self(approvedStill:[],motionReady:[])
+    func oneShotKeys(role:LivingPetRole,version:String)->Set<LivingPetEpisodeID>{
+        Set(oneShotOnly.intersection(approvedStill).filter{$0.role==role && $0.artVersion==version && $0.sceneMatched}.map{$0.episode})
+    }
     func stillKeys(role:LivingPetRole,version:String)->Set<LivingPetEpisodeID> {
         Set(approvedStill.filter{$0.role==role && $0.artVersion==version && $0.sceneMatched}.map{$0.episode})
     }
@@ -828,7 +836,8 @@ extension LivingPetBehaviorResolver {
         // due to system scheduling. Do not enable a short start/finish story
         // on the desktop until the actual player can finish it without
         // replaying. App foreground playback has its own real clock.
-        let transient:Set<LivingPetEpisodeID>=[.collectCoin,.shiftCelebrate,.anticipatePack,.sleepYawn,.sleepCovers]
+        let fixedOneShot:Set<LivingPetEpisodeID>=[.collectCoin,.shiftCelebrate,.anticipatePack,.sleepYawn,.sleepCovers]
+        let transient=fixedOneShot.union(availability.oneShotKeys(role:role,version:artVersion))
         if !appPreview && !verifiedTransientPlayback {
             pool=pool.filter{!transient.contains($0)}
         }
@@ -842,10 +851,12 @@ extension LivingPetBehaviorResolver {
         }
         let ready=useful(pool.filter{motion.contains($0)})
         var eligible=ready.isEmpty ? useful(pool.filter{stills.contains($0)}):ready
-        // The correct approved salary still is useful even before one-shot
-        // timing is proven; don't fall through to a hole-backed v1 animal.
-        if eligible.isEmpty && scenePool.contains(.collectCoin) && stills.contains(.collectCoin){
-            eligible=[.collectCoin]
+        // A matching approved still can represent a reviewed one-shot
+        // shelter/arrival or coin pose before native timing is proven.
+        // Do not preserve a transient departure/bedtime gesture as a
+        // long-lived desktop pose just because its short window was missed.
+        if eligible.isEmpty {
+            eligible=useful(scenePool.filter{stills.contains($0) && (!fixedOneShot.contains($0) || $0 == .collectCoin)})
         }
         let fallback=LivingPetManifest.entry(role:role,state:state).stillFallback
         guard let selected=LivingPetEpisodeClock.choose(eligible,componentID:componentID,state:state,at:date) else{
@@ -1048,9 +1059,9 @@ struct LivingPetEpisodeRecord:Codable,Equatable {
 
     var key:LivingPetEpisodeAssetKey? {
         guard artVersion==LivingPetStaticCatalog.version,
-              let role=LivingPetRole(rawValue:role),
-              let context=LivingPetEpisodeContext(rawValue:context),
-              let episode=LivingPetEpisodeID(rawValue:episode) else{return nil}
+              let role=LivingPetRole(rawValue:self.role),
+              let context=LivingPetEpisodeContext(rawValue:self.context),
+              let episode=LivingPetEpisodeID(rawValue:self.episode) else{return nil}
         let result=LivingPetEpisodeAssetKey(role:role,artVersion:artVersion,episode:episode,context:context)
         return result.sceneMatched ? result:nil
     }
@@ -1084,7 +1095,10 @@ struct LivingPetEpisodeRecord:Codable,Equatable {
               anchors.contains(where:{$0.id=="support"}),
               (6...60).contains(frames.count),frames.indices.contains(stillIndex) else{return false}
         let single:Set<LivingPetEpisodeID>=[.collectCoin,.shiftCelebrate,.anticipatePack,.sleepYawn,.sleepCovers]
-        guard (mode == .oneShotThenStill)==single.contains(key.episode) else{return false}
+        // Some stories (e.g. walking to shelter) are naturally one-shot
+        // too; do not force them into an artificial rewind. These five
+        // intrinsically transient episodes must never be registered as loops.
+        guard !single.contains(key.episode) || mode == .oneShotThenStill else{return false}
         for (index,frame) in frames.enumerated(){
             guard frame.poseID==String(format:"pose%03d",index),(20...1500).contains(frame.durationMS),
                   Self.digest(frame.ordinarySHA),Self.digest(frame.foregroundSHA),
@@ -1233,7 +1247,8 @@ struct LivingPetEpisodeAssetCatalog {
             case .widget:return nativeAllowed && clip.record.permitsNative(material)
             }
         }.map{$0.key})
-        return .init(approvedStill:stills,motionReady:motion)
+        let singles=Set(clips.values.filter{$0.record.mode == .oneShotThenStill}.map{$0.key})
+        return .init(approvedStill:stills,motionReady:motion,oneShotOnly:singles)
     }
 }
 

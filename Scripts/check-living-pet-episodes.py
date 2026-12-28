@@ -84,6 +84,7 @@ def rgba_png(data, side):
     left=top=side
     right=bottom=0
     opaque=0
+    pixels=hashlib.sha256()
     for y in range(side):
         f=plain[y*(stride+1)]
         row=bytearray(plain[y*(stride+1)+1:(y+1)*(stride+1)])
@@ -99,13 +100,17 @@ def rgba_png(data, side):
                 p=l+u-ul; ds=(abs(p-l),abs(p-u),abs(p-ul));v=(l,u,ul)[ds.index(min(ds))]
             else:v=0
             row[j]=(row[j]+v)&255
+        canonical=bytearray(row)
         for x,a in enumerate(row[3::4]):
+            if not a:
+                canonical[x*4:x*4+3]=b"\x00\x00\x00"
             if a:
                 left=min(left,x);top=min(top,y);right=max(right,x+1);bottom=max(bottom,y+1)
             if a==255:opaque+=1
+        pixels.update(canonical)
         prev=row
     require(right>left and bottom>top,"nonempty image")
-    return (left,top,right,bottom),opaque
+    return (left,top,right,bottom),opaque,pixels.hexdigest()
 
 
 def postscript_names(table):
@@ -167,6 +172,7 @@ def validate(root, fixture=False):
     expected={manifest}
     seen_keys=set()
     seen_hashes=set()
+    seen_visual=set()
     for r in d["episodes"]:
         required="role artVersion context episode mode approvalID poseReviewID spaceReviewID canvas left top right bottom anchors frames stillIndex"
         keys(r,required+(" native" if "native" in r else ""))
@@ -175,7 +181,7 @@ def validate(root, fixture=False):
         require(k not in seen_keys,"duplicate key");seen_keys.add(k)
         review=[r[x] for x in ("approvalID","poseReviewID","spaceReviewID")]
         require(all(identity(x) for x in review) and (fixture or not any(x.lower().startswith("fixture-") for x in review)), "approval/visual/complete spatial review records")
-        require(r["mode"]==("oneShotThenStill" if r["episode"] in SINGLE else "loop"),"clip mode")
+        require(r["mode"] in ("oneShotThenStill","loop") and (r["episode"] not in SINGLE or r["mode"]=="oneShotThenStill"),"clip mode")
         side=r["canvas"]
         require(type(side) is int and 160<=side<=512,"bounded canvas")
         box=tuple(r[x] for x in ("left","top","right","bottom"))
@@ -207,7 +213,9 @@ def validate(root, fixture=False):
                 h=f[surf+"SHA"]
                 require(digest(h) and sha(raw)==h and h not in seen_hashes,"unique exact reviewed frame, no same-image cross-domain reuse/hold")
                 seen_hashes.add(h)
-                bbox,opaque=rgba_png(raw,side)
+                bbox,opaque,visual=rgba_png(raw,side)
+                require(visual not in seen_visual,"duplicate decoded visual frame (recompression/transparent RGB is not independent motion)")
+                seen_visual.add(visual)
                 if surf=="foreground":
                     require(opaque<side*side and l<=bbox[0] and t<=bbox[1] and bbox[2]<=rr and bbox[3]<=b,"transparent full foreground containment")
                     union=[min(union[0],bbox[0]),min(union[1],bbox[1]),max(union[2],bbox[2]),max(union[3],bbox[3])]
@@ -302,6 +310,12 @@ def make_fixture(root):
     bad_native=root/"bad-native"
     shutil.copytree(native_dir,bad_native)
     (bad_native/"v2/rabbit/weather/rainShelter/foreground.ttf").write_bytes(b"invalid")
+    optional_single=root/"optional-single"
+    shutil.copytree(valid,optional_single)
+    optional_rows=copy.deepcopy(records)
+    optional_rows[0]["mode"]="oneShotThenStill"
+    write(optional_single,optional_rows)
+    require(validate(optional_single,fixture=True)==3,"optional shelter one-shot allowed")
     tampered=root/"tampered"
     shutil.copytree(valid,tampered)
     (tampered/"v2/rabbit/weather/rainShelter/frames/000-ordinary.png").write_bytes(b"invalid")

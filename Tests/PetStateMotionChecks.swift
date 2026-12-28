@@ -668,6 +668,12 @@ import Foundation
                        syntheticNative.availability(backend:.widget,material:.ordinary,nativeAllowed:false).motionReady.isEmpty)
                 expect("native fixture cannot be admitted as shipped proof",
                        LivingPetEpisodeAssetCatalog.load(root:fixture.appendingPathComponent("native-valid")).count==0)
+                let optionalSingle=LivingPetEpisodeAssetCatalog.load(root:fixture.appendingPathComponent("optional-single"),allowFixture:true)
+                expect("optional shelter/arrival can be reviewed as natural one-shot, never forced to loop",
+                       optionalSingle.count==3 &&
+                       optionalSingle.clip(for:rainKey)?.record.mode == .oneShotThenStill &&
+                       optionalSingle.availability(backend:.app,material:.ordinary).oneShotOnly.contains(rainKey) &&
+                       optionalSingle.availability(backend:.widget,material:.ordinary).motionReady.isEmpty)
                 let actualWeather=weatherFixture("小雨",at:clock)
                 let weatherSource=try BuiltinCatalog.editableDefault(.otter,resourceDirectory:resources)
                 var realPlan=try WidgetCompiler.compile(package:weatherSource.package,instance:weatherSource.instance,
@@ -687,6 +693,13 @@ import Foundation
                        unsupportedNative?.episode.asset==rainKey && unsupportedNative?.episode.playback == .still &&
                        allowedNative?.episode.asset==rainKey && allowedNative?.episode.playback == .motion &&
                        deniedRefract?.episode.asset==rainKey && deniedRefract?.episode.playback == .still)
+                let appShelter=LivingPetPresentation.resolve(plan:realPlan,selection:.inherit,at:clock,weather:actualWeather,
+                              appPreview:true,availability:optionalSingle.availability(backend:.app,material:.ordinary))
+                let deskShelter=LivingPetPresentation.resolve(plan:realPlan,selection:.inherit,at:clock,weather:actualWeather,
+                              availability:optionalSingle.availability(backend:.widget,material:.ordinary))
+                expect("actual optional one-shot entry uses App stop mode and exact desktop still",
+                       appShelter?.episode.asset==rainKey && appShelter?.episode.playback == .oneShotThenStill &&
+                       deskShelter?.episode.asset==rainKey && deskShelter?.episode.playback == .still)
                 for preview in [false,true] {
                     let quiet=LivingPetPresentation.resolve(plan:realPlan,selection:.inherit,at:clock,weather:actualWeather,
                               motion:.still,lowPower:true,appPreview:preview,availability:appReady)

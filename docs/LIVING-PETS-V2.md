@@ -105,14 +105,16 @@ LivingPetPresentation 同一函数读取真实 RenderPlan 与桌面有效选择�
 
 ### 独立剧集包
 
-每条登记具备 role、artVersion（v2）、context（salary/countdown/weather/sharedWorkState/neutralFallback）、episode、mode、approvalID/poseReviewID/spaceReviewID（非个人数据的审核证据标识）。完整角色和家具/道具空间必须审核后才登记。文件位置完全由这些已知值和帧序号推导，示例 v2/rabbit/weather/rainShelter/frames/000-ordinary.png 和 000-foreground.png。禁止从任意URL或自定义JSON导入可执行素材。每个独立pose有确定poseID、同一真实动作的普通完整空间与玻璃透明前景 PNG 各自SHA、同一正方画布、持帧时长；不可把同文件复制、重命名或通过重复帧冒充独立动作。灯/雨/币道具同步完整序列，接触锚点（至少support）和统一alpha包络须登记，场景域不得串用旧动作。上下限：每剧6–60独立帧，160–512px正方RGBA，20–1500ms每帧、300–15000ms总时长，单PNG512KiB，单剧PNG合计24MiB，两材质文件各自独立，Font文件限4MiB每面。App按需逐帧校验/解码+有限缓存，不常驻全帧图像；原生家族使用已检查文件。资源脚本检查CRC、PNG类型、透明包络、完整空间不缺失、锚点、全部哈希、唯一身份、预期文件集合；真正视觉与接触语义仍须人工/独立逐帧检查，摘要不是图像审美审核。坏条目/重复主剧情不会注册；其他无冲突的合格条目可独立使用。
+每条登记具备 role、artVersion（v2）、context（salary/countdown/weather/sharedWorkState/neutralFallback）、episode、mode、approvalID/poseReviewID/spaceReviewID（非个人数据的审核证据标识）。完整角色和家具/道具空间必须审核后才登记。文件位置完全由这些已知值和帧序号推导，示例 v2/rabbit/weather/rainShelter/frames/000-ordinary.png 和 000-foreground.png。禁止从任意URL或自定义JSON导入可执行素材。每个独立pose有确定poseID、同一真实动作的普通完整空间与玻璃透明前景 PNG 各自SHA、同一正方画布、持帧时长；不可把同文件复制、重命名或通过重复帧冒充独立动作。灯/雨/币道具同步完整序列，接触锚点（至少support）和统一alpha包络须登记，场景域不得串用旧动作。上下限：每剧6–60独立帧，160–512px正方RGBA，20–1500ms每帧、300–15000ms总时长，单PNG512KiB，单剧PNG合计24MiB，两材质文件各自独立，Font文件限4MiB每面。App按需逐帧校验/解码+有限缓存，不常驻全帧图像；原生家族使用已检查文件。资源脚本检查CRC、PNG类型、透明包络、完整空间不缺失、锚点、全部哈希及解码RGBA去透明RGB后的视觉哈希（重压缩不算独立姿态）、唯一身份、预期文件集合；真正视觉与接触语义仍须人工/独立逐帧检查，摘要不是图像审美审核。坏条目/重复主剧情不会注册；其他无冲突的合格条目可独立使用。
 
 ### 两端真正的播放路线（能力分离）
 
-- **App**：经审核的普通/前景完整PNG序列由App内 TimelineView animation 按真实毫秒帧表选择。约30Hz是App显示机会，不代表30个独立姿态/秒。单次收币、收拾、庆祝、哈欠、钻被等严格oneShotThenStill，按当前剧情身份保持稳定起点、播放完一轮停末帧，而不是每次SwiftUI重绘重新投币；切换普通/玻璃不重置同一剧情。天气剧情轮换的低频App调度只在多合格故事时开启；首次人工打开预览可演示单次动作，并不表示主人实际正在活动。
+- **App**：经审核的普通/前景完整PNG序列由App内 TimelineView animation 按真实毫秒帧表选择。约30Hz是App显示机会，不代表30个独立姿态/秒。单次收币、收拾、庆祝、哈欠、钻被等必须oneShotThenStill，避雨躲檐/找背风处等完整空间过渡经批准也可登记oneShotThenStill（不能为了循环瞬移回原位），按组件UUID＋当前剧情身份保持稳定起点、播放完一轮停末帧，而不是每次SwiftUI重绘重新投币；切换普通/玻璃不重置同一剧情。天气剧情轮换的低频App调度只在多合格故事时开启；首次人工打开预览可演示单次动作，并不表示主人实际正在活动。
 - **WidgetKit**：不使用App的逐帧TimelineView，不启动后台timer。只有在对应场景拥有实际设备逐材质验证记录的原生loop，才走现有系统stopwatch色彩字形通路。当前仅接受已证的160px/2秒/20个100ms时槽结构；每个sbix内嵌PNG必须与该剧情完整帧自身SHA完全相同，GSUB、cmap、hmtx、hhea、maxp、unitsPerEm、PS名称和字体SHA校验通过；普通/前景独立字体，按实际ordinary/clear/refractive证据分别开放。折射仍使用已证的白alpha mask。更高分辨率App场景可先使用无native的原画序列，避免误称同源字体通过。字体注册不成功/缺材质证据则显示同剧情批准静帧；没有剧情资源显示已批准同角色基础静态。单次剧情在桌面一律不循环（只显示批准静帧或其他同态合格普通剧情），等真实设备证明能自然停止才另外改。原有2秒系统clock格式不是60FPS或任意实时动画；实际桌面帧率和时段仍须录屏验证。
 - App/Widget以不同实际可播放集合调用同一个typed state/episode resolver；同组件、场景和剧情有稳定时间桶和原生相位，不偏移工资、倒计时或天气。减少动态、低功耗、静态配置回匹配的静帧；只拥有真实原生资产且可用时才加有限故事候选边界，已选班次和工资更新优先。天气沿原来约45分钟及实况边界刷新，未知/较早实况不造假。当前空清单时V2仍为阶段三静态路径，不添加任何新动态刷新。
 
 ### 隔离验证
 
 Scripts/check-living-pet-episodes.py 同时审查生产文件和可选临时fixture，后者是合成RGBA色块、用于测试的同格式原生字体骨架及全新色块sbix，并非任何真实动物动作，也不进入App/Widget目标。独立PET STATE测试读取实际临时有效/篡改/重复/错误域/坏字体数据，测试真实入口选择、帧边界、末帧停止、直观素材隔离、App/Widget和不同材质可用性；生产默认明确拒绝fixture证据标识。需按最新候选执行脚本、真实Xcode编译，后续待合格剧情包逐项验收及真机27.3，不能从fixture推断实际视觉/原生循环已通过。
+
+扩库边界：当前生产episode为空，运行期全量清单逐文件验真成本很小；扩到大批剧情之前需按当前角色/状态延迟验证加载，并保持构建期资源全校验、运行期有界和同一审批契约。系统将普通kind着色/透明化时选已批准透明前景静态而不是烘死的普通房间；此非原生玻璃材质效果新增实测。可选单次剧情的播放模式直接受资产清单约束，App可以按单次结束而桌面仍匹配静态。

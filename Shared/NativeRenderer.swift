@@ -797,7 +797,7 @@ private struct LivingPetSceneForeground:View {
             !ProcessInfo.processInfo.isLowPowerModeEnabled
         if play && mode == .appPreview {
             LivingPetAppEpisodeView(clip:clip,presentation:presentation,surface:surface,width:width,height:height,still:still)
-                .id(clip.key.path+"|"+String(presentation.storyBucket))
+                .id(presentation.componentID.uuidString+"|"+clip.key.path+"|"+String(presentation.storyBucket))
         }else if play && mode == .widget && presentation.episode.playback == .motion &&
                   renderingMode == .fullColor && clip.record.permitsNative(material) &&
                   NativeMotionFonts.readyLiving(clip,surface:surface),let font=clip.record.native?.font(surface) {
@@ -822,7 +822,10 @@ private struct LivingPetSceneForeground:View {
     var body:some View{
         let margin=max(3,min(width,height)*0.035)
         let w=max(1,width-2*margin),h=max(1,height-bottomInset-margin)
-        let surface=LivingPetEpisodeSurface.forMaterial(material)
+        // System-accented/tinted ordinary widgets must not paint a baked
+        // full-color room; use the paired transparent approved still.
+        let surface:LivingPetEpisodeSurface=mode == .widget && renderingMode != .fullColor
+            ? .foreground:LivingPetEpisodeSurface.forMaterial(material)
         let selected=clip
         let episodeStill=selected.flatMap{LivingPetEpisodeImages.image(clip:$0,index:$0.record.stillIndex,surface:surface)}
         let checked=LivingPetStaticImages.image(presentation.role)

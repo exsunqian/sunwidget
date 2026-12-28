@@ -619,12 +619,44 @@ import Foundation
             let rabbitReading=LivingPetEpisodeAssetKey(role:.rabbit,artVersion:"v2",episode:.workDocuments)
             let sheepRain=LivingPetEpisodeAssetKey(role:.sheep,artVersion:"v2",episode:.rainListen)
             let pigCoin=LivingPetEpisodeAssetKey(role:.pig,artVersion:"v2",episode:.collectCoin)
-            let productionKeys:Set<LivingPetEpisodeAssetKey>=[pigOffice,penguinGaming,rabbitReading,sheepRain,pigCoin]
+            let rabbitRain=LivingPetEpisodeAssetKey(role:.rabbit,artVersion:"v2",episode:.rainListen)
+            let rabbitSleep=LivingPetEpisodeAssetKey(role:.rabbit,artVersion:"v2",episode:.sleepDeep)
+            let productionKeys:Set<LivingPetEpisodeAssetKey>=[pigOffice,penguinGaming,rabbitReading,sheepRain,pigCoin,rabbitRain,rabbitSleep]
             let produced=shipped.availability(backend:.app,material:.ordinary)
-            expect("production contains precisely five reviewed scene episodes",
-                   shipped.count==5 && shipped.rejected==0 &&
+            expect("production contains precisely seven reviewed scene episodes",
+                   shipped.count==7 && shipped.rejected==0 &&
                    produced.motionReady==productionKeys && produced.approvedStill==productionKeys &&
                    produced.oneShotOnly==Set([pigCoin]))
+            if CommandLine.arguments.count > 3 {
+                let widgetRoot=URL(fileURLWithPath:CommandLine.arguments[3],isDirectory:true)
+                let compact=LivingPetEpisodeAssetCatalog.load(root:widgetRoot,verifyFor:.widget)
+                expect("projected widget retains all approved still identity",
+                       compact.count==shipped.count && compact.rejected==0 &&
+                       compact.availability(backend:.widget,material:.ordinary).approvedStill==productionKeys)
+                for key in productionKeys {
+                    guard let a=shipped.clip(for:key),let w=compact.clip(for:key) else{fatalError("missing projected episode")}
+                    let n=w.record.stillIndex
+                    expect("projection preserves exact complete metadata",a.record==w.record)
+                    for surface in LivingPetEpisodeSurface.allCases {
+                        expect("projection still bytes equal app",a.png(index:n,surface:surface) != nil && a.png(index:n,surface:surface)==w.png(index:n,surface:surface))
+                        if w.record.native == nil {
+                            let i=w.record.frames.indices.first{$0 != n}!
+                            expect("non-native projection cannot expose motion frames",
+                                   !w.verifiedAllFrames && w.png(index:i,surface:surface)==nil &&
+                                   !FileManager.default.fileExists(atPath:w.directory.appendingPathComponent(w.record.frameFile(i,surface:surface)!).path))
+                            expect("only still verification cannot claim App playback",
+                                   !compact.availability(backend:.app,material:.ordinary).motionReady.contains(key))
+                        } else {
+                            expect("native projection retains true frame and font proofs",w.verifiedAllFrames &&
+                                   w.fontURL(surface) != nil && w.record.frames.indices.allSatisfy{w.png(index:$0,surface:surface)==a.png(index:$0,surface:surface)})
+                        }
+                    }
+                }
+                let widgetResources=widgetRoot.deletingLastPathComponent().deletingLastPathComponent()
+                expect("new true-pig and sheep stills present in extension projection",
+                       LivingPetStaticCatalog.data(role:.pig,resourceDirectory:widgetResources) != nil &&
+                       LivingPetStaticCatalog.data(role:.sheep,resourceDirectory:widgetResources) != nil)
+            }
             let materials:[DesktopMaterial]=[.ordinary,.clear,.refractive]
             for material in materials{
                 let desktop=shipped.availability(backend:.widget,material:material)
@@ -637,12 +669,29 @@ import Foundation
                    sheepSlots?.frames.count==20 && sheepSlots?.authoredPoseCount==12 &&
                    sheepSlots?.frames.compactMap{$0.sourcePoseID}==sourceMap &&
                    sheepSlots?.durationMS==2000 && sheepSlots?.native==nil)
+            let rabbitSlots=shipped.clip(for:rabbitRain)!.record
+            let rabbitSourceMap=[0,0,1,2,3,4,5,6,7,8,8,9,10,11,11,12,13,14,15,15].map{String(format:"pose%03d",$0)}
+            expect("rabbit rain has independent 16 animal poses, 20 continuous weather slots",
+                   rabbitSlots.authoredPoseCount==16 && rabbitSlots.frames.count==20 && rabbitSlots.durationMS==2000 &&
+                   rabbitSlots.frames.compactMap{$0.sourcePoseID}==rabbitSourceMap && rabbitSlots.native==nil &&
+                   LivingPetEpisodeFrameClock.frameIndex(record:rabbitSlots,elapsed:1.999)==19 &&
+                   LivingPetEpisodeFrameClock.frameIndex(record:rabbitSlots,elapsed:2.0)==0)
+            let sleep=shipped.clip(for:rabbitSleep)!.record
+            expect("rabbit sleep uses nine reviewed closed-eye poses and an independent three-second timing loop",
+                   sleep.authoredPoseCount==9 && sleep.frames.count==9 && sleep.durationMS==3000 &&
+                   sleep.mode == .loop && sleep.native==nil &&
+                   LivingPetEpisodeFrameClock.frameIndex(record:sleep,elapsed:2.999)==8 &&
+                   LivingPetEpisodeFrameClock.frameIndex(record:sleep,elapsed:3.0)==0)
+            expect("sleep is eligible for real deep-night rest but not working or weather night",
+                   LivingPetBehaviorResolver.episode(role:.rabbit,state:deepNight,componentID:identifier,at:clock,availability:produced,appPreview:true).asset==rabbitSleep &&
+                   LivingPetBehaviorResolver.episode(role:.rabbit,state:workNow,componentID:identifier,at:clock,availability:produced,appPreview:true).asset != rabbitSleep &&
+                   LivingPetBehaviorResolver.episode(role:.rabbit,state:weatherStates[5],componentID:identifier,at:clock,availability:produced,appPreview:true).asset != rabbitSleep)
             expect("genuine independent pose counts for other roles",
                    shipped.clip(for:pigOffice)?.record.authoredPoseCount==12 &&
                    shipped.clip(for:penguinGaming)?.record.authoredPoseCount==12 &&
                    shipped.clip(for:rabbitReading)?.record.authoredPoseCount==20)
             for (role,sceneState,key) in [(LivingPetRole.pig,workNow,pigOffice),(.rabbit,workNow,rabbitReading),
-                                        (.penguin,cHome,penguinGaming),(.sheep,weatherStates[2],sheepRain)]{
+                                        (.penguin,cHome,penguinGaming),(.sheep,weatherStates[2],sheepRain),(.rabbit,weatherStates[2],rabbitRain),(.rabbit,deepNight,rabbitSleep)]{
                 let appChoice=LivingPetBehaviorResolver.episode(role:role,state:sceneState,componentID:identifier,
                     at:clock,availability:produced,appPreview:true)
                 let quietChoice=LivingPetBehaviorResolver.episode(role:role,state:sceneState,componentID:identifier,
@@ -683,7 +732,11 @@ import Foundation
                        rainSlots.count==1 && rainSlots.clip(for:rainSlotKey)?.record.authoredPoseCount==12 &&
                        rainSlots.clip(for:rainSlotKey)?.record.frames.count==20 &&
                        rainSlots.availability(backend:.widget,material:.ordinary).motionReady.isEmpty)
-                for bad in ["rain-source-missing","rain-source-jump","rain-source-backward","rain-source-count",
+                let rabbitRainFixture=LivingPetEpisodeAssetCatalog.load(root:fixture.appendingPathComponent("rabbit-rain-slots"),allowFixture:true)
+                expect("rabbit weather fixture confirms approved 16-pose map",rabbitRainFixture.count==1 &&
+                       rabbitRainFixture.clip(for:rabbitRain)?.record.authoredPoseCount==16 &&
+                       rabbitRainFixture.availability(backend:.widget,material:.ordinary).motionReady.isEmpty)
+                for bad in ["rabbit-rain-wrong-hold","rain-source-missing","rain-source-jump","rain-source-backward","rain-source-count",
                             "rain-source-native","rain-source-timing","rain-source-role","rain-source-orphan"]{
                     expect("bad environmental source provenance is rejected: "+bad,
                            LivingPetEpisodeAssetCatalog.load(root:fixture.appendingPathComponent(bad),allowFixture:true).count==0)
@@ -810,7 +863,7 @@ import Foundation
                        samePhase==LivingPetEpisodeFrameClock.nativeAnchor(componentID:identifier,key:rainKey,at:clock.addingTimeInterval(10)) &&
                        Set(otherPhases).count>1)
                 expect("no shipped fixture row or old asset enters real registry",
-                       shipped.count==5 && shipped.rejected==0)
+                       shipped.count==7 && shipped.rejected==0)
             }
         }
 

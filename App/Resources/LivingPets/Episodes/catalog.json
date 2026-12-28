@@ -584,6 +584,251 @@
         }
       ],
       "stillIndex": 8
+    },
+    {
+      "role": "rabbit",
+      "artVersion": "v2",
+      "context": "weather",
+      "episode": "rainListen",
+      "mode": "loop",
+      "approvalID": "user-workflow-20261228-1536",
+      "poseReviewID": "rabbit-rain-20261228-reviewed",
+      "spaceReviewID": "rain-shelter-redrawn-20261228-reviewed",
+      "canvas": 448,
+      "left": 5,
+      "top": 2,
+      "right": 430,
+      "bottom": 446,
+      "anchors": [
+        {
+          "id": "support",
+          "x": 230,
+          "y": 352
+        }
+      ],
+      "frames": [
+        {
+          "poseID": "pose000",
+          "sourcePoseID": "pose000",
+          "durationMS": 100,
+          "foregroundSHA": "713b0468a4a371e56d963606d2d02d5b3b486381bf673edc40a3972398045f80",
+          "ordinarySHA": "76c08f224c94597640975b882cacaef5205aede62b203ce686c87f9f8a8902b2"
+        },
+        {
+          "poseID": "pose001",
+          "sourcePoseID": "pose000",
+          "durationMS": 100,
+          "foregroundSHA": "666da6b4be4ad38db20b4485ee3c258a89ca5ab08dd27c31401fdac9478120ac",
+          "ordinarySHA": "6c5244acb2d3eab37771f1d5fc59b56f0e4fac6bd02ab04de1101e53781d0662"
+        },
+        {
+          "poseID": "pose002",
+          "sourcePoseID": "pose001",
+          "durationMS": 100,
+          "foregroundSHA": "554597206af2d7bbfe68771fad320b41e29c21973cea0dcc7fec24f8f9d340ae",
+          "ordinarySHA": "ecd1adaace5cb50ab373d6d89051bd95c7632e5ddeb903b7eeb3eaf864ec6e6c"
+        },
+        {
+          "poseID": "pose003",
+          "sourcePoseID": "pose002",
+          "durationMS": 100,
+          "foregroundSHA": "7a7e4ab130f4d560b2dad7389f61ef9999cbc99c3259ad6cd4dd90007ef55f44",
+          "ordinarySHA": "2b82c0ed659383468ad9abb4dd63da074c5a7618e70eab18d0f8ae7811eb5b13"
+        },
+        {
+          "poseID": "pose004",
+          "sourcePoseID": "pose003",
+          "durationMS": 100,
+          "foregroundSHA": "10830b68047ae07c647818b5290477ed921d4dd0e6a6aa3b62849ec713b40409",
+          "ordinarySHA": "15f27da074a634c8bbfa5280a5fa321fd842d3b42d3488db1b781412fcdacd43"
+        },
+        {
+          "poseID": "pose005",
+          "sourcePoseID": "pose004",
+          "durationMS": 100,
+          "foregroundSHA": "d2a6ed4aa770a0fb9e7e0e8bb5e21d5fff9a34b0135a4426d09b373501ca6d37",
+          "ordinarySHA": "c351c10ce54237bd03c099d6cbde252a2f36e6bdbb664ab1274af4c4cf937b9e"
+        },
+        {
+          "poseID": "pose006",
+          "sourcePoseID": "pose005",
+          "durationMS": 100,
+          "foregroundSHA": "2c077daeb866cafcd26b2b9dbbede6d612f1139f0afd8fec5a095ca52b1bf9fb",
+          "ordinarySHA": "fa29522247d9512aa150e0df48b5347db00f715143516cc9b8befd16d49dd455"
+        },
+        {
+          "poseID": "pose007",
+          "sourcePoseID": "pose006",
+          "durationMS": 100,
+          "foregroundSHA": "b51c06ad52e29fe55e3d81195b2ec18d8de135910f9dd8b7c7963714a23809c6",
+          "ordinarySHA": "bee304235f33901f0e260280e0410e0e5567072459ee38989f7cdd3a6a9db2e3"
+        },
+        {
+          "poseID": "pose008",
+          "sourcePoseID": "pose007",
+          "durationMS": 100,
+          "foregroundSHA": "a0957e4cd53a0c30afeea8dfd7f886bb49685ab37c9cef52ba0c7d9232fd34aa",
+          "ordinarySHA": "7f3844fb9ce39bf589cb13c018c4747d782d83fc37f97475e635f24adcb50c64"
+        },
+        {
+          "poseID": "pose009",
+          "sourcePoseID": "pose008",
+          "durationMS": 100,
+          "foregroundSHA": "00693dce529df44f7dbba8770762073ee817829266395583e19e900cd0d04c52",
+          "ordinarySHA": "0759fb4efd54f9657b29e014c77cf9397d0aa042089e50c1cfc4834d71bc44af"
+        },
+        {
+          "poseID": "pose010",
+          "sourcePoseID": "pose008",
+          "durationMS": 100,
+          "foregroundSHA": "26ac575371fb1e3eb0e27a393d195b788817d12d1cfed0def9c9d6d28222732b",
+          "ordinarySHA": "408067f184bd2966c2654e03556d897eeee15399cc79cb2f3a6fd3f373a399b1"
+        },
+        {
+          "poseID": "pose011",
+          "sourcePoseID": "pose009",
+          "durationMS": 100,
+          "foregroundSHA": "a7af9ce20d1b0d4a93dc4647680741b0d6781c1923bd73a4ef3a377fedc13579",
+          "ordinarySHA": "149752477ac3bdcfda7be989c079a78deaf241c3e46dfe0788324fa58c09ef8c"
+        },
+        {
+          "poseID": "pose012",
+          "sourcePoseID": "pose010",
+          "durationMS": 100,
+          "foregroundSHA": "5a3e4429f1c1d332376fde68962546368d73006430b131900cf52a36c20a035e",
+          "ordinarySHA": "63c95a630766f5f64d8f0a4f1df210a21f0a77d3bf9772c421f0d69e44ac1b9e"
+        },
+        {
+          "poseID": "pose013",
+          "sourcePoseID": "pose011",
+          "durationMS": 100,
+          "foregroundSHA": "ace4e76c1ac43c61bdfa18e6616b4634fc612f584bccb6ed439dde56de43264e",
+          "ordinarySHA": "1c2e07f2660c82a03fe16084d080daacb51223a7c52511ee7c72486936894e67"
+        },
+        {
+          "poseID": "pose014",
+          "sourcePoseID": "pose011",
+          "durationMS": 100,
+          "foregroundSHA": "d2bda5fa0a4a6e615f9fff628548d66065314b06801dcb2f1f824ab864d54d60",
+          "ordinarySHA": "37389d32107ef0c4efebd2d356b53783a45b5c338e4b7aca63d5d5459409973d"
+        },
+        {
+          "poseID": "pose015",
+          "sourcePoseID": "pose012",
+          "durationMS": 100,
+          "foregroundSHA": "20e27ed6fc4eea35255b9c73bb8da432216c6618ee3712d2f282345c69543cbf",
+          "ordinarySHA": "64bcedc046eda2014da3266c035feb2e93ae7a2140f2e38337f10ce9feb81315"
+        },
+        {
+          "poseID": "pose016",
+          "sourcePoseID": "pose013",
+          "durationMS": 100,
+          "foregroundSHA": "50bd2bde4d62ae537fb6cdba9396c14ff98b0cdbfb0a7234bc4dd533fb817afc",
+          "ordinarySHA": "c62108af06f7be90ff2d0b8bc18e6868f49f129a806990844ba02fd5ec774baf"
+        },
+        {
+          "poseID": "pose017",
+          "sourcePoseID": "pose014",
+          "durationMS": 100,
+          "foregroundSHA": "cf6899e5989edcb3e1c37bfec092437820379abc0b4b12e01d497708599fd2db",
+          "ordinarySHA": "9d0cc46535e172e837e6cf84fe18f4c68c61285208876d8999cb62cfcca887c2"
+        },
+        {
+          "poseID": "pose018",
+          "sourcePoseID": "pose015",
+          "durationMS": 100,
+          "foregroundSHA": "8e08c8788c8c41f1073401250a8ec59906dcd6a8e3bd2ba10f01f817dbd4bfe7",
+          "ordinarySHA": "9f86441b1989e1c8ef2618653e35b144d9b5ad6647b4d774e09b262d9a49f290"
+        },
+        {
+          "poseID": "pose019",
+          "sourcePoseID": "pose015",
+          "durationMS": 100,
+          "foregroundSHA": "454b37111d8f8b3c2a1997ceea0d6ccec51542d954ab71f1401f8f8aba501921",
+          "ordinarySHA": "5c3bbc2836763e2b8f619fc29197a8edac4f8d2319bd27027c66b0f294c1f936"
+        }
+      ],
+      "stillIndex": 0,
+      "sourcePoseCount": 16
+    },
+    {
+      "role": "rabbit",
+      "artVersion": "v2",
+      "context": "sharedWorkState",
+      "episode": "sleepDeep",
+      "mode": "loop",
+      "approvalID": "user-workflow-20261228-1536",
+      "poseReviewID": "rabbit-sleep-20261228-reviewed",
+      "spaceReviewID": "sleep-sofa-redrawn-20261228-reviewed",
+      "canvas": 448,
+      "left": 43,
+      "top": 135,
+      "right": 397,
+      "bottom": 362,
+      "anchors": [
+        {
+          "id": "support",
+          "x": 221,
+          "y": 310
+        }
+      ],
+      "frames": [
+        {
+          "poseID": "pose000",
+          "durationMS": 400,
+          "foregroundSHA": "f7d04e10604434febbb1cd98891f120baa465e30207927b966c46cd9c23e03cd",
+          "ordinarySHA": "2eb7003fca393dcc2e70873f1d037daff3a2e6b16fb912659822dcfb7ddf1288"
+        },
+        {
+          "poseID": "pose001",
+          "durationMS": 300,
+          "foregroundSHA": "362f9057a841664bb640c89a40845409c6cd4dc835f61deb058e1871cdd73d2d",
+          "ordinarySHA": "887004168360f812c8d957e9128407bfd746d107c43e15d8228ee3b8dab709f4"
+        },
+        {
+          "poseID": "pose002",
+          "durationMS": 300,
+          "foregroundSHA": "025ddeb7130066eb6175b3cf0384ed690dcd0b5be9bca067a327503649c224b7",
+          "ordinarySHA": "509571564c55d2ea1b60e2cd82202d484d332407597520eba906dceb71e0137e"
+        },
+        {
+          "poseID": "pose003",
+          "durationMS": 300,
+          "foregroundSHA": "2109920b8bf3b5afd2a9730d4f327e4e06a9ba58418ba6580cdd9f2548b7a2ed",
+          "ordinarySHA": "014ce6a2449b5be3db1e62e147f3cb34fd4dc7c778465aff9a12887b02ab3ac4"
+        },
+        {
+          "poseID": "pose004",
+          "durationMS": 350,
+          "foregroundSHA": "c01a4658e45535b5831fa3aac1f857ee8c1c8272c5f46da2b51008b33bca60e6",
+          "ordinarySHA": "34b3005e51a5c1b6500ef25902173aee39e01242efc81ee23bbc241aa48376df"
+        },
+        {
+          "poseID": "pose005",
+          "durationMS": 300,
+          "foregroundSHA": "b395353f303c3f3ab19198935b223d9da21918fea891c56cc2538c94d54f6046",
+          "ordinarySHA": "89dd7f6720b76fd0da00cc3ecaab43288ef3c628580e623539e0b8afddd6a4b5"
+        },
+        {
+          "poseID": "pose006",
+          "durationMS": 300,
+          "foregroundSHA": "0142ff263858275e64e9105581d5a955bb24d635eb991afaa266ae2b07fca9f4",
+          "ordinarySHA": "71ee44f9d8c2f3f64aaf383de782de24a54e8145173067e924832a6ffd53061d"
+        },
+        {
+          "poseID": "pose007",
+          "durationMS": 350,
+          "foregroundSHA": "b2344f8e2166725f8687ebbe5e4e2664f531f5a7c0a150caa628ba0037a7d59a",
+          "ordinarySHA": "d6bae348d4cbc427eb463ad611708e3c73f25d56d581d0fd330ad31b6315201e"
+        },
+        {
+          "poseID": "pose008",
+          "durationMS": 400,
+          "foregroundSHA": "c6108bebd33e99680784e2e78065818a733c4f96fb52a25c01ddf6584b25927f",
+          "ordinarySHA": "707856a472cebc04e8a917b8c052557562b6196636704d5377e5cba73d757f53"
+        }
+      ],
+      "stillIndex": 0
     }
   ]
 }

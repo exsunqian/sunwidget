@@ -52,8 +52,19 @@ def keys(value, exact):
 
 def bounded_file(path, limit):
     require(path.is_file() and not path.is_symlink() and path.stat().st_size <= limit, "missing/unsafe/oversized file " + str(path))
-    return path.read_bytes()
+    with path.open("rb") as stream:
+        raw=stream.read(limit+1)
+    require(len(raw)<=limit,"oversized read "+str(path))
+    return raw
 
+
+def unique_dict(pairs):
+    result=dict(pairs)
+    require(len(result)==len(pairs),"duplicate JSON field")
+    return result
+
+
+MAX_CATALOG_BYTES=4*1024*1024
 
 def rgba_png(data, side):
     """Inspect exact RGBA8 single-frame PNG and actual alpha bounds."""
@@ -166,7 +177,7 @@ def verify_native(record, directory, expected, fixture):
 def validate(root, fixture=False):
     manifest=root/"catalog.json"
     require(root.is_dir() and not root.is_symlink(),"resource root")
-    d=json.loads(bounded_file(manifest,512*1024))
+    d=json.loads(bounded_file(manifest,MAX_CATALOG_BYTES),object_pairs_hook=unique_dict)
     keys(d,"schema episodes")
     require(d["schema"]==1 and isinstance(d["episodes"],list) and len(d["episodes"])<=140,"manifest bounds")
     expected={manifest}
@@ -199,15 +210,20 @@ def validate(root, fixture=False):
         # A distinct rain display slot is not necessarily a distinct body pose.
         source_count=r.get("sourcePoseCount")
         if "sourcePoseCount" in r:
-            require(type(source_count) is int and 6<=source_count<=19
-                    and r["context"]=="weather" and r["episode"] in {"rainListen","rainShelter"}
+            approved_maps={
+                ("sheep","rainListen",12):[0,0,1,1,2,3,3,4,4,5,6,6,7,7,8,9,9,10,10,11],
+                ("rabbit","rainListen",16):[0,0,1,2,3,4,5,6,7,8,8,9,10,11,11,12,13,14,15,15],
+            }
+            require(type(source_count) is int and (r["role"],r["episode"],source_count) in approved_maps
+                    and r["context"]=="weather"
                     and r["mode"]=="loop" and "native" not in r and len(frames)==20,
                     "rain slot provenance (App only)")
             sequence=[f.get("sourcePoseID") for f in frames]
             ids=[f"pose{i:03}" for i in range(source_count)]
             require(all(x in ids for x in sequence),"valid source pose IDs")
             mapped=[ids.index(x) for x in sequence]
-            require(mapped[0]==0 and mapped[-1]==source_count-1
+            require(mapped==approved_maps[(r["role"],r["episode"],source_count)]
+                    and mapped[0]==0 and mapped[-1]==source_count-1
                     and set(mapped)==set(range(source_count))
                     and all(b-a in (0,1) for a,b in zip(mapped,mapped[1:]))
                     and all(f.get("durationMS")==100 for f in frames),
@@ -366,7 +382,22 @@ def make_fixture(root):
         rain_record["frames"].append(frame)
     write(rain_slots,[rain_record])
     require(validate(rain_slots,fixture=True)==1,"20 environment slots and 12 source poses")
-    bad_slots=[]
+    rabbit_slots=root/"rabbit-rain-slots"
+    shutil.copytree(rain_slots,rabbit_slots)
+    rdir=rabbit_slots/"v2/rabbit/weather"
+    rdir.mkdir(parents=True)
+    shutil.move(str(rabbit_slots/"v2/sheep/weather/rainListen"),str(rdir/"rainListen"))
+    (rabbit_slots/"v2/sheep/weather").rmdir()
+    (rabbit_slots/"v2/sheep").rmdir()
+    rr=copy.deepcopy(rain_record);rr.update(role="rabbit",sourcePoseCount=16)
+    rabbit_map=[0,0,1,2,3,4,5,6,7,8,8,9,10,11,11,12,13,14,15,15]
+    for f,j in zip(rr["frames"],rabbit_map):f["sourcePoseID"]=f"pose{j:03}"
+    write(rabbit_slots,[rr]);require(validate(rabbit_slots,fixture=True)==1,"20 weather slots and 16 rabbit poses")
+    rabbit_wrong_hold=root/"rabbit-rain-wrong-hold"
+    shutil.copytree(rabbit_slots,rabbit_wrong_hold)
+    wrong_hold=copy.deepcopy(rr);wrong_hold["frames"][1]["sourcePoseID"]="pose001"
+    write(rabbit_wrong_hold,[wrong_hold])
+    bad_slots=[rabbit_wrong_hold]
     for name,change in [
         ("rain-source-missing",lambda r:r["frames"][2].pop("sourcePoseID")),
         ("rain-source-jump",lambda r:r["frames"][2].update(sourcePoseID="pose004")),

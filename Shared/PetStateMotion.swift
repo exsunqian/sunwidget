@@ -1117,14 +1117,17 @@ struct LivingPetEpisodeRecord:Codable,Equatable {
         if let sourcePoseCount {
             // Only the separately reviewed rain sequence is allowed to
             // declare a held animal pose across distinct environmental slots.
-            guard key.context == .weather,
-                  key.episode == .rainListen || key.episode == .rainShelter,
-                  mode == .loop,native == nil,frames.count == 20,
-                  (6...19).contains(sourcePoseCount),durationMS == 2000,
-                  frames.allSatisfy({$0.durationMS==100}) else{return false}
+            let expected:[Int]
+            switch (key.role,key.episode,sourcePoseCount) {
+            case (.sheep,.rainListen,12): expected=[0,0,1,1,2,3,3,4,4,5,6,6,7,7,8,9,9,10,10,11]
+            case (.rabbit,.rainListen,16): expected=[0,0,1,2,3,4,5,6,7,8,8,9,10,11,11,12,13,14,15,15]
+            default: return false
+            }
+            guard key.context == .weather,mode == .loop,native == nil,frames.count == 20,
+                  durationMS == 2000,frames.allSatisfy({$0.durationMS==100}) else{return false}
             let valid=Dictionary(uniqueKeysWithValues:(0..<sourcePoseCount).map{(String(format:"pose%03d",$0),$0)})
             let sequence=frames.compactMap{frame in frame.sourcePoseID.flatMap{valid[$0]}}
-            guard sequence.count==frames.count,sequence.first==0,sequence.last==sourcePoseCount-1,
+            guard sequence==expected,sequence.count==frames.count,sequence.first==0,sequence.last==sourcePoseCount-1,
                   zip(sequence,sequence.dropFirst()).allSatisfy({pair in pair.1-pair.0>=0 && pair.1-pair.0<=1}),
                   Set(sequence).count==sourcePoseCount else{return false}
         }else{
@@ -1233,6 +1236,8 @@ struct LivingPetEpisodeAssetCatalog {
     let rejected:Int
     var count:Int{clips.count}
     static let empty=Self(clips:[:],rejected:0)
+    // 140 records x 60 frames with bounded IDs/proofs fit under 4 MiB.
+    static let maxCatalogBytes=4*1024*1024
 
     // The App and extension use only the shipped read-only bundle. Tests
     // explicitly load an isolated temporary directory, never into shipped.
@@ -1251,7 +1256,7 @@ struct LivingPetEpisodeAssetCatalog {
     }
     static func load(root:URL,allowFixture:Bool=false,onlyRole:LivingPetRole?=nil,
                      verifyFor backend:LivingPetEpisodeBackend = .app)->Self{
-        guard let data=try? AtomicFiles.read(root.appendingPathComponent("catalog.json"),maxBytes:512*1024),
+        guard let data=try? AtomicFiles.read(root.appendingPathComponent("catalog.json"),maxBytes:maxCatalogBytes),
               let document=try? JSONDecoder().decode(LivingPetEpisodeManifestDocument.self,from:data),
               document.schema==1,document.episodes.count<=140 else{return .init(clips:[:],rejected:1)}
         // Scan small metadata globally before selecting a role so that

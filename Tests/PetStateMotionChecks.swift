@@ -345,7 +345,7 @@ import Foundation
         expect("mixed hail must not invite fluffy snow play",hail.hazardousPrecipitation && LivingPetEpisodeCatalog.pool(state:hail)==[.idleLook])
         for role in LivingPetRole.allCases{
             let pending=LivingPetBehaviorResolver.episode(role:role,state:sOn,componentID:identifier,at:clock)
-            expect("shipped v2 episode catalog empty until real verification",pending.asset==nil && pending.playback == .fallback && !pending.rotationEnabled)
+            expect("explicit pending availability still fails closed",pending.asset==nil && pending.playback == .fallback && !pending.rotationEnabled)
             if role == .pig || role == .sheep{expect("no old hole-pig or goat fallback",pending.fallback == .neutralPlaceholder)}
         }
         let coinOnly=fixtureAvailability([.collectCoin])
@@ -544,7 +544,7 @@ import Foundation
                            roundtrip.appearance?.animal==option)
                     let app=LivingPetPresentation.resolve(plan:roundtrip,selection:.inherit,at:clock,weather:realWeather,appPreview:true)
                     let widget=LivingPetPresentation.resolve(plan:roundtrip,selection:.inherit,at:clock,weather:realWeather)
-                    expect("actual App and Widget share correct explicit role/state; no motion assets approved",
+                    expect("actual App and Widget share correct explicit role/state with pending availability",
                            app?.role==role && app?.scene==scene && app==widget &&
                            app?.episode.asset==nil && app?.episode.playback == .fallback)
                     switch scene{
@@ -614,12 +614,54 @@ import Foundation
         if CommandLine.arguments.count>1{
             let resources=URL(fileURLWithPath:CommandLine.arguments[1]).deletingLastPathComponent()
             let shipped=LivingPetEpisodeAssetCatalog.load(root:resources.appendingPathComponent("LivingPets/Episodes"))
-            expect("production episode manifest remains explicitly empty and valid until review",
-                   shipped.count==0 && shipped.rejected==0 &&
-                   shipped.availability(backend:.app,material:.ordinary).motionReady.isEmpty &&
-                   shipped.availability(backend:.widget,material:.clear).motionReady.isEmpty)
+            let pigOffice=LivingPetEpisodeAssetKey(role:.pig,artVersion:"v2",episode:.workKeyboard)
+            let penguinGaming=LivingPetEpisodeAssetKey(role:.penguin,artVersion:"v2",episode:.homeGame)
+            let rabbitReading=LivingPetEpisodeAssetKey(role:.rabbit,artVersion:"v2",episode:.workDocuments)
+            let sheepRain=LivingPetEpisodeAssetKey(role:.sheep,artVersion:"v2",episode:.rainListen)
+            let productionKeys:Set<LivingPetEpisodeAssetKey>=[pigOffice,penguinGaming,rabbitReading,sheepRain]
+            let produced=shipped.availability(backend:.app,material:.ordinary)
+            expect("production contains precisely four reviewed scene episodes",
+                   shipped.count==4 && shipped.rejected==0 &&
+                   produced.motionReady==productionKeys && produced.approvedStill==productionKeys)
+            let materials:[DesktopMaterial]=[.ordinary,.clear,.refractive]
+            for material in materials{
+                let desktop=shipped.availability(backend:.widget,material:material)
+                expect("production App art does not register unproven native loops",
+                       desktop.motionReady.isEmpty && desktop.approvedStill==productionKeys)
+            }
+            let sheepSlots=shipped.clip(for:sheepRain)?.record
+            let sourceMap=[0,0,1,1,2,3,3,4,4,5,6,6,7,7,8,9,9,10,10,11].map{String(format:"pose%03d",$0)}
+            expect("rain scene has 20 display slots but exactly 12 source animal poses",
+                   sheepSlots?.frames.count==20 && sheepSlots?.authoredPoseCount==12 &&
+                   sheepSlots?.frames.compactMap{$0.sourcePoseID}==sourceMap &&
+                   sheepSlots?.durationMS==2000 && sheepSlots?.native==nil)
+            expect("genuine independent pose counts for other roles",
+                   shipped.clip(for:pigOffice)?.record.authoredPoseCount==12 &&
+                   shipped.clip(for:penguinGaming)?.record.authoredPoseCount==12 &&
+                   shipped.clip(for:rabbitReading)?.record.authoredPoseCount==20)
+            for (role,sceneState,key) in [(LivingPetRole.pig,sOn,pigOffice),(.rabbit,workNow,rabbitReading),
+                                        (.penguin,cHome,penguinGaming),(.sheep,weatherStates[2],sheepRain)]{
+                let appChoice=LivingPetBehaviorResolver.episode(role:role,state:sceneState,componentID:identifier,
+                    at:clock,availability:produced,appPreview:true)
+                let quietChoice=LivingPetBehaviorResolver.episode(role:role,state:sceneState,componentID:identifier,
+                    at:clock,availability:shipped.availability(backend:.widget,material:.ordinary))
+                expect("reviewed scenario resolves to App motion and desktop still",
+                       appChoice.asset==key && appChoice.playback == .motion &&
+                       quietChoice.asset==key && quietChoice.playback == .still)
+            }
             if CommandLine.arguments.count>2 {
                 let fixture=URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true)
+                let rainSlots=LivingPetEpisodeAssetCatalog.load(root:fixture.appendingPathComponent("rain-slots"),allowFixture:true)
+                let rainSlotKey=LivingPetEpisodeAssetKey(role:.sheep,artVersion:"v2",episode:.rainListen)
+                expect("separate synthetic rain timing fixture accepted without native proof",
+                       rainSlots.count==1 && rainSlots.clip(for:rainSlotKey)?.record.authoredPoseCount==12 &&
+                       rainSlots.clip(for:rainSlotKey)?.record.frames.count==20 &&
+                       rainSlots.availability(backend:.widget,material:.ordinary).motionReady.isEmpty)
+                for bad in ["rain-source-missing","rain-source-jump","rain-source-backward","rain-source-count",
+                            "rain-source-native","rain-source-timing","rain-source-role","rain-source-orphan"]{
+                    expect("bad environmental source provenance is rejected: "+bad,
+                           LivingPetEpisodeAssetCatalog.load(root:fixture.appendingPathComponent(bad),allowFixture:true).count==0)
+                }
                 let validURL=fixture.appendingPathComponent("valid")
                 let validCatalog=LivingPetEpisodeAssetCatalog.load(root:validURL,allowFixture:true)
                 expect("real loader accepts isolated synthetic manifest only in explicit test mode",
@@ -728,7 +770,7 @@ import Foundation
                        samePhase==LivingPetEpisodeFrameClock.nativeAnchor(componentID:identifier,key:rainKey,at:clock.addingTimeInterval(10)) &&
                        Set(otherPhases).count>1)
                 expect("no shipped fixture row or old asset enters real registry",
-                       LivingPetEpisodeAssetCatalog.shipped.count==0)
+                       shipped.count==4 && shipped.rejected==0)
             }
         }
 

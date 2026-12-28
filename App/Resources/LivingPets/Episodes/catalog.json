@@ -1,4 +1,510 @@
 {
   "schema": 1,
-  "episodes": []
+  "episodes": [
+    {
+      "role": "pig",
+      "artVersion": "v2",
+      "context": "sharedWorkState",
+      "episode": "workKeyboard",
+      "mode": "loop",
+      "approvalID": "user-workflow-20261228-1536",
+      "poseReviewID": "preview-pig-v3-20261228",
+      "spaceReviewID": "space-pig-v3-20261228",
+      "canvas": 448,
+      "anchors": [
+        {
+          "id": "support",
+          "x": 155,
+          "y": 303
+        }
+      ],
+      "frames": [
+        {
+          "poseID": "pose000",
+          "durationMS": 180,
+          "ordinarySHA": "6c350eb9183071ec8cfc4e9909203b24218099955ced53cad6bdb38543e516ee",
+          "foregroundSHA": "acb051ebf4d87634e80969fa989f4303e793bbe3bf80897d71c42d93c79ff613"
+        },
+        {
+          "poseID": "pose001",
+          "durationMS": 130,
+          "ordinarySHA": "5c4a85eccdd0cb0581422f78f2ccc53549082396803b6852ae1623868b245206",
+          "foregroundSHA": "e2d0bf7a566616b88abf481dba5d05a58ce0a6e4e33503320765573241c69bcf"
+        },
+        {
+          "poseID": "pose002",
+          "durationMS": 130,
+          "ordinarySHA": "8762ffd525c990e235dc6e0e501605a5d8160d6f343c0703773cd515e4c24355",
+          "foregroundSHA": "cb5eec87186428cf28815612494fa8b0666ed23d0a90496f1faa1b38449f2736"
+        },
+        {
+          "poseID": "pose003",
+          "durationMS": 130,
+          "ordinarySHA": "a7ebee8d83d5f524c80facb5e4101ccdc258363cf32b85e69803cc641f454c73",
+          "foregroundSHA": "575c17fbf77b5d2a21c4dc235eabe6ebe80a7f360cd2c9dfe0b3fa6ae8a7f9bc"
+        },
+        {
+          "poseID": "pose004",
+          "durationMS": 130,
+          "ordinarySHA": "a4630410b2e03709e29f38763aa78fb3e8e385c11dcb6b4fdde32ddc920093d1",
+          "foregroundSHA": "6aebbe2da48a94da79e3efbf27414201b313780983645c7f8e1b4813902baa53"
+        },
+        {
+          "poseID": "pose005",
+          "durationMS": 130,
+          "ordinarySHA": "8d498289a4dcd26f34686017afba36da5380c925dc664cda26b7dc3a44b779a3",
+          "foregroundSHA": "e622c67ea4e21ed9326bd581a1a6740c9a6519a6575400f1966c69b6c3179c50"
+        },
+        {
+          "poseID": "pose006",
+          "durationMS": 160,
+          "ordinarySHA": "03fc613774c0889abf2a9c745948f8f1de35a711d39c09010315a1872cad2468",
+          "foregroundSHA": "72528801cac103f07d1e2c74a851372e12f633179ab5e5dd871176d2c1981454"
+        },
+        {
+          "poseID": "pose007",
+          "durationMS": 150,
+          "ordinarySHA": "2121dc0a72e61f45289be1096fef6da651c1615a8509c91e0e93db228bec748a",
+          "foregroundSHA": "3dcc7e5a7ce8498bc34a04cd0ee30bdf8f3bda218cd8a9fc4fde22e08daf38d1"
+        },
+        {
+          "poseID": "pose008",
+          "durationMS": 170,
+          "ordinarySHA": "6ca9ad2e36e0e8c2e2745f701f2e4ed5d7810ec4a3bb6e3eb1e53c480fc18d01",
+          "foregroundSHA": "6e5f5b25c80a217a36cb31fedd516de77a9cd396f268dbd7af4b0e4d381771b8"
+        },
+        {
+          "poseID": "pose009",
+          "durationMS": 170,
+          "ordinarySHA": "2e3ce2a3ecee28d8c9e968ea3664673eaa5bf5eec8c0e3ffec5f0a2dd2f0443f",
+          "foregroundSHA": "cbf256d643fa76633c730e2e69b0a41ffcd74975573983519565c0d71541b423"
+        },
+        {
+          "poseID": "pose010",
+          "durationMS": 170,
+          "ordinarySHA": "b15152777a0baaac417ee6812a7709bfbe880da5eb9838e67e3837883f4aa4c1",
+          "foregroundSHA": "f0bbcadbd98f268569504bfa8b7c0d46d0885cc2696852df11363380a4027e50"
+        },
+        {
+          "poseID": "pose011",
+          "durationMS": 350,
+          "ordinarySHA": "31be0e873eee1eddc29eb03ff78dbf62e2ee86a5550599c1848233f4a24d9fe7",
+          "foregroundSHA": "5732460e63040cc74fed5a2c02e1029dd1a25fd809d017152aa6cf9ac30ff233"
+        }
+      ],
+      "stillIndex": 0,
+      "left": 18,
+      "top": 135,
+      "right": 436,
+      "bottom": 426
+    },
+    {
+      "role": "penguin",
+      "artVersion": "v2",
+      "context": "sharedWorkState",
+      "episode": "homeGame",
+      "mode": "loop",
+      "approvalID": "user-workflow-20261228-1536",
+      "poseReviewID": "preview-penguin-v3-20261228",
+      "spaceReviewID": "space-penguin-v3-20261228",
+      "canvas": 448,
+      "anchors": [
+        {
+          "id": "support",
+          "x": 224,
+          "y": 293
+        }
+      ],
+      "frames": [
+        {
+          "poseID": "pose000",
+          "durationMS": 180,
+          "ordinarySHA": "31dab86491e86c546c3c089b57caa86936a4a9077c52de66b3126104ee8ebc48",
+          "foregroundSHA": "7829649bcc320fb960135a5faa77cdfdec3b16286a479e050a84905f1203b9a8"
+        },
+        {
+          "poseID": "pose001",
+          "durationMS": 130,
+          "ordinarySHA": "6fe032ea6810a46f49b7b699b1666093130bc8f0e48970e71d7192ae19b6ba27",
+          "foregroundSHA": "84121665f3f7691b0753893f3b437125d0c796007e562d0a87726a5847e056fe"
+        },
+        {
+          "poseID": "pose002",
+          "durationMS": 130,
+          "ordinarySHA": "8fbf29170991dbbcbcd33d0449006fefc08710782f3845fcbca23b2750f7505f",
+          "foregroundSHA": "d47739d2dd35b2c7b4efbe82a60ae64f32b69857dec43a46085ee4d05abeee24"
+        },
+        {
+          "poseID": "pose003",
+          "durationMS": 130,
+          "ordinarySHA": "25a56354deba32f2d2e7b62a2e2985a8f26d468a3978304230b271b7c5a9b277",
+          "foregroundSHA": "8cc63ba039ea81d67d4f3edec0f7be4e70504fd7a0956ebf34a5d07aa49b72f7"
+        },
+        {
+          "poseID": "pose004",
+          "durationMS": 130,
+          "ordinarySHA": "fca3373ddc4dcfff854da77b8d4a5f0ff0dfd6f16619be665278725c0649f373",
+          "foregroundSHA": "af7a936fe5dfa4f8e54f5efeda076bffb0949a61101f3e2365f3118ade967707"
+        },
+        {
+          "poseID": "pose005",
+          "durationMS": 130,
+          "ordinarySHA": "a20a2eddc3dcfe8dec3b964f1e3cc1f9031713c754126884b4807964d30cefbf",
+          "foregroundSHA": "37addf856708f11435f27faa35e1053ed7fe91ffe8b3ee2ae16afb82c4cffbdd"
+        },
+        {
+          "poseID": "pose006",
+          "durationMS": 160,
+          "ordinarySHA": "0f72a95f81ab68d9f6b178772ea94d063ddb24bc2e8934cc95b1235a145740a1",
+          "foregroundSHA": "b0ef650c0acb92e16d0dcc6a85d7c5c6bf8d4f31c97d002b857f964483db6120"
+        },
+        {
+          "poseID": "pose007",
+          "durationMS": 150,
+          "ordinarySHA": "c5cd85143681c708b6b0ef971812e95718e1c0d827080d8d54dd8de18ad1648e",
+          "foregroundSHA": "1a1458b9626b338f9a6a533e5d7724307a10df3bbf88653246e4bb54bbdd3f49"
+        },
+        {
+          "poseID": "pose008",
+          "durationMS": 170,
+          "ordinarySHA": "d5d4db43d341f9d6880bbcfb70544925377c5a60405481fc935db39659414dc4",
+          "foregroundSHA": "d3a796bab77b09b6da2069088faf74e69c808e40f1161caf9ba027476bc152c0"
+        },
+        {
+          "poseID": "pose009",
+          "durationMS": 170,
+          "ordinarySHA": "592e26e5393a453f35bc377f086c7ff9d60fbe8f631d7eb7baee2856f1785202",
+          "foregroundSHA": "ba85870612a03e365a5d759f2333e5207afc235bee293f4290a0dc1525299abb"
+        },
+        {
+          "poseID": "pose010",
+          "durationMS": 170,
+          "ordinarySHA": "33f5886b625cb2a5d0110bf1aff19493d5ea6e5cc3e5757333ea0e8e5eaec0b2",
+          "foregroundSHA": "d6366d3b5eae675fae37d99dc2ed111b34b94625213f0f6297c13078e708c1bf"
+        },
+        {
+          "poseID": "pose011",
+          "durationMS": 350,
+          "ordinarySHA": "55183ab6fe14c616c29237816f834db1eaa1a96ecf42c41860ddac7481ccd427",
+          "foregroundSHA": "9414fec3aba170307e809b0bb487a4aa02d110492c09673993a0f6d95d5db085"
+        }
+      ],
+      "stillIndex": 0,
+      "left": 43,
+      "top": 100,
+      "right": 397,
+      "bottom": 362
+    },
+    {
+      "role": "sheep",
+      "artVersion": "v2",
+      "context": "weather",
+      "episode": "rainListen",
+      "mode": "loop",
+      "approvalID": "user-workflow-20261228-1536",
+      "poseReviewID": "preview-sheep-v3-20261228",
+      "spaceReviewID": "space-sheep-v3-20261228",
+      "canvas": 448,
+      "anchors": [
+        {
+          "id": "support",
+          "x": 231,
+          "y": 351
+        }
+      ],
+      "frames": [
+        {
+          "poseID": "pose000",
+          "durationMS": 100,
+          "sourcePoseID": "pose000",
+          "ordinarySHA": "85159da67698fdbed929067e63bd28d12c58fb7a8fa3f9e2bad27ffb017989a9",
+          "foregroundSHA": "77c46b468eb5d5f17a9ee31df1544865327bc289c4f6637424bd44ef5b0322a6"
+        },
+        {
+          "poseID": "pose001",
+          "durationMS": 100,
+          "sourcePoseID": "pose000",
+          "ordinarySHA": "2884d8f8f16af6b98332d7747a873ff0ed1901803d8dfedb18648eaaf31c783b",
+          "foregroundSHA": "7c69bda953534d83bf220714b67cc24c91a7663dd2075ec4bdd37bdc9a83a4cb"
+        },
+        {
+          "poseID": "pose002",
+          "durationMS": 100,
+          "sourcePoseID": "pose001",
+          "ordinarySHA": "e7e4a1491e8643c555bf1c681e665f1b9ab8a6d2a35cf94bd3ee42e7b9441737",
+          "foregroundSHA": "0a94ede8f2182699cada4f5a2d39f832c62448dca909748d41331ef385dcbc1c"
+        },
+        {
+          "poseID": "pose003",
+          "durationMS": 100,
+          "sourcePoseID": "pose001",
+          "ordinarySHA": "92a8e2ea978aa056a8abfb895e7ebd7b6d01adfc16942b13efe86ed76a516d74",
+          "foregroundSHA": "c82fa4cb94301d2772ed1d9e45b8d8e9a494f83eddc68410dbd3c41b38402b85"
+        },
+        {
+          "poseID": "pose004",
+          "durationMS": 100,
+          "sourcePoseID": "pose002",
+          "ordinarySHA": "429b05776687774f1d915f0a1bb2b7017606849bef27a6fb8856fb857b4a53fe",
+          "foregroundSHA": "8d039ce2704dd4d8eb13bcab8442e0679f668d4888f12e8edfb0b470649b501c"
+        },
+        {
+          "poseID": "pose005",
+          "durationMS": 100,
+          "sourcePoseID": "pose003",
+          "ordinarySHA": "e295f453869e35966c0b8672fb9829d8814ae7bb795f7723ebee46618901b6e5",
+          "foregroundSHA": "a18bb7ec8dd084803d9a64b8445a490ab59b1f438e09bd0c8e3c6e031d59d39a"
+        },
+        {
+          "poseID": "pose006",
+          "durationMS": 100,
+          "sourcePoseID": "pose003",
+          "ordinarySHA": "26bff6d7ea3a7540ed08ff66e155f47688ae9de1d5b11d86b4f76bcf4ed5e26f",
+          "foregroundSHA": "bbd83423a0bdb097413ca6e24c350db1a4b24813b53d9d2c35c3f25b4ed8722d"
+        },
+        {
+          "poseID": "pose007",
+          "durationMS": 100,
+          "sourcePoseID": "pose004",
+          "ordinarySHA": "ad9bb627201c80d89d61836eaf406a3e1bb573fe801e1e9e46feaace822aa6f1",
+          "foregroundSHA": "9e72d0ca5234f4ce33c89fbb07069b8e7348ddfbfcdd66c366ec4a0a15512d16"
+        },
+        {
+          "poseID": "pose008",
+          "durationMS": 100,
+          "sourcePoseID": "pose004",
+          "ordinarySHA": "76e26534eac45c26c19253febc4d7b07af5f8db4f91efc116c23ee57494bd189",
+          "foregroundSHA": "ed142802d8befee1318e8fc91bf01999348007e27196df763a4537c42e0859b5"
+        },
+        {
+          "poseID": "pose009",
+          "durationMS": 100,
+          "sourcePoseID": "pose005",
+          "ordinarySHA": "3b750e6716793c49e5dabb4f9bf957aa5a08944def70076f63fb729d5dfb1f9c",
+          "foregroundSHA": "5fda7623c54c65f92c040dbed80333fe5eac032490a5ab75b2ef64963ed1cdf9"
+        },
+        {
+          "poseID": "pose010",
+          "durationMS": 100,
+          "sourcePoseID": "pose006",
+          "ordinarySHA": "a70e893dfef36a96425de58d8514210cb60a9005c372fed7cc9c1ee0cac95909",
+          "foregroundSHA": "e4159893d6f9666fc59f1652bbea9367aabc6193c1e65eb7a896903493ab4b4d"
+        },
+        {
+          "poseID": "pose011",
+          "durationMS": 100,
+          "sourcePoseID": "pose006",
+          "ordinarySHA": "995ba8394286253d0b2c65d4b7ff59cb9e02e7ad4079cecd6b6b2d4bbba430a9",
+          "foregroundSHA": "3e39cca4353290d33e0fa7b0cdcd5193ff2cc4a79fd1624bee1aebaf3cfa36f6"
+        },
+        {
+          "poseID": "pose012",
+          "durationMS": 100,
+          "sourcePoseID": "pose007",
+          "ordinarySHA": "9c79d37b4cf35bf4c9aadf4c978b1edf10590678a79f257835d22611f281854f",
+          "foregroundSHA": "6780d681f163528f7589db0276b80a736626f2509c2e4ef3abf1b3346e8645cb"
+        },
+        {
+          "poseID": "pose013",
+          "durationMS": 100,
+          "sourcePoseID": "pose007",
+          "ordinarySHA": "fa2882788f50f33b4dfaf16e0cb7a4340290afc3dc7f7fbc5dda0ef4e2bc2977",
+          "foregroundSHA": "ed23c407ebd6668fdbdc4fb82ae540e1690098122675e5ba34354f1e1de83024"
+        },
+        {
+          "poseID": "pose014",
+          "durationMS": 100,
+          "sourcePoseID": "pose008",
+          "ordinarySHA": "240807e3489c2ed4c49f8a45a7a2a5e66889168e8dbccfe5f235f15cf0b53003",
+          "foregroundSHA": "8147cbc13dcdb99345b4aafedc549bbc3a7159d1495c16d211036d80c27f9bbb"
+        },
+        {
+          "poseID": "pose015",
+          "durationMS": 100,
+          "sourcePoseID": "pose009",
+          "ordinarySHA": "c1c5e9dd7d111d1073ce16fd5a886c4a07febb0bb265b4b98e7082fe0687d1e5",
+          "foregroundSHA": "dff689ce09c21414f6059ce7d6a1f01f9b38f7b40a721a105cc8dfff524296cf"
+        },
+        {
+          "poseID": "pose016",
+          "durationMS": 100,
+          "sourcePoseID": "pose009",
+          "ordinarySHA": "fe85554dfbaf0723cec2c5ffb55491d563fe06edff9c0a7e59ea58a31b4de4ef",
+          "foregroundSHA": "04994977ca003517e2b5301606529f66bf5cca5e0907323bbe24f05a3c7e776f"
+        },
+        {
+          "poseID": "pose017",
+          "durationMS": 100,
+          "sourcePoseID": "pose010",
+          "ordinarySHA": "cdcbfc3b73b7cae3e68f1fcfa24f92abaa607a7e1a9eef4709519910e306fbf7",
+          "foregroundSHA": "c833e37e130996ae1fdc402bf9e546e463b9ad5b5f0d08b99c5ac8920a92f1fc"
+        },
+        {
+          "poseID": "pose018",
+          "durationMS": 100,
+          "sourcePoseID": "pose010",
+          "ordinarySHA": "8d961ea18acf28e615e700531dee1291242b7abd733b7edeedf8df171ced5d94",
+          "foregroundSHA": "be7118cb6fe44fbeec3186195dc3f9af524b0ea188f37d7912a9a8dc3b1476c0"
+        },
+        {
+          "poseID": "pose019",
+          "durationMS": 100,
+          "sourcePoseID": "pose011",
+          "ordinarySHA": "9a8c8f665685a9189304475977671a583cb66f40b7cbc54244b7a31075bbeaa4",
+          "foregroundSHA": "ede43f8ed487cf5c092614e3ee425443cd429625ecfc4f1aa1905db552150c35"
+        }
+      ],
+      "stillIndex": 0,
+      "sourcePoseCount": 12,
+      "left": 8,
+      "top": 3,
+      "right": 439,
+      "bottom": 445
+    },
+    {
+      "role": "rabbit",
+      "artVersion": "v2",
+      "context": "sharedWorkState",
+      "episode": "workDocuments",
+      "mode": "loop",
+      "approvalID": "user-workflow-20261228-1536",
+      "poseReviewID": "preview-rabbit-v4-20261228",
+      "spaceReviewID": "space-rabbit-v4-20261228",
+      "canvas": 448,
+      "anchors": [
+        {
+          "id": "support",
+          "x": 162,
+          "y": 293
+        }
+      ],
+      "frames": [
+        {
+          "poseID": "pose000",
+          "durationMS": 100,
+          "ordinarySHA": "3a9fcf55c917b4f5e11e8716c28d2b74f245b9065911d4ac27db4f82b4d75ea4",
+          "foregroundSHA": "e2fae0b75cad1986812886afa62f59f064274dbeeb34935b27d5336740307aaf"
+        },
+        {
+          "poseID": "pose001",
+          "durationMS": 100,
+          "ordinarySHA": "f24945265b05b7db9b90adb585f42dd6b24e658e4891773f81f543b90ec9aa54",
+          "foregroundSHA": "908c629950eee37fe9ae7731306ea340d1efb82c5edea1c30f0d568ce7518f64"
+        },
+        {
+          "poseID": "pose002",
+          "durationMS": 100,
+          "ordinarySHA": "ed6f29ae7a1d6b4c04d5185fec29752a890a7d694ddeacee827b2c470173629c",
+          "foregroundSHA": "c64c906f13db39c069ddcb7b0f15370a2f426062de38669783049b510cf513f5"
+        },
+        {
+          "poseID": "pose003",
+          "durationMS": 100,
+          "ordinarySHA": "3e97048f7f53fe1e46ea77ebfbaf2e14fd824ec9d7145c803204ea7244ccbb5a",
+          "foregroundSHA": "3836ac1e348b0f3c434e25ac903158ac7460eb9a118428c8dd3a561b5a3d361b"
+        },
+        {
+          "poseID": "pose004",
+          "durationMS": 100,
+          "ordinarySHA": "0b541d13583e633fb64c88a9aa1a6837e16972b24646029fa552983d214e03c7",
+          "foregroundSHA": "47b6680bee101a37841820dae31fd85e56619bae4728199cf048aa0271d426ac"
+        },
+        {
+          "poseID": "pose005",
+          "durationMS": 100,
+          "ordinarySHA": "cf8a274af9a2db6740fe3e5712e5ba2192581f9a101046d27dece97c75c2b6b0",
+          "foregroundSHA": "dbc09b943bdee7edd19b45e5ee6ea9cf8e4fad00f732ad3d40f05a8655f345eb"
+        },
+        {
+          "poseID": "pose006",
+          "durationMS": 100,
+          "ordinarySHA": "b49f652a0378e99587e300c662fdfedfbd1c671482e7e161c8fee127338852c4",
+          "foregroundSHA": "93a3df49be83216c440202418146128a48c6d3266c63f8dca2a08baf9d12164f"
+        },
+        {
+          "poseID": "pose007",
+          "durationMS": 100,
+          "ordinarySHA": "81e6ccf1b03eb74e581df09b56081e2616d0679c1da5aa1d28150fc73b8bb1a1",
+          "foregroundSHA": "242ea380e6f6056dd349be9aef42c712adacf49db993aad5ec25175b7384567c"
+        },
+        {
+          "poseID": "pose008",
+          "durationMS": 100,
+          "ordinarySHA": "1b10c3c21734f09aa20f3cbe467932fefc8424ed4f8c35f871cf71a9f1d69e78",
+          "foregroundSHA": "bd5620bc9d12f4da6796f692696f5b82d13bf8e2d5577ad223e41b257a8991dc"
+        },
+        {
+          "poseID": "pose009",
+          "durationMS": 100,
+          "ordinarySHA": "3c5f8182fd7161e531aa8496725ab59f90cb54e82333e51599c0b1b339b26cd2",
+          "foregroundSHA": "975d317cea08197a3a60a0d133d5a5ce387695c437d767337706fa26e6fe509f"
+        },
+        {
+          "poseID": "pose010",
+          "durationMS": 100,
+          "ordinarySHA": "ca3c86fdb34dc0e44f14c4c27b55f90edf295208ba29bcc20e52437143896bb5",
+          "foregroundSHA": "12963773c307644f69cdd181ba0d8ac25c84faea43ec63f6fb7f164d3aaf30ab"
+        },
+        {
+          "poseID": "pose011",
+          "durationMS": 100,
+          "ordinarySHA": "b3e090a1fe3e0383f4b281d449bd8eee4c80f84cf0cabf1b42b10e8ed78a7993",
+          "foregroundSHA": "b51e99d0013a4c447d8ac711e53c37e6ea79c072325bcf400d239ea73339c134"
+        },
+        {
+          "poseID": "pose012",
+          "durationMS": 100,
+          "ordinarySHA": "30d71ad1da95bf49d242087e0480eda8fd62f690a94e08715459fa3f5c1ddb1d",
+          "foregroundSHA": "63952be691763b200964d5f5bfdbd74db07679574eb33c31fc19e7b4070319d8"
+        },
+        {
+          "poseID": "pose013",
+          "durationMS": 100,
+          "ordinarySHA": "b10b6cb7beb2c3b2f33e092f0f1615b8eed72b7e437735c0cd7f1ef4bc02c62c",
+          "foregroundSHA": "0e03a7831a1dc1a579fad3d2c7a424e1db2a2dde8a5caea286a282bedd98ef0f"
+        },
+        {
+          "poseID": "pose014",
+          "durationMS": 100,
+          "ordinarySHA": "bb7bd2feff00b8c4ebe34fe9ab770de82abfeb675611eac038effe91a8f856de",
+          "foregroundSHA": "dfd846800f44ebea50da8a808f5f948d67bd36dc8c76d060644765c9e151637d"
+        },
+        {
+          "poseID": "pose015",
+          "durationMS": 100,
+          "ordinarySHA": "2ecb3f39a85a8ae1cae04b442af0b41ca236c25775bec19cf1268f96df12da48",
+          "foregroundSHA": "e4f9987ed0ac20aa7b5b08b37fe9ea331cc448dff4565cf8d91e67f5a350edd7"
+        },
+        {
+          "poseID": "pose016",
+          "durationMS": 100,
+          "ordinarySHA": "a7710d7effa360c3d05e9b7ba4375ad00a6dd8c07896fce64fe36e1384dcc16e",
+          "foregroundSHA": "315bcf15f032956f78399fa103644394b42bd3a52ec9e0913e72381ce44ac3b5"
+        },
+        {
+          "poseID": "pose017",
+          "durationMS": 100,
+          "ordinarySHA": "c958411ad703ae63f66b48eafad0027a13d73df054ea49806325e401d517d1ac",
+          "foregroundSHA": "04cde8c989b755e7b39539ac27d40feecadb30d1f5dc654d4b7d8bdf010c5922"
+        },
+        {
+          "poseID": "pose018",
+          "durationMS": 100,
+          "ordinarySHA": "a5c2c9c3fddc97ad49d56e1e036fa05a9509730dab1060ae6497bef3e6186b02",
+          "foregroundSHA": "692e97a66b9366e885d6f800b5a625855924ff2171fe3910177094ae426d43f8"
+        },
+        {
+          "poseID": "pose019",
+          "durationMS": 100,
+          "ordinarySHA": "13870af3600dfc5b462668254c4ad12ddeeb806093213b5826e08347402c32f0",
+          "foregroundSHA": "99e37356941a62884128739b2799b120d289496744c8fbc3876b985e800271ed"
+        }
+      ],
+      "stillIndex": 0,
+      "left": 31,
+      "top": 64,
+      "right": 419,
+      "bottom": 386
+    }
+  ]
 }

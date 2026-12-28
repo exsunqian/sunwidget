@@ -761,8 +761,8 @@ private struct LivingPetAppEpisodeView:View {
 
     var body:some View{
         // This schedule is App only; 30 Hz is a presentation opportunity,
-        // not a promise of 30 distinct poses. Every frame is an independently
-        // verified full composition, with the actual authored hold time.
+        // not a promise of 30 distinct poses. Every frame is a reviewed full
+        // composition: a source pose or a separately authored rain slot.
         TimelineView(.animation(minimumInterval:1.0/30,paused:finished)){ context in
             let start=clip.record.mode == .oneShotThenStill ? enteredAt:
                 LivingPetEpisodeClock.nextBoundary(componentID:presentation.componentID,scene:presentation.scene,after:presentation.renderedAt)

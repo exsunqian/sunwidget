@@ -175,7 +175,7 @@ def validate(root, fixture=False):
     seen_visual=set()
     for r in d["episodes"]:
         required="role artVersion context episode mode approvalID poseReviewID spaceReviewID canvas left top right bottom anchors frames stillIndex"
-        keys(r,required+(" native" if "native" in r else ""))
+        keys(r,required+(" native" if "native" in r else "")+(" sourcePoseCount" if "sourcePoseCount" in r else ""))
         require(r["role"] in ROLES and r["artVersion"]=="v2" and r["context"] in DOMAINS and r["episode"] in DOMAINS[r["context"]],"role/version/scene key")
         k=(r["artVersion"],r["role"],r["context"],r["episode"])
         require(k not in seen_keys,"duplicate key");seen_keys.add(k)
@@ -196,12 +196,30 @@ def validate(root, fixture=False):
         require("support" in ids and len(ids)==len(set(ids)),"support anchor and unique anchor names")
         frames=r["frames"]
         require(isinstance(frames,list) and 6<=len(frames)<=60 and type(r["stillIndex"]) is int and 0<=r["stillIndex"]<len(frames),"distinct bounded poses and static choice")
+        # A distinct rain display slot is not necessarily a distinct body pose.
+        source_count=r.get("sourcePoseCount")
+        if "sourcePoseCount" in r:
+            require(type(source_count) is int and 6<=source_count<=19
+                    and r["context"]=="weather" and r["episode"] in {"rainListen","rainShelter"}
+                    and r["mode"]=="loop" and "native" not in r and len(frames)==20,
+                    "rain slot provenance (App only)")
+            sequence=[f.get("sourcePoseID") for f in frames]
+            ids=[f"pose{i:03}" for i in range(source_count)]
+            require(all(x in ids for x in sequence),"valid source pose IDs")
+            mapped=[ids.index(x) for x in sequence]
+            require(mapped[0]==0 and mapped[-1]==source_count-1
+                    and set(mapped)==set(range(source_count))
+                    and all(b-a in (0,1) for a,b in zip(mapped,mapped[1:]))
+                    and all(f.get("durationMS")==100 for f in frames),
+                    "ordered complete source poses across 20 rain slots")
+        else:
+            require(not any("sourcePoseID" in f for f in frames),"source pose metadata is weather-slot only")
         directory=root.joinpath(*k)
         require(directory.resolve().is_relative_to(root.resolve()),"directory escapes root")
         elapsed=clip_bytes=0
         union=[side,side,0,0]
         for i,f in enumerate(frames):
-            keys(f,"poseID durationMS ordinarySHA foregroundSHA")
+            keys(f,"poseID durationMS ordinarySHA foregroundSHA"+(" sourcePoseID" if source_count is not None else ""))
             require(f["poseID"]==f"pose{i:03}" and type(f["durationMS"]) is int and 20<=f["durationMS"]<=1500,"pose id/hold")
             elapsed+=f["durationMS"]
             for surf in SURFACES:
@@ -236,7 +254,7 @@ def make_png(side, index, ordinary, seed):
         for x in range(side):
             l=20+index; t=24; r=side-24; b=side-20
             if l<=x<r and t<=y<b:
-                color=((50+seed+index*7)%220,80+index*11,110+seed%70,255)
+                color=((50+seed+index*7)%220,(80+index*11)%256,110+seed%70,255)
             elif ordinary:color=(228,218,202,255)
             else:color=(0,0,0,0)
             row.extend(color)
@@ -328,7 +346,41 @@ def make_fixture(root):
     wrong_rows=copy.deepcopy(records)
     wrong_rows[0]["context"]="sharedWorkState"
     write(wrong,wrong_rows)
-    for invalid in [tampered,conflict,wrong,bad_native]:
+    rain_slots=root/"rain-slots"
+    rain_directory=rain_slots/"v2/sheep/weather/rainListen/frames"
+    rain_directory.mkdir(parents=True)
+    source_map=[0,0,1,1,2,3,3,4,4,5,6,6,7,7,8,9,9,10,10,11]
+    rain_record=dict(role="sheep",artVersion="v2",context="weather",episode="rainListen",mode="loop",
+                     approvalID="fixture-rain",poseReviewID="fixture-pose",spaceReviewID="fixture-space",
+                     canvas=160,left=20,top=24,right=136,bottom=140,
+                     anchors=[dict(id="support",x=80,y=140)],frames=[],stillIndex=0,sourcePoseCount=12)
+    for i,j in enumerate(source_map):
+        frame=dict(poseID=f"pose{i:03}",sourcePoseID=f"pose{j:03}",durationMS=100)
+        for surf in SURFACES:
+            raw=make_png(160,i,surf=="ordinary",83)
+            (rain_directory/f"{i:03}-{surf}.png").write_bytes(raw)
+            frame[surf+"SHA"]=sha(raw)
+        rain_record["frames"].append(frame)
+    write(rain_slots,[rain_record])
+    require(validate(rain_slots,fixture=True)==1,"20 environment slots and 12 source poses")
+    bad_slots=[]
+    for name,change in [
+        ("rain-source-missing",lambda r:r["frames"][2].pop("sourcePoseID")),
+        ("rain-source-jump",lambda r:r["frames"][2].update(sourcePoseID="pose004")),
+        ("rain-source-backward",lambda r:r["frames"][4].update(sourcePoseID="pose000")),
+        ("rain-source-count",lambda r:r.update(sourcePoseCount=20)),
+        ("rain-source-native",lambda r:r.update(native={})),
+        ("rain-source-timing",lambda r:r["frames"][0].update(durationMS=90)),
+        ("rain-source-role",lambda r:r.update(role="invalidRole")),
+        ("rain-source-orphan",lambda r:r.pop("sourcePoseCount")),
+    ]:
+        candidate=root/name
+        shutil.copytree(rain_slots,candidate)
+        clone=copy.deepcopy(rain_record)
+        change(clone)
+        write(candidate,[clone])
+        bad_slots.append(candidate)
+    for invalid in [tampered,conflict,wrong,bad_native]+bad_slots:
         try:validate(invalid,fixture=True)
         except ValueError:pass
         else:raise AssertionError("invalid fixture accepted")

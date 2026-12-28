@@ -225,8 +225,35 @@ struct RainLabWidget:Widget{
    .supportedFamilies([.systemSmall,.systemMedium]).containerBackgroundRemovable(false).contentMarginsDisabled()
  }
 }
+// Separate, unmasked public dynamic-date control. No custom font, image,
+ // clipping, foreground effect or animation modifier on either live clock.
+struct RainClockControl:Widget {
+ var body:some WidgetConfiguration {
+  StaticConfiguration(kind:"com.sunqian.sunwidget.nativeglyphlab20261228.clock",provider:RainLabProvider()){entry in
+   VStack(alignment:.leading,spacing:4){
+    Text("Clock control").font(.caption.weight(.medium))
+    Text(entry.allowMotion ? "Timeline entry" : "Snapshot entry").font(.caption2)
+    Text(entry.date,format:.dateTime.hour().minute().second()).font(.caption2)
+    Text("Timer").font(.caption2)
+    Text(entry.anchor,style:.timer).font(.system(size:18,design:.monospaced))
+    Text("Stopwatch").font(.caption2)
+    Text(.currentDate,format:.stopwatch(startingAt:entry.anchor,maxPrecision:.milliseconds(100)))
+     .font(.system(size:15,design:.monospaced))
+     .lineLimit(1).minimumScaleFactor(0.65)
+   }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
+    .containerBackground(for:.widget){Color(uiColor:.systemBackground)}
+    .environment(\.locale,Locale(identifier:"en_US_POSIX"))
+  }
+  .configurationDisplayName("Clock control (no artwork)")
+  .description("Public dynamic dates only — simulator control")
+  .supportedFamilies([.systemSmall,.systemMedium])
+ }
+}
 @main struct RainLabBundle:WidgetBundle{
- var body:some Widget{RainLabWidget(variant:.a);RainLabWidget(variant:.b);RainLabWidget(variant:.c);RainLabWidget(variant:.d)}
+ var body:some Widget {
+  RainLabWidget(variant:.a);RainLabWidget(variant:.b);RainLabWidget(variant:.c);RainLabWidget(variant:.d)
+  RainClockControl()
+ }
 }
 ''')
 def plist(path,display,package,extra):
@@ -272,7 +299,7 @@ def configlist(key,settings):
 base={'CLANG_ENABLE_MODULES':'YES','IPHONEOS_DEPLOYMENT_TARGET':'27.0','SDKROOT':'iphoneos','SWIFT_VERSION':'5.0','SUPPORTED_PLATFORMS':'iphoneos iphonesimulator','TARGETED_DEVICE_FAMILY':'1,2','SWIFT_STRICT_CONCURRENCY':'minimal','ENABLE_USER_SCRIPT_SANDBOXING':'YES'}
 prjCfg=configlist('project',base)
 appCfg=configlist('app',{**base,'PRODUCT_NAME':'$(TARGET_NAME)','PRODUCT_BUNDLE_IDENTIFIER':HOST,'CODE_SIGN_STYLE':'Automatic','CURRENT_PROJECT_VERSION':'1','MARKETING_VERSION':'1.0','INFOPLIST_FILE':'App/Info.plist','GENERATE_INFOPLIST_FILE':'YES','INFOPLIST_KEY_UIApplicationSceneManifest_Generation':'YES','INFOPLIST_KEY_UILaunchScreen_Generation':'YES','ASSETCATALOG_COMPILER_APPICON_NAME':'AppIcon','SKIP_INSTALL':'NO','LD_RUNPATH_SEARCH_PATHS':['$(inherited)','@executable_path/Frameworks']})
-widgetCfg=configlist('widget',{**base,'PRODUCT_NAME':'$(TARGET_NAME)','PRODUCT_BUNDLE_IDENTIFIER':EXT,'CODE_SIGN_STYLE':'Automatic','CURRENT_PROJECT_VERSION':'1','MARKETING_VERSION':'1.0','INFOPLIST_FILE':'Widget/Info.plist','GENERATE_INFOPLIST_FILE':'NO','SKIP_INSTALL':'YES','APPLICATION_EXTENSION_API_ONLY':'YES','LD_RUNPATH_SEARCH_PATHS':['$(inherited)','@executable_path/Frameworks','@executable_path/../../Frameworks']})
+widgetCfg=configlist('widget',{**base,'COMPRESS_PNG_FILES':'NO','STRIP_PNG_TEXT':'NO','PRODUCT_NAME':'$(TARGET_NAME)','PRODUCT_BUNDLE_IDENTIFIER':EXT,'CODE_SIGN_STYLE':'Automatic','CURRENT_PROJECT_VERSION':'1','MARKETING_VERSION':'1.0','INFOPLIST_FILE':'Widget/Info.plist','GENERATE_INFOPLIST_FILE':'NO','SKIP_INSTALL':'YES','APPLICATION_EXTENSION_API_ONLY':'YES','LD_RUNPATH_SEARCH_PATHS':['$(inherited)','@executable_path/Frameworks','@executable_path/../../Frameworks']})
 assert obj('target.app','PBXNativeTarget',buildConfigurationList=appCfg,buildPhases=[appSrc,appFw,appRes,embed],buildRules=[],dependencies=[dep],name=APP,productName=APP,productReference=appProduct,productType='com.apple.product-type.application')==at
 assert obj('target.widget','PBXNativeTarget',buildConfigurationList=widgetCfg,buildPhases=[widgetSrc,widgetFw,widgetRes],buildRules=[],dependencies=[],name=WIDGET,productName=WIDGET,productReference=widgetProduct,productType='com.apple.product-type.app-extension')==wt
 assert obj('project','PBXProject',attributes={'LastSwiftUpdateCheck':2730,'LastUpgradeCheck':2730,'BuildIndependentTargetsInParallel':'YES','TargetAttributes':{str(at):{'CreatedOnToolsVersion':'27.3','ProvisioningStyle':'Automatic'},str(wt):{'CreatedOnToolsVersion':'27.3','ProvisioningStyle':'Automatic'}}},buildConfigurationList=prjCfg,compatibilityVersion='Xcode 14.0',developmentRegion='en',hasScannedForEncodings=0,knownRegions=['en','Base','zh-Hans'],mainGroup=rootGroup,productRefGroup=products,projectDirPath='',projectRoot='',targets=[at,wt])==projectRef
@@ -325,6 +352,12 @@ Build without signing or installing (Xcode iOS SDK 27.x):
     xcodebuild -project {APP}.xcodeproj -scheme {APP} -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/rain-font-lab-derived CODE_SIGNING_ALLOWED=NO build
 
 Only after explicit permission to install this isolated experimental app, compare 30 seconds of each variant at matched sizes/wallpaper on actual iPhone. Observe actual distinct slots and frame interval, lock/unlock, Low Power, Reduce Motion, memory, ordinary mode; do not claim transparent/refractive.
+
+## Apple SDK result and byte-preserving resource retry
+
+Grok #18, commit e86ae52: Xcode 27.2 built the isolated app and embedded extension; Apple CoreText actually verified 40/40 temporal glyphs, 20/20 distinct color poses and 10/10 fallback aliases for A/B/C and both D strikes. Four real Simulator Home Screen widgets appeared without a placeholder, but all art and ordinary timers remained static for 33.51 seconds. Xcode copypng rewrote all three loose PNGs, and the foreground had 16,291 differing decoded pixels. Thus B/C/D did not reach the tested glyph path. A's font passed the gate but did not move. No native motion or physical device proof.
+
+Disable PNG compression and text stripping explicitly in both widget build configurations; the strict original file SHA and image size gate are unchanged. Check all seven extension resources byte for byte after a clean build before claiming the A/B/C/D path is active. Do not accept converted PNGs or substitute their new hashes. Use new public Clock control (no artwork, no custom font, same .never entry provider) to distinguish Simulator live-date scheduling from font playback. It reports timeline vs snapshot, entry time, a standard timer and a system-font stopwatch. Compare actual changing regions separately. If both stock clocks freeze, the experiment cannot establish a font playback failure; if stock clocks tick but only art is frozen, investigate the system glyph path. Do not infer actual iPhone behavior from either result. No private API, fallback policy or production settings changed.
 ''')
 import xml.etree.ElementTree as ET
 ET.parse(shared/(APP+'.xcscheme'))

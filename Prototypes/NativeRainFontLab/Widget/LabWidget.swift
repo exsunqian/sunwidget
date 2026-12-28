@@ -62,6 +62,33 @@ struct RainLabWidget:Widget{
    .supportedFamilies([.systemSmall,.systemMedium]).containerBackgroundRemovable(false).contentMarginsDisabled()
  }
 }
+// Separate, unmasked public dynamic-date control. No custom font, image,
+ // clipping, foreground effect or animation modifier on either live clock.
+struct RainClockControl:Widget {
+ var body:some WidgetConfiguration {
+  StaticConfiguration(kind:"com.sunqian.sunwidget.nativeglyphlab20261228.clock",provider:RainLabProvider()){entry in
+   VStack(alignment:.leading,spacing:4){
+    Text("Clock control").font(.caption.weight(.medium))
+    Text(entry.allowMotion ? "Timeline entry" : "Snapshot entry").font(.caption2)
+    Text(entry.date,format:.dateTime.hour().minute().second()).font(.caption2)
+    Text("Timer").font(.caption2)
+    Text(entry.anchor,style:.timer).font(.system(size:18,design:.monospaced))
+    Text("Stopwatch").font(.caption2)
+    Text(.currentDate,format:.stopwatch(startingAt:entry.anchor,maxPrecision:.milliseconds(100)))
+     .font(.system(size:15,design:.monospaced))
+     .lineLimit(1).minimumScaleFactor(0.65)
+   }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
+    .containerBackground(for:.widget){Color(uiColor:.systemBackground)}
+    .environment(\.locale,Locale(identifier:"en_US_POSIX"))
+  }
+  .configurationDisplayName("Clock control (no artwork)")
+  .description("Public dynamic dates only — simulator control")
+  .supportedFamilies([.systemSmall,.systemMedium])
+ }
+}
 @main struct RainLabBundle:WidgetBundle{
- var body:some Widget{RainLabWidget(variant:.a);RainLabWidget(variant:.b);RainLabWidget(variant:.c);RainLabWidget(variant:.d)}
+ var body:some Widget {
+  RainLabWidget(variant:.a);RainLabWidget(variant:.b);RainLabWidget(variant:.c);RainLabWidget(variant:.d)
+  RainClockControl()
+ }
 }

@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256" viewBox="93.5 92.5 1067 1067" role="img">
+<title>SunWidget · Glass Sunrise</title>
+<defs>
+<path id="shell" d="M413 92.5H841C950 92.5 999 102 1055 139C1127 188 1155 260 1155 394V860C1155 976 1134 1032 1086 1082C1036 1136 975 1159.5 856 1159.5H404C298 1159.5 234 1141 176 1086C122 1034 99 971 99 857V392C99 273 122 212 176 163C232 110 297 92.5 413 92.5Z"/>
+<path id="rear" d="M539 207L936 345C979 360 1001 374 1019 397C1048 433 1050 475 1033 525L886 941C865 1001 831 1041 762 1041C745 1041 727 1037 706 1030L303 888Q261 873 244 829C204 800 198 750 219 697L364 318C381 271 399 234 437 213C470 195 503 194 539 207Z"/>
+<path id="pane" d="M396 365.5H741C791 365.5 824 376 854 407C884 438 895 476 895 521V847C895 898 885 932 854 963C824 993 791 1004 740 1004H401C349 1004 316 993 285 963C254 932 243 898 243 847V522C243 471 255 437 284 407C315 376 349 365.5 396 365.5Z"/>
+<linearGradient id="graphite" gradientUnits="userSpaceOnUse" x1="566" y1="99" x2="688" y2="1147"><stop offset="0%" stop-color="#2d2e31"/><stop offset="20%" stop-color="#292a2d"/><stop offset="56%" stop-color="#222327"/><stop offset="88%" stop-color="#1f2024"/><stop offset="100%" stop-color="#212225"/></linearGradient>
+<linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="523" y1="92" x2="719" y2="1160"><stop offset="0%" stop-color="#fffaff"/><stop offset="10%" stop-color="#c1c2ca"/><stop offset="55%" stop-color="#666771"/><stop offset="93%" stop-color="#81818b"/><stop offset="100%" stop-color="#cac7cf"/></linearGradient>
+<radialGradient id="shade" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(618 735) scale(530 460)"><stop offset="0%" stop-color="#050608" stop-opacity=".56"/><stop offset="64%" stop-color="#060608" stop-opacity=".3"/><stop offset="91%" stop-color="#0b0b0e" stop-opacity=".065"/><stop offset="100%" stop-color="#101015" stop-opacity="0"/></radialGradient>
+<linearGradient id="amber" gradientUnits="userSpaceOnUse" x1="439" y1="216" x2="871" y2="991"><stop offset="0%" stop-color="#ffc30b"/><stop offset="18%" stop-color="#ff9000"/><stop offset="42%" stop-color="#ff7006"/><stop offset="69%" stop-color="#ff561a"/><stop offset="100%" stop-color="#ff4236"/></linearGradient>
+<radialGradient id="saffron" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(339 389) scale(362 338)"><stop offset="0%" stop-color="#ffbf00" stop-opacity=".96"/><stop offset="64%" stop-color="#ffae00" stop-opacity=".4"/><stop offset="100%" stop-color="#ff9400" stop-opacity="0"/></radialGradient>
+<radialGradient id="ember" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(757 367) scale(326 304)"><stop offset="0%" stop-color="#ff5a00" stop-opacity=".64"/><stop offset="100%" stop-color="#ff6900" stop-opacity="0"/></radialGradient>
+<linearGradient id="frost" gradientUnits="userSpaceOnUse" x1="471" y1="376" x2="710" y2="945"><stop offset="0%" stop-color="#ffbb62"/><stop offset="17%" stop-color="#fdb35f"/><stop offset="42%" stop-color="#fc9862"/><stop offset="71%" stop-color="#fa7b66"/><stop offset="91%" stop-color="#fb6b67"/><stop offset="100%" stop-color="#fc706d"/></linearGradient>
+<radialGradient id="honey" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(450 406) scale(418 415)"><stop offset="0%" stop-color="#ffc55f" stop-opacity=".61"/><stop offset="60%" stop-color="#ffb455" stop-opacity=".28"/><stop offset="100%" stop-color="#ffa25e" stop-opacity="0"/></radialGradient>
+<radialGradient id="peach" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(266 736) scale(335 526)"><stop offset="0%" stop-color="#ffc9af" stop-opacity=".77"/><stop offset="55%" stop-color="#ffcba8" stop-opacity=".32"/><stop offset="100%" stop-color="#ffa683" stop-opacity="0"/></radialGradient>
+<linearGradient id="leftHaze" gradientUnits="userSpaceOnUse" x1="267" y1="491" x2="410" y2="544"><stop offset="0%" stop-color="#9d96a5" stop-opacity=".59"/><stop offset="38%" stop-color="#a796a0" stop-opacity=".38"/><stop offset="72%" stop-color="#b09496" stop-opacity=".09"/><stop offset="100%" stop-color="#c79aa1" stop-opacity="0"/></linearGradient>
+<linearGradient id="smoke" gradientUnits="userSpaceOnUse" x1="415" y1="771" x2="345" y2="970"><stop offset="0%" stop-color="#816b7d" stop-opacity="0"/><stop offset="18%" stop-color="#816b7d" stop-opacity=".09"/><stop offset="36%" stop-color="#856f80" stop-opacity=".27"/><stop offset="57%" stop-color="#846e7c" stop-opacity=".72"/><stop offset="78%" stop-color="#95828b" stop-opacity=".96"/><stop offset="100%" stop-color="#a69ca5"/></linearGradient>
+<radialGradient id="mist" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(265 970) scale(360 202)"><stop offset="0%" stop-color="#bfc0c6" stop-opacity=".68"/><stop offset="100%" stop-color="#b0afb9" stop-opacity="0"/></radialGradient>
+<linearGradient id="shine" gradientUnits="userSpaceOnUse" x1="269" y1="419" x2="891" y2="944"><stop offset="0%" stop-color="#fffefa"/><stop offset="25%" stop-color="#fff0c8"/><stop offset="62%" stop-color="#fff9f6"/><stop offset="100%" stop-color="#ffebe6"/></linearGradient>
+<radialGradient id="light" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(524 366) scale(191 33)"><stop offset="0%" stop-color="#fffde0" stop-opacity=".84"/><stop offset="25%" stop-color="#fff08b" stop-opacity=".6"/><stop offset="56%" stop-color="#ffda55" stop-opacity=".22"/><stop offset="80%" stop-color="#ffd259" stop-opacity=".04"/><stop offset="100%" stop-color="#ffd259" stop-opacity="0"/></radialGradient>
+<radialGradient id="warmth" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(522 371) scale(231 142)"><stop offset="0%" stop-color="#ffdd69" stop-opacity=".78"/><stop offset="40%" stop-color="#ffd85e" stop-opacity=".26"/><stop offset="100%" stop-color="#ffcc61" stop-opacity="0"/></radialGradient>
+<radialGradient id="glint" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(530 366) scale(265 8)"><stop offset="0%" stop-color="#ffffff"/><stop offset="38%" stop-color="#fffef4" stop-opacity=".88"/><stop offset="100%" stop-color="#fff6cf" stop-opacity="0"/></radialGradient>
+<radialGradient id="reflection" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(566 360) scale(249 53)"><stop offset="0%" stop-color="#ffffff" stop-opacity=".97"/><stop offset="63%" stop-color="#fffffa" stop-opacity=".55"/><stop offset="100%" stop-color="#fffcec" stop-opacity="0"/></radialGradient>
+</defs>
+<g id="background">
+<use xlink:href="#shell" fill="url(#graphite)"/>
+<use xlink:href="#shell" fill="url(#shade)"/>
+<use xlink:href="#shell" fill="none" opacity="0.018" stroke="url(#rim)" stroke-width="35" transform="matrix(0.966856 0 0 0.967198 20.781 20.534)"/>
+<use xlink:href="#shell" fill="none" opacity="0.026" stroke="url(#rim)" stroke-width="27" transform="matrix(0.974432 0 0 0.974695 16.031 15.841)"/>
+<use xlink:href="#shell" fill="none" opacity="0.035" stroke="url(#rim)" stroke-width="22" transform="matrix(0.979167 0 0 0.979381 13.063 12.907)"/>
+<use xlink:href="#shell" fill="none" opacity="0.045" stroke="url(#rim)" stroke-width="18" transform="matrix(0.982955 0 0 0.983130 10.688 10.560)"/>
+<use xlink:href="#shell" fill="none" opacity="0.06" stroke="url(#rim)" stroke-width="15" transform="matrix(0.985795 0 0 0.985942 8.906 8.800)"/>
+<use xlink:href="#shell" fill="none" opacity="0.073" stroke="url(#rim)" stroke-width="12" transform="matrix(0.988636 0 0 0.988754 7.125 7.040)"/>
+<use xlink:href="#shell" fill="none" opacity="0.079" stroke="url(#rim)" stroke-width="10" transform="matrix(0.990530 0 0 0.990628 5.938 5.867)"/>
+<use xlink:href="#shell" fill="none" opacity="0.09" stroke="url(#rim)" stroke-width="8" transform="matrix(0.992424 0 0 0.992502 4.750 4.694)"/>
+<use xlink:href="#shell" fill="none" opacity="0.035" stroke="url(#rim)" stroke-width="5" transform="matrix(0.995265 0 0 0.995314 2.969 2.933)"/>
+<use xlink:href="#shell" fill="none" opacity="0.06" stroke="url(#rim)" stroke-width="2" transform="matrix(0.998106 0 0 0.998126 1.188 1.173)"/>
+</g>
+<g id="sunset-glass">
+<use xlink:href="#rear" fill="url(#amber)"/>
+<use xlink:href="#rear" fill="url(#saffron)"/>
+<use xlink:href="#rear" fill="url(#ember)"/>
+<use xlink:href="#rear" fill="none" opacity="0.032" stroke="#fff7dd" stroke-width="11" transform="matrix(0.983847 0 0 0.984615 10.112 9.554)"/>
+<use xlink:href="#rear" fill="none" opacity="0.046" stroke="#fff7dd" stroke-width="7" transform="matrix(0.989721 0 0 0.990210 6.435 6.080)"/>
+<use xlink:href="#rear" fill="none" opacity="0.076" stroke="#fff7dd" stroke-width="4" transform="matrix(0.994126 0 0 0.994406 3.677 3.474)"/>
+<use xlink:href="#rear" fill="none" opacity="0.14" stroke="#fff7dd" stroke-width="2" transform="matrix(0.997063 0 0 0.997203 1.838 1.737)"/>
+<use xlink:href="#rear" fill="url(#light)" opacity="0.65"/>
+</g>
+<g id="frosted-glass">
+<use xlink:href="#pane" fill="url(#frost)"/>
+<use xlink:href="#pane" fill="url(#honey)"/>
+<use xlink:href="#pane" fill="url(#peach)"/>
+<use xlink:href="#pane" fill="url(#leftHaze)"/>
+<use xlink:href="#pane" fill="url(#smoke)"/>
+<use xlink:href="#pane" fill="url(#mist)"/>
+<use xlink:href="#pane" fill="url(#warmth)"/>
+<use xlink:href="#pane" fill="url(#light)"/>
+<use xlink:href="#pane" fill="none" opacity="0.018" stroke="url(#shine)" stroke-width="50" transform="matrix(0.923313 0 0 0.921753 43.635 53.599)"/>
+<use xlink:href="#pane" fill="none" opacity="0.025" stroke="url(#shine)" stroke-width="40" transform="matrix(0.938650 0 0 0.937402 34.908 42.879)"/>
+<use xlink:href="#pane" fill="none" opacity="0.03" stroke="url(#shine)" stroke-width="32" transform="matrix(0.950920 0 0 0.949922 27.926 34.304)"/>
+<use xlink:href="#pane" fill="none" opacity="0.034" stroke="url(#shine)" stroke-width="27" transform="matrix(0.958589 0 0 0.957746 23.563 28.944)"/>
+<use xlink:href="#pane" fill="none" opacity="0.042" stroke="url(#shine)" stroke-width="22" transform="matrix(0.966258 0 0 0.965571 19.199 23.584)"/>
+<use xlink:href="#pane" fill="none" opacity="0.048" stroke="url(#shine)" stroke-width="18" transform="matrix(0.972393 0 0 0.971831 15.709 19.296)"/>
+<use xlink:href="#pane" fill="none" opacity="0.05" stroke="url(#shine)" stroke-width="14" transform="matrix(0.978528 0 0 0.978091 12.218 15.008)"/>
+<use xlink:href="#pane" fill="none" opacity="0.056" stroke="url(#shine)" stroke-width="11" transform="matrix(0.983129 0 0 0.982786 9.600 11.792)"/>
+<use xlink:href="#pane" fill="none" opacity="0.074" stroke="url(#shine)" stroke-width="9" transform="matrix(0.986196 0 0 0.985915 7.854 9.648)"/>
+<use xlink:href="#pane" fill="none" opacity="0.081" stroke="url(#shine)" stroke-width="7" transform="matrix(0.989264 0 0 0.989045 6.109 7.504)"/>
+<use xlink:href="#pane" fill="none" opacity="0.11" stroke="url(#shine)" stroke-width="5" transform="matrix(0.992331 0 0 0.992175 4.363 5.360)"/>
+<use xlink:href="#pane" fill="none" opacity="0.19" stroke="url(#shine)" stroke-width="3.6" transform="matrix(0.994479 0 0 0.994366 3.142 3.859)"/>
+<use xlink:href="#pane" fill="none" opacity="0.21" stroke="url(#shine)" stroke-width="2.6" transform="matrix(0.996012 0 0 0.995931 2.269 2.787)"/>
+<use xlink:href="#pane" fill="none" opacity="0.46" stroke="url(#shine)" stroke-width="1.7" transform="matrix(0.997393 0 0 0.997340 1.484 1.822)"/>
+<use xlink:href="#pane" fill="none" opacity="0.68" stroke="url(#shine)" stroke-width="1" transform="matrix(0.998466 0 0 0.998435 0.873 1.072)"/>
+<use xlink:href="#pane" fill="url(#glint)"/>
+<use xlink:href="#pane" fill="url(#reflection)" opacity="0.28"/>
+</g>
+</svg>

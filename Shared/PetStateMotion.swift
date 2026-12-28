@@ -705,14 +705,15 @@ struct LivingPetEpisodeAvailability {
 }
 
 enum LivingPetEpisodePlayback:String {
-    case motion, still, fallback
+    case motion, oneShotThenStill, still, fallback
+    var isAnimated:Bool{self == .motion || self == .oneShotThenStill}
 }
 struct LivingPetEpisodeSelection:Equatable {
     let asset:LivingPetEpisodeAssetKey?
     let playback:LivingPetEpisodePlayback
     let fallback:LivingPetStillFallback
     let eligibleMotionCount:Int
-    var rotationEnabled:Bool {playback == .motion && eligibleMotionCount>1}
+    var rotationEnabled:Bool {playback.isAnimated && eligibleMotionCount>1}
 }
 
 enum LivingPetEpisodeCatalog {
@@ -738,8 +739,9 @@ enum LivingPetEpisodeCatalog {
         guard let phase=state.legacyPhase,phase != .unknown else{return [.idleLook]}
         switch phase {
         case .beforeWork:
-            if !state.awake && !state.preparingSoon{return state.sleepTransition ? [.sleepYawn,.sleepCovers,.sleepDeep]:[.sleepDeep]}
-            return [.prepareDesk,.prepareStretch]
+            if state.preparingSoon{return [.prepareDesk,.prepareStretch]}
+            if !state.awake{return state.sleepTransition ? [.sleepYawn,.sleepCovers,.sleepDeep]:[.sleepDeep]}
+            return [.idleLook]
         case .onBreak:return [.breakMeal,.breakNap]
         case .working:
             if state.scene == .salary {
@@ -817,28 +819,40 @@ extension LivingPetBehaviorResolver {
                         requested:DesktopPetMotion = .automatic,visualAllowed:Bool=true,
                         reduceMotion:Bool=false,lowPower:Bool=false,appPreview:Bool=false,
                         verifiedTransientPlayback:Bool=false)->LivingPetEpisodeSelection {
-        var pool=requested == .attentionPreview ? [LivingPetEpisodeID.idleLook]:LivingPetEpisodeCatalog.pool(state:state)
+        let scenePool=requested == .attentionPreview ? [LivingPetEpisodeID.idleLook]:LivingPetEpisodeCatalog.pool(state:state)
+        var pool=scenePool
         // A dynamic widget entry may remain on screen far beyond its target
         // due to system scheduling. Do not enable a short start/finish story
         // on the desktop until the actual player can finish it without
         // replaying. App foreground playback has its own real clock.
+        let transient:Set<LivingPetEpisodeID>=[.collectCoin,.shiftCelebrate,.anticipatePack,.sleepYawn,.sleepCovers]
         if !appPreview && !verifiedTransientPlayback {
-            let transient:Set<LivingPetEpisodeID>=[.shiftCelebrate,.anticipatePack,.sleepYawn,.sleepCovers]
             pool=pool.filter{!transient.contains($0)}
         }
         let stills=availability.stillKeys(role:role,version:artVersion)
         let motion=availability.motionKeys(role:role,version:artVersion)
-        var ready=pool.filter{motion.contains($0)}
-        if ready == [.workSneakPhone]{ready=[]}
-        let eligible=ready.isEmpty ? pool.filter{stills.contains($0)}:ready
+        func useful(_ ids:[LivingPetEpisodeID])->[LivingPetEpisodeID]{
+            // A coin and phone alone do not constitute a useful diversified
+            // work pack. Don't count a phone clip that cannot enter rotation.
+            let ordinary=ids.filter{$0 != .collectCoin && $0 != .workSneakPhone}
+            return ordinary.isEmpty ? ids.filter{$0 != .workSneakPhone}:ids
+        }
+        let ready=useful(pool.filter{motion.contains($0)})
+        var eligible=ready.isEmpty ? useful(pool.filter{stills.contains($0)}):ready
+        // The correct approved salary still is useful even before one-shot
+        // timing is proven; don't fall through to a hole-backed v1 animal.
+        if eligible.isEmpty && scenePool.contains(.collectCoin) && stills.contains(.collectCoin){
+            eligible=[.collectCoin]
+        }
         let fallback=LivingPetManifest.entry(role:role,state:state).stillFallback
         guard let selected=LivingPetEpisodeClock.choose(eligible,componentID:componentID,state:state,at:date) else{
             return .init(asset:nil,playback:.fallback,fallback:fallback,eligibleMotionCount:0)
         }
         let neutralWeatherFallback=state.scene == .weather && selected.requiredContext != .weather
-        let play=VisualMotionPermission.permits(allowed:visualAllowed,available:motion.contains(selected) && requested != .still && !neutralWeatherFallback,
+        let play=VisualMotionPermission.permits(allowed:visualAllowed,available:motion.contains(selected) && pool.contains(selected) && requested != .still && !neutralWeatherFallback,
                                                reduced:reduceMotion,lowPower:lowPower,appPreview:appPreview)
-        return .init(asset:.init(role:role,artVersion:artVersion,episode:selected),playback:play ? .motion:.still,
+        let playback:LivingPetEpisodePlayback = play ? (transient.contains(selected) ? .oneShotThenStill:.motion):.still
+        return .init(asset:.init(role:role,artVersion:artVersion,episode:selected),playback:playback,
                      fallback:fallback,eligibleMotionCount:ready.count)
     }
 }
@@ -860,11 +874,12 @@ struct LivingPetTimelineCapabilities:Equatable {
         let active=LivingPetBehaviorResolver.legacyAction(species:species,state:normal)
         let approaching=LivingPetBehaviorResolver.legacyAction(species:species,state:approach)
         let rest=LivingPetBehaviorResolver.legacyAction(species:species,state:afterWork)
-        guard active != nil || approaching != nil || rest != nil else{return nil}
-        // Preserve original sleep boundaries for all existing animated work
-        // scenes. Only a genuinely different anticipation path needs its
-        // additional 30-minute event (currently legacy Rabbit).
-        return .init(tracksRest:true,tracksAnticipation:scene == .countdown && approaching != nil && approaching != active,
+        let night=LivingPetBehaviorResolver.legacyAction(species:species,state:.init(scene:scene,cue:.asleep,legacyPhase:.afterWork,awake:false))
+        guard active != nil || approaching != nil || rest != nil || night != nil else{return nil}
+        // Keep wake/sleep boundaries only where a real legacy pose changes.
+        // Unsupported rest motion must not consume the finite entry budget.
+        // Only distinct anticipation behavior needs the 30-minute event.
+        return .init(tracksRest:rest != night,tracksAnticipation:scene == .countdown && approaching != nil && approaching != active,
                      tracksV2PackingAndCelebration:false,tracksStories:false)
     }
     static func living(scene:LivingPetScene,enabled:Bool,selection:LivingPetEpisodeSelection?=nil,
@@ -872,7 +887,7 @@ struct LivingPetTimelineCapabilities:Equatable {
         // No work schedule planning for weather. V2 is not enabled until
         // an approved package is actually selected in the future renderer.
         guard enabled,scene != .weather else{return nil}
-        return .init(tracksRest:true,tracksAnticipation:scene == .countdown,tracksV2PackingAndCelebration:verifiedTransientPlayback,
+        return .init(tracksRest:true,tracksAnticipation:scene == .countdown,tracksV2PackingAndCelebration:verifiedTransientPlayback && selection?.playback.isAnimated == true,
                      tracksStories:selection?.rotationEnabled == true)
     }
 }

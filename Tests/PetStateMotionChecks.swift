@@ -348,13 +348,23 @@ import Foundation
             expect("shipped v2 episode catalog empty until real verification",pending.asset==nil && pending.playback == .fallback && !pending.rotationEnabled)
             if role == .pig || role == .sheep{expect("no old hole-pig or goat fallback",pending.fallback == .neutralPlaceholder)}
         }
+        let coinOnly=fixtureAvailability([.collectCoin])
+        let defaultDesk=LivingPetBehaviorResolver.episode(role:.pig,state:sOn,componentID:identifier,at:clock,availability:coinOnly)
+        let explicitShot=LivingPetBehaviorResolver.episode(role:.pig,state:sOn,componentID:identifier,at:clock,availability:coinOnly,appPreview:true)
+        expect("new one-shot coin is never looped by unverified native desktop",
+               defaultDesk.asset?.episode == .collectCoin && defaultDesk.playback == .still &&
+               explicitShot.asset?.episode == .collectCoin && explicitShot.playback == .oneShotThenStill)
+        let laterStart=LivingPetSceneState.work(kind:.offDutyCountdown,phase:.beforeWork,at:workAt(600),scheduledEnd:workAt(1020),nextBoundary:workAt(780))!
+        expect("distant daytime start does not play preparation perpetually",
+               laterStart.awake && !laterStart.preparingSoon && LivingPetEpisodeCatalog.pool(state:laterStart)==[.idleLook])
+
         let valid=fixtureAvailability([.collectCoin,.workKeyboard,.workDocuments])
         func pick(_ when:Date,_ mode:DesktopPetMotion = .automatic,reduce:Bool=false,low:Bool=false)->LivingPetEpisodeSelection{
             LivingPetBehaviorResolver.episode(role:.pig,state:sOn,componentID:identifier,at:when,availability:valid,
-                                               requested:mode,reduceMotion:reduce,lowPower:low)
+                                               requested:mode,reduceMotion:reduce,lowPower:low,verifiedTransientPlayback:true)
         }
         let startStory=pick(clock)
-        expect("same input across rerender is stable",startStory==pick(clock) && startStory.playback == .motion && startStory.rotationEnabled)
+        expect("same input across rerender is stable",startStory==pick(clock) && startStory.playback.isAnimated && startStory.rotationEnabled)
         let next=LivingPetEpisodeClock.nextBoundary(componentID:identifier,scene:.salary,after:clock)
         expect("strict next story bucket ≤30min",next>clock && next.timeIntervalSince(clock)<=LivingPetEpisodeClock.period &&
                LivingPetEpisodeClock.bucket(componentID:identifier,scene:.salary,at:next)==LivingPetEpisodeClock.bucket(componentID:identifier,scene:.salary,at:clock)+1)
@@ -375,8 +385,8 @@ import Foundation
         expect("missing correct static fallback rejects motion asset",
                LivingPetBehaviorResolver.episode(role:.pig,state:sOn,componentID:identifier,at:clock,availability:withoutStill).asset==nil)
         expect("zero/unknown pay cannot select coin even if the file exists",
-               LivingPetBehaviorResolver.episode(role:.pig,state:zeroState,componentID:identifier,at:clock,availability:fixtureAvailability([.collectCoin])).asset==nil &&
-               LivingPetBehaviorResolver.episode(role:.pig,state:noWage,componentID:identifier,at:clock,availability:fixtureAvailability([.collectCoin])).asset==nil)
+               LivingPetBehaviorResolver.episode(role:.pig,state:zeroState,componentID:identifier,at:clock,availability:fixtureAvailability([.collectCoin]),verifiedTransientPlayback:true).asset==nil &&
+               LivingPetBehaviorResolver.episode(role:.pig,state:noWage,componentID:identifier,at:clock,availability:fixtureAvailability([.collectCoin]),verifiedTransientPlayback:true).asset==nil)
         let pair=fixtureAvailability([.workKeyboard,.workSneakPhone])
         var phoneCount=0
         for index in 0..<4{
@@ -387,12 +397,16 @@ import Foundation
         expect("partial pack phone story at most quarter and never standalone",phoneCount==1 &&
                LivingPetBehaviorResolver.episode(role:.pig,state:workNow,componentID:identifier,at:clock,
                    availability:fixtureAvailability([.workSneakPhone])).asset==nil)
+        let sparseWork=LivingPetBehaviorResolver.episode(role:.pig,state:sOn,componentID:identifier,at:clock,
+                       availability:fixtureAvailability([.collectCoin,.workSneakPhone]),verifiedTransientPlayback:true)
+        expect("coin and phone-only pack counts just one effective rotating choice",
+               sparseWork.asset?.episode == .collectCoin && sparseWork.eligibleMotionCount==1 && !sparseWork.rotationEnabled)
         let finishPack=fixtureAvailability([.shiftCelebrate,.homeGame])
         expect("desktop does not replay unverified transient; App can demonstrate exact valid window",
                LivingPetBehaviorResolver.episode(role:.pig,state:cHome,componentID:identifier,at:workAt(1140),
                    availability:finishPack).asset?.episode == .homeGame &&
                LivingPetBehaviorResolver.episode(role:.pig,state:cHome,componentID:identifier,at:workAt(1140),
-                   availability:finishPack,appPreview:true).asset?.episode == .shiftCelebrate &&
+                   availability:finishPack,appPreview:true).playback == .oneShotThenStill &&
                LivingPetBehaviorResolver.episode(role:.pig,state:afterWindow,componentID:identifier,at:workAt(1142),
                    availability:finishPack,verifiedTransientPlayback:true).asset?.episode == .homeGame)
         let packingPack=fixtureAvailability([.anticipatePack])
@@ -430,6 +444,10 @@ import Foundation
                LivingPetTimelineCapabilities.legacy(species:.pig,kind:.earnedToday) != nil &&
                LivingPetTimelineCapabilities.legacy(species:.tiger,kind:.earnedToday)==nil &&
                LivingPetTimelineCapabilities.legacy(species:.pig,kind:.offDutyCountdown)==nil)
+        expect("legacy sleep boundaries only for real different poses",
+               LivingPetTimelineCapabilities.legacy(species:.pig,kind:.earnedToday)?.tracksRest == true &&
+               LivingPetTimelineCapabilities.legacy(species:.goat,kind:.earnedToday)?.tracksRest == false &&
+               LivingPetTimelineCapabilities.legacy(species:.penguin,kind:.offDutyCountdown)?.tracksRest == true)
         for role in [NativePetSpecies.rabbit,.penguin,.otter]{
             let cap=LivingPetTimelineCapabilities.legacy(species:role,kind:.offDutyCountdown)!
             expect("actual legacy scene chooses exact native behavior",cap.tracksAnticipation == (role == .rabbit) && !cap.tracksStories)
@@ -452,7 +470,8 @@ import Foundation
                      capabilities:.init(tracksRest:true,tracksAnticipation:true,tracksV2PackingAndCelebration:false,tracksStories:false))
         expect("dense real business schedule never evicted by decorative stories",denseCap.boundaries==denseHard.boundaries && denseCap.refreshAfter==denseHard.refreshAfter)
         expect("still selection never requests a story rotation",
-               LivingPetTimelineCapabilities.living(scene:.salary,enabled:true,selection:pick(clock,.still))?.tracksStories == false)
+               LivingPetTimelineCapabilities.living(scene:.salary,enabled:true,selection:pick(clock,.still))?.tracksStories == false &&
+               LivingPetTimelineCapabilities.living(scene:.salary,enabled:true,selection:pick(clock,.still),verifiedTransientPlayback:true)?.tracksV2PackingAndCelebration == false)
 
         print("PET STATE: \(count) PASS")
     }

@@ -180,3 +180,7 @@ App/Resources/LivingPets 作为唯一全量素材源，Widget/Resources/LivingPe
 ## 研发覆盖审计
 
 [当前完整覆盖矩阵](LIVING-PETS-V2-COVERAGE.md) 以明确Git内容树和catalog blob为基准。用 python3 Scripts/report-living-pet-coverage.py --repo . --ref HEAD --format markdown（或json）重新计算；只读Git blob，不访问网络、不构建、不导入素材。原生证明/场景候选/Widget静帧/空缺分开，不把计数当真机验收。源码真实姿态质量与PNG验证仍由既有流程负责。
+
+## App 减弱动态首帧防护（候选）
+
+Grok #16 真实模拟器发现系统减弱动态打开后重进兔正计薪预览仍出现一次空盘→末帧；当时系统状态到达 SwiftUI 的确切先后未知。入口同时读取环境和 UIKit 的实际状态、前后台及通知变化，保持 App 后端/相同选中剧情，禁用视图动画事务；内层逐帧索引在禁止动态时只返回批准静帧。业务数据30秒刷新不依赖视觉动态开关。需实测开启前后、首次可见帧、进行中关闭及重新入场，而非仅等末帧。

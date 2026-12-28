@@ -115,7 +115,14 @@ struct HostCompositionSample:View {
     var refreshWeather:Bool = true
     @ObservedObject private var weather=HostWeatherPreview.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @Environment(\.scenePhase) private var sampleScenePhase
+    @State private var systemReducedMotion=UIAccessibility.isReduceMotionEnabled
     var body:some View{
+        // The environment can arrive after the first preview body on return
+        // from Settings. Read UIKit now as well as observing future changes.
+        let permitPreview = !forceStill && !reducedMotion && !systemReducedMotion &&
+            !UIAccessibility.isReduceMotionEnabled && sampleScenePhase == .active
         let preference=PersonalGlassPolicy.ordinaryPreference(
             explicit:nil,component:plan.appearance?.material,personalThreeKinds:PersonalGlassDeployment.isThreeKindBuild)
         let color=DesktopSurfacePolicy.ordinaryColor(material:material,preference:preference,
@@ -132,7 +139,8 @@ struct HostCompositionSample:View {
                     .environment(\.desktopMaterial,material)
                     .environment(\.desktopCustomSurface,color != nil || (material == .ordinary && customSurface))
                     .environment(\.desktopPetMotion,forceStill ? .still:(plan.appearance?.motion.motion ?? .automatic))
-                    .environment(\.desktopVisualMotionAllowed,!forceStill)
+                    .environment(\.desktopVisualMotionAllowed,permitPreview)
+                    .transaction{tx in if !permitPreview {tx.animation=nil;tx.disablesAnimations=true}}
                     .environment(\.desktopPetSelection,plan.appearance?.animal ?? .inherit)
                     .environment(\.desktopWeather,weather.reading(for:plan.weatherStation))
                     .frame(width:w,height:h)
@@ -143,6 +151,10 @@ struct HostCompositionSample:View {
             .frame(maxWidth:w)
             .clipped()
             .allowsHitTesting(false)
+            .onAppear{systemReducedMotion=UIAccessibility.isReduceMotionEnabled}
+            .onChange(of:sampleScenePhase){_,_ in systemReducedMotion=UIAccessibility.isReduceMotionEnabled}
+            .onReceive(NotificationCenter.default.publisher(for:UIAccessibility.reduceMotionStatusDidChangeNotification)
+                .receive(on:DispatchQueue.main)){_ in systemReducedMotion=UIAccessibility.isReduceMotionEnabled}
             .task(id:refreshWeather ? plan.weatherStation:nil){
                 if refreshWeather,let station=plan.weatherStation{await weather.refresh(station)}
             }
@@ -3285,7 +3297,6 @@ struct AppEditorPreview:View {
     var animate:Bool = false
     var caption:String = "参考尺寸 · 不更改已添加的桌面尺寸"
     var label:String = "当前草稿预览"
-    @Environment(\.accessibilityReduceMotion) private var reduced
     var body:some View{
         let logical=size.logicalSize
         let factor=max(0.01,min(1,max(1,availableWidth)/logical.width,max(1,height)/logical.height))
@@ -3293,7 +3304,7 @@ struct AppEditorPreview:View {
             Group{
                 if let plan{
                     HostCompositionSample(plan:plan,logicalSize:logical,material:material,
-                        customSurface:plan.appearance?.background != nil,forceStill:reduced || !animate,refreshWeather:false)
+                        customSurface:plan.appearance?.background != nil,forceStill:!animate,refreshWeather:false)
                         .frame(width:logical.width*factor,height:logical.height*factor)
                         .accessibilityLabel(label)
                 }else{

@@ -804,6 +804,10 @@ import Foundation
                        LivingPetEpisodeFrameClock.frameIndex(record:record,elapsed:terminalStart+0.001)==11 &&
                        LivingPetEpisodeFrameClock.frameIndex(record:record,elapsed:2.0)==11 &&
                        LivingPetEpisodeFrameClock.frameIndex(record:record,elapsed:300)==11)
+                expect("quiet salary never publishes a moving frame even before its initial clock tick",
+                       [0,0.001,0.684,1.422,2,5.742,60].allSatisfy{
+                           LivingPetEpisodeFrameClock.frameIndex(record:record,elapsed:$0,motionAllowed:false)==11
+                       } && LivingPetEpisodeFrameClock.frameIndex(record:record,elapsed:0)==0)
                 expect("salary no source count, wrong still, wrong timing and extra body rejected",
                        rejectsMutation(record){r in
                            _=r.removeValue(forKey:"sourcePoseCount")
@@ -821,6 +825,17 @@ import Foundation
                 expect("actual positive earning can select own coin exactly once per scene",
                        Set(choices.compactMap{$0.asset})==Set([key]+(other.map{[$0]} ?? [])) &&
                        choices.allSatisfy{$0.playback == ($0.asset==key ? .oneShotThenStill:.motion)})
+                for i in 0..<4 where choices[i].asset==key {
+                    let t=workAt(600+i*30)
+                    let state=LivingPetSceneState.work(kind:.earnedToday,readout:positiveAndZero,at:t)!
+                    let quiet=[
+                        LivingPetBehaviorResolver.episode(role:role,state:state,componentID:identifier,at:t,availability:produced,requested:.still,appPreview:true),
+                        LivingPetBehaviorResolver.episode(role:role,state:state,componentID:identifier,at:t,availability:produced,visualAllowed:false,appPreview:true),
+                        LivingPetBehaviorResolver.episode(role:role,state:state,componentID:identifier,at:t,availability:produced,reduceMotion:true,appPreview:true)
+                    ]
+                    expect("quiet App policy keeps the same reviewed scene and only its still frame",
+                           quiet.allSatisfy{$0.asset==key && $0.playback == .still && !$0.rotationEnabled})
+                }
                 for state in [zeroState,noWage,sOff,missing,workNow,cAnt,cHome,deepNight,weatherStates[2]] {
                     expect("recovered salary clip never substitutes unrelated states",
                            LivingPetBehaviorResolver.episode(role:role,state:state,componentID:identifier,at:clock,
@@ -989,6 +1004,12 @@ import Foundation
                 expect("real positive salary App one-shot and Widget matching static only",
                        appCoin?.episode.asset==coinKey && appCoin?.episode.playback == .oneShotThenStill &&
                        deskCoin?.episode.asset==coinKey && deskCoin?.episode.playback == .still)
+                let lowPowerCoin=LivingPetPresentation.resolve(plan:salaryPlan,selection:.inherit,at:clock,
+                             lowPower:true,appPreview:true,availability:appReady)
+                let reducedCoin=LivingPetPresentation.resolve(plan:salaryPlan,selection:.inherit,at:clock,
+                             reduceMotion:true,appPreview:true,availability:appReady)
+                expect("actual salary presentation preserves the same approved still in Low Power or Reduce Motion",
+                       [lowPowerCoin,reducedCoin].allSatisfy{$0?.episode.asset==coinKey && $0?.episode.playback == .still})
                 let samePhase=LivingPetEpisodeFrameClock.nativeAnchor(componentID:identifier,key:rainKey,at:clock)
                 let otherPhases=(0..<8).map{i in
                     LivingPetEpisodeFrameClock.nativeAnchor(componentID:UUID(uuidString:String(format:"00000000-0000-4000-8000-%012d",i))!,key:rainKey,at:clock)

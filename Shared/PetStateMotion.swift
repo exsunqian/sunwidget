@@ -1348,7 +1348,8 @@ struct LivingPetEpisodeAssetCatalog {
 }
 
 enum LivingPetEpisodeFrameClock {
-    static func frameIndex(record:LivingPetEpisodeRecord,elapsed:TimeInterval)->Int{
+    static func frameIndex(record:LivingPetEpisodeRecord,elapsed:TimeInterval,motionAllowed:Bool=true)->Int{
+        if !motionAllowed{return record.frames.indices.contains(record.stillIndex) ? record.stillIndex:0}
         guard !record.frames.isEmpty,record.durationMS>0,elapsed.isFinite,elapsed>=0 else{return 0}
         let t=elapsed*1000,total=Double(record.durationMS)
         if record.mode == .oneShotThenStill && t>=total{return record.frames.count-1}

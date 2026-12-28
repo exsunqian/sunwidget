@@ -761,22 +761,35 @@ private struct LivingPetAppEpisodeView:View {
     let still:UIImage
     @State private var enteredAt=Date()
     @State private var finished=false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.desktopVisualMotionAllowed) private var visualAllowed
+    private var permitsFrames:Bool{
+        presentation.episode.playback.isAnimated && visualAllowed && !reduceMotion &&
+            !UIAccessibility.isReduceMotionEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
 
     var body:some View{
-        // This schedule is App only; 30 Hz is a presentation opportunity,
-        // not a promise of 30 distinct poses. Every frame is a reviewed full
-        // composition: a source pose or a separately authored rain slot.
-        TimelineView(.animation(minimumInterval:clip.record.eyeBlink == nil ? 1.0/30:1.0/60,paused:finished)){ context in
-            let start=clip.record.mode == .oneShotThenStill ? enteredAt:
-                LivingPetEpisodeClock.nextBoundary(componentID:presentation.componentID,scene:presentation.scene,after:presentation.renderedAt)
-                    .addingTimeInterval(-LivingPetEpisodeClock.period)
-            let index=LivingPetEpisodeFrameClock.frameIndex(record:clip.record,elapsed:context.date.timeIntervalSince(start))
-            let frame=LivingPetEpisodeImages.image(clip:clip,index:index,surface:surface) ?? still
-            Image(uiImage:frame).renderingMode(.original).resizable().scaledToFit()
+        if !permitsFrames {
+            Image(uiImage:still).renderingMode(.original).resizable().scaledToFit()
                 .frame(width:width,height:height,alignment:.bottom)
-                .onChange(of:index){_,newIndex in
-                    if clip.record.mode == .oneShotThenStill && newIndex==clip.record.frames.count-1{finished=true}
-                }
+                .transaction{tx in tx.animation=nil;tx.disablesAnimations=true}
+        }else{
+            // This schedule is App only; 30 Hz is a presentation opportunity,
+            // not a promise of 30 distinct poses. Every frame is a reviewed full
+            // composition: a source pose or a separately authored rain slot.
+            TimelineView(.animation(minimumInterval:clip.record.eyeBlink == nil ? 1.0/30:1.0/60,paused:finished)){ context in
+                let start=clip.record.mode == .oneShotThenStill ? enteredAt:
+                    LivingPetEpisodeClock.nextBoundary(componentID:presentation.componentID,scene:presentation.scene,after:presentation.renderedAt)
+                        .addingTimeInterval(-LivingPetEpisodeClock.period)
+                let index=LivingPetEpisodeFrameClock.frameIndex(record:clip.record,elapsed:context.date.timeIntervalSince(start),
+                                                                motionAllowed:permitsFrames)
+                let frame=LivingPetEpisodeImages.image(clip:clip,index:index,surface:surface) ?? still
+                Image(uiImage:frame).renderingMode(.original).resizable().scaledToFit()
+                    .frame(width:width,height:height,alignment:.bottom)
+                    .onChange(of:index){_,newIndex in
+                        if clip.record.mode == .oneShotThenStill && newIndex==clip.record.frames.count-1{finished=true}
+                    }
+            }
         }
     }
 }
@@ -799,6 +812,7 @@ private struct LivingPetSceneForeground:View {
     @ViewBuilder private func episode(_ clip:LivingPetLoadedEpisode,still:UIImage,width:CGFloat,height:CGFloat,
                                       surface:LivingPetEpisodeSurface)->some View{
         let play=presentation.episode.playback.isAnimated && visualMotionAllowed && !reduceMotion &&
+            (!livingAppPlayback || !UIAccessibility.isReduceMotionEnabled) &&
             !ProcessInfo.processInfo.isLowPowerModeEnabled
         if play && livingAppPlayback {
             LivingPetAppEpisodeView(clip:clip,presentation:presentation,surface:surface,width:width,height:height,still:still)
@@ -1391,7 +1405,7 @@ struct NativeRenderView:View {
     var body:some View{
         GeometryReader{g in
             if plan.kind == .composition,let composition=plan.composition{
-                if mode == .appPreview || (hostLivingPreview && visualMotionAllowed && effectiveAnimal.livingRole != nil && LivingPetSceneEligibility.scene(for:plan) != nil){
+                if mode == .appPreview || (hostLivingPreview && effectiveAnimal.livingRole != nil && LivingPetSceneEligibility.scene(for:plan) != nil){
                     TimelineView(.periodic(from:Date(),by:30)){context in
                         CompositionNativeView(plan:plan,composition:composition,renderedAt:context.date,mode:mode)
                     }

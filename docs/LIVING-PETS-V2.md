@@ -175,3 +175,8 @@ App/Resources/LivingPets 作为唯一全量素材源，Widget/Resources/LivingPe
 ## 阶段十一：企鹅真实最后班次临近结束的看钟剧情
 
 九个独立原完整身体姿态，统一尺度0.74、近脚支点固定，远脚自然内收/回落而不是分离拼图层；固定办公家具与装饰座钟由已审核空办公素材复用。2秒微期待循环，包括探身、翅膀舒展及闭眼轻叫，食物/雨/工资事件均不复用。clock装饰不用于显示或计算实际时间，真实剩余>0且≤30分钟的最后班次决定动作。独立逐帧普通与深浅前景核验通过，固定家具区域像素不变，源图与三面GIF对应；仅App候选，未验证原生Widget及iPhone。
+
+
+## 研发覆盖审计
+
+[当前完整覆盖矩阵](LIVING-PETS-V2-COVERAGE.md) 以明确Git内容树和catalog blob为基准。用 python3 Scripts/report-living-pet-coverage.py --repo . --ref HEAD --format markdown（或json）重新计算；只读Git blob，不访问网络、不构建、不导入素材。原生证明/场景候选/Widget静帧/空缺分开，不把计数当真机验收。源码真实姿态质量与PNG验证仍由既有流程负责。

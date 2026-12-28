@@ -75,6 +75,10 @@ Validation: ten isolated iOS 27.3 actual user-path tests, 625.169s/0 failures, 4
 
 本版本冻结于已批准图标的 Build34 源码；主 App 原位升级独立个人验收包并验证系统图标、启动、真实小中号卡片与详情入口。此前同源 P0 已进行真机新建、修改和删除的自动桌面接收闭环，三材质 × 15 场景采用隔离合成输入观察短时渲染；不代表完整长时间功耗、FPS 或低电/减弱动态场景。公共 Debug/Release 不包含启用的实验私有材质实现，个人签名配置与普通公开构建隔离。用户个人值、身份、签名凭据及真机壁纸不进入公开仓库。未来变更以独立分支、手工本机测试和更新日志为准。
 
+### 2026-12-28 候选 · 主 App Glass Sunrise 图标
+
+使用已入库的 FullBleed-1024.svg 矢量定稿；Inkscape 导出 1024×1024，再验证 alpha 全不透明后写入 RGB PNG，AppIcon asset catalog 中唯一 universal iOS 图标指向 `SunWidget-Glass-Sunrise.png`。系统自行应用桌面图标剪裁及外观。预览 PNG 仅用于展示，不包含到 AppIcon。Widget、正式签名、数据及三材质逻辑不变，候选尚待 Xcode 与真机验收。
+
 ### Build34 · 主 App 的桌面图标
 
 主 App 的 Debug 和 Release 以 `App/Assets.xcassets/AppIcon.appiconset` 为唯一的主图标来源；未在 Widget 扩展中单独嵌入。由 Xcode 的 asset catalog 编译器生成显示图标及主包的 `CFBundleIcons`，不在源 Info.plist 手工列举文件，也不预裁圆角。切换桌面材质不改变 App 图标，既有组件的数据格式与标识不变。

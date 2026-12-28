@@ -621,10 +621,13 @@ import Foundation
             let pigCoin=LivingPetEpisodeAssetKey(role:.pig,artVersion:"v2",episode:.collectCoin)
             let rabbitRain=LivingPetEpisodeAssetKey(role:.rabbit,artVersion:"v2",episode:.rainListen)
             let rabbitSleep=LivingPetEpisodeAssetKey(role:.rabbit,artVersion:"v2",episode:.sleepDeep)
-            let productionKeys:Set<LivingPetEpisodeAssetKey>=[pigOffice,penguinGaming,rabbitReading,sheepRain,pigCoin,rabbitRain,rabbitSleep]
+            let rabbitAnticipate=LivingPetEpisodeAssetKey(role:.rabbit,artVersion:"v2",episode:.anticipateRestless)
+            let penguinRain=LivingPetEpisodeAssetKey(role:.penguin,artVersion:"v2",episode:.rainShelter)
+            let sheepBlink=LivingPetEpisodeAssetKey(role:.sheep,artVersion:"v2",episode:.idleLook)
+            let productionKeys:Set<LivingPetEpisodeAssetKey>=[pigOffice,penguinGaming,rabbitReading,sheepRain,pigCoin,rabbitRain,rabbitSleep,rabbitAnticipate,penguinRain,sheepBlink]
             let produced=shipped.availability(backend:.app,material:.ordinary)
-            expect("production contains precisely seven reviewed scene episodes",
-                   shipped.count==7 && shipped.rejected==0 &&
+            expect("production contains precisely ten reviewed scene episodes",
+                   shipped.count==10 && shipped.rejected==0 &&
                    produced.motionReady==productionKeys && produced.approvedStill==productionKeys &&
                    produced.oneShotOnly==Set([pigCoin]))
             if CommandLine.arguments.count > 3 {
@@ -676,6 +679,11 @@ import Foundation
                    rabbitSlots.frames.compactMap{$0.sourcePoseID}==rabbitSourceMap && rabbitSlots.native==nil &&
                    LivingPetEpisodeFrameClock.frameIndex(record:rabbitSlots,elapsed:1.999)==19 &&
                    LivingPetEpisodeFrameClock.frameIndex(record:rabbitSlots,elapsed:2.0)==0)
+            let leafRain=shipped.clip(for:penguinRain)!.record
+            let leafMap=[0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,8].map{String(format:"pose%03d",$0)}
+            expect("penguin rain 9 source poses mapped to 20 independently authored rain slots",
+                   leafRain.authoredPoseCount==9 && leafRain.frames.count==20 && leafRain.durationMS==2000 &&
+                   leafRain.frames.compactMap{$0.sourcePoseID}==leafMap && leafRain.native==nil)
             let sleep=shipped.clip(for:rabbitSleep)!.record
             expect("rabbit sleep uses nine reviewed closed-eye poses and an independent three-second timing loop",
                    sleep.authoredPoseCount==9 && sleep.frames.count==9 && sleep.durationMS==3000 &&
@@ -686,12 +694,30 @@ import Foundation
                    LivingPetBehaviorResolver.episode(role:.rabbit,state:deepNight,componentID:identifier,at:clock,availability:produced,appPreview:true).asset==rabbitSleep &&
                    LivingPetBehaviorResolver.episode(role:.rabbit,state:workNow,componentID:identifier,at:clock,availability:produced,appPreview:true).asset != rabbitSleep &&
                    LivingPetBehaviorResolver.episode(role:.rabbit,state:weatherStates[5],componentID:identifier,at:clock,availability:produced,appPreview:true).asset != rabbitSleep)
+            let blink=shipped.clip(for:sheepBlink)!.record
+            expect("eye micro-motion counts one fixed body, ten independently drawn eyelid shapes",
+                   blink.authoredPoseCount==1 && blink.authoredEyeShapeCount==10 && blink.frames.count==10 &&
+                   blink.durationMS==3000 && blink.mode == .loop && blink.native==nil &&
+                   LivingPetEpisodeFrameClock.frameIndex(record:blink,elapsed:3.0)==0)
+            expect("sheep neutral unknown weather stays static rather than pretending weather-specific motion",
+                   LivingPetBehaviorResolver.episode(role:.sheep,state:absent,componentID:identifier,at:clock,availability:produced,appPreview:true).asset==sheepBlink &&
+                   LivingPetBehaviorResolver.episode(role:.sheep,state:absent,componentID:identifier,at:clock,availability:produced,appPreview:true).playback == .still)
+            expect("sheep idle App can blink when schedule is unknown, never assert a work story",
+                   LivingPetBehaviorResolver.episode(role:.sheep,state:missing,componentID:identifier,at:clock,availability:produced,appPreview:true).asset==sheepBlink &&
+                   LivingPetBehaviorResolver.episode(role:.sheep,state:missing,componentID:identifier,at:clock,availability:produced,appPreview:true).playback == .motion)
+            let anticipation=shipped.clip(for:rabbitAnticipate)!.record
+            expect("rabbit near final stop uses an independent nine-pose loop",anticipation.frames.count==9 &&
+                   anticipation.authoredPoseCount==9 && anticipation.durationMS==2000 && anticipation.mode == .loop && anticipation.native==nil)
+            for unrelated in [sOn,sOff,workNow,cHome,deepNight,weatherStates[2]]{
+                expect("unrelated context cannot choose anticipating near-final-stop clip",
+                       LivingPetBehaviorResolver.episode(role:.rabbit,state:unrelated,componentID:identifier,at:clock,availability:produced,appPreview:true).asset != rabbitAnticipate)
+            }
             expect("genuine independent pose counts for other roles",
                    shipped.clip(for:pigOffice)?.record.authoredPoseCount==12 &&
                    shipped.clip(for:penguinGaming)?.record.authoredPoseCount==12 &&
                    shipped.clip(for:rabbitReading)?.record.authoredPoseCount==20)
             for (role,sceneState,key) in [(LivingPetRole.pig,workNow,pigOffice),(.rabbit,workNow,rabbitReading),
-                                        (.penguin,cHome,penguinGaming),(.sheep,weatherStates[2],sheepRain),(.rabbit,weatherStates[2],rabbitRain),(.rabbit,deepNight,rabbitSleep)]{
+                                        (.penguin,cHome,penguinGaming),(.sheep,weatherStates[2],sheepRain),(.rabbit,weatherStates[2],rabbitRain),(.rabbit,deepNight,rabbitSleep),(.rabbit,cAnt,rabbitAnticipate),(.penguin,weatherStates[2],penguinRain)]{
                 let appChoice=LivingPetBehaviorResolver.episode(role:role,state:sceneState,componentID:identifier,
                     at:clock,availability:produced,appPreview:true)
                 let quietChoice=LivingPetBehaviorResolver.episode(role:role,state:sceneState,componentID:identifier,
@@ -736,6 +762,9 @@ import Foundation
                 expect("rabbit weather fixture confirms approved 16-pose map",rabbitRainFixture.count==1 &&
                        rabbitRainFixture.clip(for:rabbitRain)?.record.authoredPoseCount==16 &&
                        rabbitRainFixture.availability(backend:.widget,material:.ordinary).motionReady.isEmpty)
+                let penguinRainFixture=LivingPetEpisodeAssetCatalog.load(root:fixture.appendingPathComponent("penguin-rain-slots"),allowFixture:true)
+                expect("penguin exact rain provenance",penguinRainFixture.count==1 && penguinRainFixture.clip(for:penguinRain)?.record.authoredPoseCount==9 &&
+                       penguinRainFixture.availability(backend:.widget,material:.ordinary).motionReady.isEmpty)
                 for bad in ["rabbit-rain-wrong-hold","rain-source-missing","rain-source-jump","rain-source-backward","rain-source-count",
                             "rain-source-native","rain-source-timing","rain-source-role","rain-source-orphan"]{
                     expect("bad environmental source provenance is rejected: "+bad,
@@ -863,7 +892,7 @@ import Foundation
                        samePhase==LivingPetEpisodeFrameClock.nativeAnchor(componentID:identifier,key:rainKey,at:clock.addingTimeInterval(10)) &&
                        Set(otherPhases).count>1)
                 expect("no shipped fixture row or old asset enters real registry",
-                       shipped.count==7 && shipped.rejected==0)
+                       shipped.count==10 && shipped.rejected==0)
             }
         }
 

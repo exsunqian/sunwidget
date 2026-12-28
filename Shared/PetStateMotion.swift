@@ -1048,6 +1048,13 @@ struct LivingPetEpisodeNativeRecord:Codable,Equatable {
         surface == .ordinary ? ordinary:foreground
     }
 }
+// Local facial motion is not an independently redrawn full-body pose.
+struct LivingPetEyeBlinkRecord:Codable,Equatable {
+    let sourceStaticSHA:String
+    let bodyPoseCount:Int,eyeShapeCount:Int
+    let progressPermille:[Int]
+    let eyeROIs:[[Int]]
+}
 struct LivingPetEpisodeRecord:Codable,Equatable {
     let role:String,artVersion:String,context:String,episode:String
     let mode:LivingPetClipMode
@@ -1059,6 +1066,7 @@ struct LivingPetEpisodeRecord:Codable,Equatable {
     // A rain scene can have 20 distinct rendered display slots while reusing
     // held source animal poses. The two counts must never be conflated.
     let sourcePoseCount:Int?
+    let eyeBlink:LivingPetEyeBlinkRecord?
     let stillIndex:Int
     let native:LivingPetEpisodeNativeRecord?
 
@@ -1071,7 +1079,8 @@ struct LivingPetEpisodeRecord:Codable,Equatable {
         return result.sceneMatched ? result:nil
     }
     var durationMS:Int {frames.reduce(0){$0+$1.durationMS}}
-    var authoredPoseCount:Int {sourcePoseCount ?? frames.count}
+    var authoredPoseCount:Int {eyeBlink?.bodyPoseCount ?? sourcePoseCount ?? frames.count}
+    var authoredEyeShapeCount:Int {eyeBlink?.eyeShapeCount ?? 0}
     var relativeDirectory:String?{
         // Never accept an arbitrary URL or path from manifest data.
         key.map{"\($0.artVersion)/\($0.role.rawValue)/\($0.context.rawValue)/\($0.episode.rawValue)"}
@@ -1114,6 +1123,21 @@ struct LivingPetEpisodeRecord:Codable,Equatable {
         // Holds are durations, not duplicated PNGs posing as distinct frames.
         guard ordinary.count==frames.count,foreground.count==frames.count,
               ordinary.isDisjoint(with:foreground),(300...15000).contains(durationMS) else{return false}
+        if key.role == .sheep && key.episode == .idleLook {
+            guard eyeBlink != nil else{return false}
+        }
+        if let eyeBlink{
+            // Exact reviewed pure-code sheep eyelid cycle. The animal body,
+            // alpha and non-eye pixels are identical (checked by resource
+            // validator), so these are ten eye shapes and ONE body pose.
+            guard key.role == .sheep,key.episode == .idleLook,key.context == .neutralFallback,
+                  sourcePoseCount == nil,native == nil,mode == .loop,canvas == 448,stillIndex == 0,
+                  eyeBlink.sourceStaticSHA == "62c88d579b672c03838db6d4475d250ea496f50b75182e0001fde467d6501646",
+                  eyeBlink.bodyPoseCount==1,eyeBlink.eyeShapeCount==10,frames.count==10,
+                  eyeBlink.progressPermille==[0,60,180,380,580,780,1000,690,430,140],
+                  eyeBlink.eyeROIs==[[236,158,294,208],[308,151,344,195]],
+                  frames.map({$0.durationMS})==[1500,1200,30,30,30,30,60,30,40,50] else{return false}
+        }
         if let sourcePoseCount {
             // Only the separately reviewed rain sequence is allowed to
             // declare a held animal pose across distinct environmental slots.
@@ -1121,6 +1145,7 @@ struct LivingPetEpisodeRecord:Codable,Equatable {
             switch (key.role,key.episode,sourcePoseCount) {
             case (.sheep,.rainListen,12): expected=[0,0,1,1,2,3,3,4,4,5,6,6,7,7,8,9,9,10,10,11]
             case (.rabbit,.rainListen,16): expected=[0,0,1,2,3,4,5,6,7,8,8,9,10,11,11,12,13,14,15,15]
+            case (.penguin,.rainShelter,9): expected=[0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,8]
             default: return false
             }
             guard key.context == .weather,mode == .loop,native == nil,frames.count == 20,

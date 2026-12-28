@@ -66,7 +66,7 @@ def unique_dict(pairs):
 
 MAX_CATALOG_BYTES=4*1024*1024
 
-def rgba_png(data, side):
+def rgba_png(data, side, eye_rois=None, proof=None):
     """Inspect exact RGBA8 single-frame PNG and actual alpha bounds."""
     require(data.startswith(b"\x89PNG\r\n\x1a\n"), "PNG magic")
     offset = 8
@@ -96,6 +96,8 @@ def rgba_png(data, side):
     right=bottom=0
     opaque=0
     pixels=hashlib.sha256()
+    if eye_rois is not None:
+        out_hash=hashlib.sha256();alpha_hash=hashlib.sha256();eye_hashes=[hashlib.sha256() for _ in eye_rois]
     for y in range(side):
         f=plain[y*(stride+1)]
         row=bytearray(plain[y*(stride+1)+1:(y+1)*(stride+1)])
@@ -119,8 +121,22 @@ def rgba_png(data, side):
                 left=min(left,x);top=min(top,y);right=max(right,x+1);bottom=max(bottom,y+1)
             if a==255:opaque+=1
         pixels.update(canonical)
+        if eye_rois is not None:
+            # Independent proof: all raw alpha and all non-eye RGBA bytes
+            # must stay identical. Both individual eye regions must change.
+            alpha_hash.update(row[3::4]);excluded=[]
+            for hsh,(x0,y0,x1,y1) in zip(eye_hashes,eye_rois):
+                if y0<=y<y1:
+                    hsh.update(row[x0*4:x1*4]);excluded.append((x0,x1))
+            start=0
+            for x0,x1 in sorted(excluded):
+                out_hash.update(row[start*4:x0*4]);start=x1
+            out_hash.update(row[start*4:])
         prev=row
     require(right>left and bottom>top,"nonempty image")
+    if eye_rois is not None:
+        require(proof is not None,"blink proof requested")
+        proof.update(outside=out_hash.hexdigest(),alpha=alpha_hash.hexdigest(),eyes=[x.hexdigest() for x in eye_hashes])
     return (left,top,right,bottom),opaque,pixels.hexdigest()
 
 
@@ -186,7 +202,7 @@ def validate(root, fixture=False):
     seen_visual=set()
     for r in d["episodes"]:
         required="role artVersion context episode mode approvalID poseReviewID spaceReviewID canvas left top right bottom anchors frames stillIndex"
-        keys(r,required+(" native" if "native" in r else "")+(" sourcePoseCount" if "sourcePoseCount" in r else ""))
+        keys(r,required+(" native" if "native" in r else "")+(" sourcePoseCount" if "sourcePoseCount" in r else "")+(" eyeBlink" if "eyeBlink" in r else ""))
         require(r["role"] in ROLES and r["artVersion"]=="v2" and r["context"] in DOMAINS and r["episode"] in DOMAINS[r["context"]],"role/version/scene key")
         k=(r["artVersion"],r["role"],r["context"],r["episode"])
         require(k not in seen_keys,"duplicate key");seen_keys.add(k)
@@ -207,12 +223,31 @@ def validate(root, fixture=False):
         require("support" in ids and len(ids)==len(set(ids)),"support anchor and unique anchor names")
         frames=r["frames"]
         require(isinstance(frames,list) and 6<=len(frames)<=60 and type(r["stillIndex"]) is int and 0<=r["stillIndex"]<len(frames),"distinct bounded poses and static choice")
+        blink=r.get("eyeBlink");eye_rois=None;eye_refs={};eye_seen={}
+        if (r["role"],r["context"],r["episode"])==("sheep","neutralFallback","idleLook"):
+            require("eyeBlink" in r,"one-body sheep eyelid review requires explicit proof")
+        if "eyeBlink" in r:
+            keys(blink,"sourceStaticSHA bodyPoseCount eyeShapeCount progressPermille eyeROIs")
+            require((r["role"],r["context"],r["episode"])==("sheep","neutralFallback","idleLook")
+                    and "sourcePoseCount" not in r and "native" not in r and r["mode"]=="loop"
+                    and side==448 and r["stillIndex"]==0
+                    and blink["sourceStaticSHA"]=="62c88d579b672c03838db6d4475d250ea496f50b75182e0001fde467d6501646"
+                    and type(blink["bodyPoseCount"]) is int and type(blink["eyeShapeCount"]) is int
+                    and blink["bodyPoseCount"]==1 and blink["eyeShapeCount"]==len(frames)==10
+                    and blink["progressPermille"]==[0,60,180,380,580,780,1000,690,430,140]
+                    and all(type(x) is int for x in blink["progressPermille"])
+                    and blink["eyeROIs"]==[[236,158,294,208],[308,151,344,195]]
+                    and all(type(x) is int for roi in blink["eyeROIs"] for x in roi)
+                    and [f.get("durationMS") for f in frames]==[1500,1200,30,30,30,30,60,30,40,50],
+                    "only reviewed bounded sheep eyelid micro-motion")
+            eye_rois=blink["eyeROIs"]
         # A distinct rain display slot is not necessarily a distinct body pose.
         source_count=r.get("sourcePoseCount")
         if "sourcePoseCount" in r:
             approved_maps={
                 ("sheep","rainListen",12):[0,0,1,1,2,3,3,4,4,5,6,6,7,7,8,9,9,10,10,11],
                 ("rabbit","rainListen",16):[0,0,1,2,3,4,5,6,7,8,8,9,10,11,11,12,13,14,15,15],
+                ("penguin","rainShelter",9):[0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,8],
             }
             require(type(source_count) is int and (r["role"],r["episode"],source_count) in approved_maps
                     and r["context"]=="weather"
@@ -247,7 +282,20 @@ def validate(root, fixture=False):
                 h=f[surf+"SHA"]
                 require(digest(h) and sha(raw)==h and h not in seen_hashes,"unique exact reviewed frame, no same-image cross-domain reuse/hold")
                 seen_hashes.add(h)
-                bbox,opaque,visual=rgba_png(raw,side)
+                proof={}
+                bbox,opaque,visual=rgba_png(raw,side,eye_rois,proof)
+                if eye_rois is not None:
+                    if i==0:
+                        eye_refs[surf]=proof
+                        eye_seen[surf]=[set(),set()]
+                    for seen,digest_eye in zip(eye_seen[surf],proof["eyes"]):
+                        require(digest_eye not in seen,"each eye has independently distinct eyelid shape")
+                        seen.add(digest_eye)
+                    if i!=0:
+                        ref=eye_refs[surf]
+                        require(proof["outside"]==ref["outside"] and proof["alpha"]==ref["alpha"] and
+                                all(a!=b for a,b in zip(proof["eyes"],ref["eyes"])),
+                                "blink changes both eyes only; body and alpha fixed")
                 require(visual not in seen_visual,"duplicate decoded visual frame (recompression/transparent RGB is not independent motion)")
                 seen_visual.add(visual)
                 if surf=="foreground":
@@ -255,6 +303,8 @@ def validate(root, fixture=False):
                     union=[min(union[0],bbox[0]),min(union[1],bbox[1]),max(union[2],bbox[2]),max(union[3],bbox[3])]
                 else:
                     require(opaque>side*side//2,"complete ordinary environment, not an absent background")
+        if eye_rois is not None:
+            require(all(len(seen)==len(frames) for sent in eye_seen.values() for seen in sent),"all eyelid forms individually unique")
         require(tuple(union)==box and 300<=elapsed<=15000 and clip_bytes<=24*1024*1024,"exact foreground union/duration/resource budget")
         verify_native(r,directory,expected,fixture)
     actual={p for p in root.rglob("*") if p.is_file() or p.is_symlink()}
@@ -309,6 +359,11 @@ def make_fixture(root):
         (folder/"catalog.json").write_text(json.dumps(dict(schema=1,episodes=rows)),encoding="utf-8")
     write(valid,records)
     require(validate(valid,fixture=True)==3,"synthetic validator positive")
+    blink_p0={};blink_p1={}
+    rgba_png(make_png(160,0,False,15),160,[[40,45,60,65],[90,45,110,65]],blink_p0)
+    rgba_png(make_png(160,1,False,15),160,[[40,45,60,65],[90,45,110,65]],blink_p1)
+    require(blink_p0["outside"]!=blink_p1["outside"] and blink_p0["alpha"]!=blink_p1["alpha"],
+            "non-eye or alpha edits cannot satisfy protected pixel proof")
     # Synthetic native format acceptance, isolated exclusively under a
     # temp test folder. Reuse only the proven shaping-table structure;
     # every embedded bitmap is our QA rectangle, NOT legacy animal art.
@@ -397,6 +452,17 @@ def make_fixture(root):
     shutil.copytree(rabbit_slots,rabbit_wrong_hold)
     wrong_hold=copy.deepcopy(rr);wrong_hold["frames"][1]["sourcePoseID"]="pose001"
     write(rabbit_wrong_hold,[wrong_hold])
+    penguin_slots=root/"penguin-rain-slots"
+    shutil.copytree(rain_slots,penguin_slots)
+    pdir=penguin_slots/"v2/penguin/weather"
+    pdir.mkdir(parents=True)
+    shutil.move(str(penguin_slots/"v2/sheep/weather/rainListen"),str(pdir/"rainShelter"))
+    (penguin_slots/"v2/sheep/weather").rmdir()
+    (penguin_slots/"v2/sheep").rmdir()
+    pr=copy.deepcopy(rain_record);pr.update(role="penguin",episode="rainShelter",sourcePoseCount=9)
+    penguin_map=[0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,8]
+    for f,j in zip(pr["frames"],penguin_map):f["sourcePoseID"]=f"pose{j:03}"
+    write(penguin_slots,[pr]);require(validate(penguin_slots,fixture=True)==1,"20 rain slots and 9 penguin poses")
     bad_slots=[rabbit_wrong_hold]
     for name,change in [
         ("rain-source-missing",lambda r:r["frames"][2].pop("sourcePoseID")),

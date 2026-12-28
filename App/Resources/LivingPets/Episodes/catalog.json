@@ -829,6 +829,367 @@
         }
       ],
       "stillIndex": 0
+    },
+    {
+      "role": "rabbit",
+      "artVersion": "v2",
+      "context": "countdown",
+      "episode": "anticipateRestless",
+      "mode": "loop",
+      "approvalID": "user-workflow-20261228-1536",
+      "poseReviewID": "rabbit-anticipate-20261228-reviewed",
+      "spaceReviewID": "desk-clock-v2-20261228-reviewed",
+      "canvas": 448,
+      "left": 50,
+      "top": 96,
+      "right": 439,
+      "bottom": 373,
+      "anchors": [
+        {
+          "id": "support",
+          "x": 170,
+          "y": 370
+        }
+      ],
+      "frames": [
+        {
+          "poseID": "pose000",
+          "durationMS": 230,
+          "foregroundSHA": "092840064bc1cf9c6e1447616e40e58883cbcf071249811cb280af602c526104",
+          "ordinarySHA": "d8543aae1c41f864dc84893c786e9c10ad0aa80b1f90d7f6c0a4b28dc2b04584"
+        },
+        {
+          "poseID": "pose001",
+          "durationMS": 120,
+          "foregroundSHA": "e03d0e81d3024628b2fea1a6a6c482689daecdf9f2ecad6594dcf1856e0be210",
+          "ordinarySHA": "3d55336aaa6a27ad924bcbbcbbcfd422e1e06c652cda12c57939af3f8a56fa6d"
+        },
+        {
+          "poseID": "pose002",
+          "durationMS": 120,
+          "foregroundSHA": "e63a057ac54477df83839ec5314c0b38be1e3d3675652bbe905d8db74b5304ee",
+          "ordinarySHA": "4886b58c50254ba391f2dcac83e1cfcc823af01a6575730cac8985ac58f28d7a"
+        },
+        {
+          "poseID": "pose003",
+          "durationMS": 120,
+          "foregroundSHA": "5e8ea2c6325b8946ac95a2aa3c588e3612566e3bd290490cb0b22a9e0c1685ed",
+          "ordinarySHA": "d1bedbf570eebffc03cdadd51d7f53bcef454f7171a03ca23eb97309e0c4c5f5"
+        },
+        {
+          "poseID": "pose004",
+          "durationMS": 140,
+          "foregroundSHA": "e1bacb3c484f499617f549e21c1d4c4f4c26c7997cb45bd02b14d1bc5cdc064c",
+          "ordinarySHA": "7179eff52bbf7a803a38d595fca90241e8d2ddeb9c6875e1fc9a71f9554fa71b"
+        },
+        {
+          "poseID": "pose005",
+          "durationMS": 130,
+          "foregroundSHA": "c34896b2f39014e1c97942066569db68f22753679dbee0ab35202b750a4bc30e",
+          "ordinarySHA": "956fdcf06d276fb8abd6ce1547ad423030e03a22e6b030e2902a71e10ebad3e3"
+        },
+        {
+          "poseID": "pose006",
+          "durationMS": 180,
+          "foregroundSHA": "caa8264e885ab6f8dffda6db6dbe37a9a7fd6b0edff6d6218058c0ae72ea8dd8",
+          "ordinarySHA": "b211b3588104569e7edaedf464a4e6d20c9f66723df8740106d84085afa240ed"
+        },
+        {
+          "poseID": "pose007",
+          "durationMS": 210,
+          "foregroundSHA": "223514a29d9bb5f345370678c6e0d51c348d327198be3136e67cb3f7323b5ea4",
+          "ordinarySHA": "e3d63fda78ddea3be01b46cb61cf844537d9419f871084ed849d2b8a955629ef"
+        },
+        {
+          "poseID": "pose008",
+          "durationMS": 750,
+          "foregroundSHA": "12e69422e5308bd523f6e2397edb040960b475bc00e536805469126e2a1fc615",
+          "ordinarySHA": "1d95af77a566ba1cd9f3afda732b3361f52fb3175bf720806dacb2b944c3f8d9"
+        }
+      ],
+      "stillIndex": 0
+    },
+    {
+      "role": "penguin",
+      "artVersion": "v2",
+      "context": "weather",
+      "episode": "rainShelter",
+      "mode": "loop",
+      "approvalID": "user-workflow-20261228-1536",
+      "poseReviewID": "penguin-leaf-rain-20261228-reviewed",
+      "spaceReviewID": "leaf-meadow-redrawn-20261228-reviewed",
+      "canvas": 448,
+      "left": 4,
+      "top": 2,
+      "right": 445,
+      "bottom": 446,
+      "anchors": [
+        {
+          "id": "support",
+          "x": 226,
+          "y": 386
+        }
+      ],
+      "frames": [
+        {
+          "poseID": "pose000",
+          "sourcePoseID": "pose000",
+          "durationMS": 100,
+          "ordinarySHA": "f93dd619b23eaa5b11dea6caaa4350e2dc812af4727d93c2e0cd79ff7029db81",
+          "foregroundSHA": "d50b76af49e0dbeca1b14158ce8df96c73c8fb2b91018502297698cb519a700d"
+        },
+        {
+          "poseID": "pose001",
+          "sourcePoseID": "pose000",
+          "durationMS": 100,
+          "ordinarySHA": "6b165d4c1b4216523bd078775bbc4ebb4b00bcd0f2397a1f3bcf50025d147d9c",
+          "foregroundSHA": "5f9e44fac49a9c9c19f97880070462c2270688e297cc0770f71775a6374b7633"
+        },
+        {
+          "poseID": "pose002",
+          "sourcePoseID": "pose000",
+          "durationMS": 100,
+          "ordinarySHA": "392f189ff28d84fadf5c0159f45b178d2c61b18e98e6785fe9cc95792e58213a",
+          "foregroundSHA": "a9a7cc55ed8747ecad07930960d2967f4bca0535fa9d224cbc8a7b3dcb105169"
+        },
+        {
+          "poseID": "pose003",
+          "sourcePoseID": "pose001",
+          "durationMS": 100,
+          "ordinarySHA": "c87e31f0117284b330fdde38f2fe1b873e95deec55cc9b1b645f1ac6de187847",
+          "foregroundSHA": "f45ca74ed6f733d5ba83659c331b9e7e072b9e918eb7eb4955b138b3cbef6679"
+        },
+        {
+          "poseID": "pose004",
+          "sourcePoseID": "pose001",
+          "durationMS": 100,
+          "ordinarySHA": "04377496d3dc87fb86154177fa13d4af4f5434d3ef7a528d07f8526ca7d1d3d5",
+          "foregroundSHA": "24f46aab393c1ee8b2f59b23af3ae06b103bf64a2ab2e60040b78a314f1f1545"
+        },
+        {
+          "poseID": "pose005",
+          "sourcePoseID": "pose002",
+          "durationMS": 100,
+          "ordinarySHA": "cf53f77df3404829c4613a33f492040dbb70ab2231803a53ed9d269daf5d048b",
+          "foregroundSHA": "f9d8b9eef935e2f2ab11a16c34f49247a1de0d3282a2509634de7e7be8dc95f2"
+        },
+        {
+          "poseID": "pose006",
+          "sourcePoseID": "pose002",
+          "durationMS": 100,
+          "ordinarySHA": "ec9506c7a4b65f1e301c2883ffb4ae5db0d93985bbb1f2ea4b83c460bb625a27",
+          "foregroundSHA": "83325c3944d6cb93f8bb153bb26f837f26c550b8f02fb80e244e72fa1a236948"
+        },
+        {
+          "poseID": "pose007",
+          "sourcePoseID": "pose003",
+          "durationMS": 100,
+          "ordinarySHA": "cf5cc3044ad12828d145aa4f751edd45994a4f39d5b9c4bd7fdf415d863142f9",
+          "foregroundSHA": "25351f9fdaf76813d26d32757889d377eee6204622a107466bc7938928345a0d"
+        },
+        {
+          "poseID": "pose008",
+          "sourcePoseID": "pose003",
+          "durationMS": 100,
+          "ordinarySHA": "393dc45eccc3b9311ceca9907609506e99e0e75661141e2b157138084c7da683",
+          "foregroundSHA": "bba5a8f1ca56889701799be13b98f26deef501a7d443c31bda5d72e4a29a4f53"
+        },
+        {
+          "poseID": "pose009",
+          "sourcePoseID": "pose004",
+          "durationMS": 100,
+          "ordinarySHA": "52f361b4f276b406fceda22fa482c56b3db758a95ac0a6d9ee1b6a6ae457e22d",
+          "foregroundSHA": "8a1a8920eb62d71473be2fa258857d9157dc69da27ca3008fc0d9ad68d4bb2e3"
+        },
+        {
+          "poseID": "pose010",
+          "sourcePoseID": "pose004",
+          "durationMS": 100,
+          "ordinarySHA": "a43411d289ed558e0ef59fbf6188f0b4d0fc6aafc3bac892b6e9ce4a8b9b466d",
+          "foregroundSHA": "3eb5978b8f1f95dd9fb189289908acb87e17ebff4469225b2a87bdeae0f94666"
+        },
+        {
+          "poseID": "pose011",
+          "sourcePoseID": "pose005",
+          "durationMS": 100,
+          "ordinarySHA": "ded00a45804b61c20cb19b7c4e1756c8054314f2b1df0a1b89ed66a90552e17b",
+          "foregroundSHA": "716dd4eb5cd7c80a380c290424f44fecda66fd30afc8a46028867090b288324f"
+        },
+        {
+          "poseID": "pose012",
+          "sourcePoseID": "pose005",
+          "durationMS": 100,
+          "ordinarySHA": "23bffe5b37f43061e45845850ab2d3ce9d162be5bf1003c108e857d47440b40a",
+          "foregroundSHA": "70f4c94cf86c50abdffa245c0c56d2b1d8999abbd9bb515cfc9fcc13688eed77"
+        },
+        {
+          "poseID": "pose013",
+          "sourcePoseID": "pose006",
+          "durationMS": 100,
+          "ordinarySHA": "eb18534245a4d307622ab47b0ebfe7512c993e50b482b6d64d83b71c8428c0ca",
+          "foregroundSHA": "7013e85e64d016125992238ad5d7cfb17892a3f9cf88f2710cb9cc7f6c69f1f7"
+        },
+        {
+          "poseID": "pose014",
+          "sourcePoseID": "pose006",
+          "durationMS": 100,
+          "ordinarySHA": "aa813cba5af5f0bb03256047a91edf9ce0f431fc26d130d82cba3d0871f02437",
+          "foregroundSHA": "1881f42bfeae4670a95a858aef81c86ccf5a39f579b713db2c044ebe68f6ebe5"
+        },
+        {
+          "poseID": "pose015",
+          "sourcePoseID": "pose007",
+          "durationMS": 100,
+          "ordinarySHA": "f878136b6110584d3557ccf5eb371df3e424a165b71759cc162c7cbabe2ae913",
+          "foregroundSHA": "dc07e9da0f636e3348cfde67cc45508b3501d13ae2eebdac46764f0ebac3436a"
+        },
+        {
+          "poseID": "pose016",
+          "sourcePoseID": "pose007",
+          "durationMS": 100,
+          "ordinarySHA": "2aefda37ca891a0126ef2c4b75e479ca6fec019222f01f0e1a4761fd68764995",
+          "foregroundSHA": "70d08b276bef239d4f7f49b540b580eeddac89ba4aa16ac180ecb51f0d18a1e4"
+        },
+        {
+          "poseID": "pose017",
+          "sourcePoseID": "pose008",
+          "durationMS": 100,
+          "ordinarySHA": "47e8e2f51ffefd16765d6bf4eb8729df205e727bccc517d0e2ab9ade959ef775",
+          "foregroundSHA": "a539671716e4e89755cb6fe782c3814f3a855ddee5badde981d035f041d9ee52"
+        },
+        {
+          "poseID": "pose018",
+          "sourcePoseID": "pose008",
+          "durationMS": 100,
+          "ordinarySHA": "350afd40d67edd85d280200b73854162bd0a04fe8f5c837dddc19068d95984a1",
+          "foregroundSHA": "3a427e448b93f6384c2676ceaa77070e9a292c6df526ed0f26674bb4c6a4b2c9"
+        },
+        {
+          "poseID": "pose019",
+          "sourcePoseID": "pose008",
+          "durationMS": 100,
+          "ordinarySHA": "b36ff8ab618a7886748133b71019e448c392a5ab7ab63419fb08a8583f51ca8e",
+          "foregroundSHA": "cbf4148b53a470b9e5a15cc6950ef8d490c9053a2ef42f198ee1ca6f26be0ff5"
+        }
+      ],
+      "stillIndex": 0,
+      "sourcePoseCount": 9
+    },
+    {
+      "role": "sheep",
+      "artVersion": "v2",
+      "context": "neutralFallback",
+      "episode": "idleLook",
+      "mode": "loop",
+      "approvalID": "user-workflow-20261228-1536",
+      "poseReviewID": "sheep-10-eyelids-20261228-reviewed",
+      "spaceReviewID": "sheep-neutral-room-20261228-reviewed",
+      "canvas": 448,
+      "left": 66,
+      "top": 96,
+      "right": 380,
+      "bottom": 410,
+      "anchors": [
+        {
+          "id": "support",
+          "x": 224,
+          "y": 392
+        }
+      ],
+      "frames": [
+        {
+          "poseID": "pose000",
+          "durationMS": 1500,
+          "foregroundSHA": "e122fe19248b5abbf3066c18129879cdc15c45ebe67394c862d0507aea63b314",
+          "ordinarySHA": "161422d39959a8d7fe9c97d182bdfd8ed6ca626804ef437cf192afcd9454abeb"
+        },
+        {
+          "poseID": "pose001",
+          "durationMS": 1200,
+          "foregroundSHA": "9b8d85bc5703f222a81d5462793aec16c108438adea1c0592168ab7bdf212698",
+          "ordinarySHA": "d0acaf11f298178a3f98f79162f367ab6bb01418971dcd558fbb91685279419b"
+        },
+        {
+          "poseID": "pose002",
+          "durationMS": 30,
+          "foregroundSHA": "344afd482e0f37609323798301c73ffa5f27e423ffc239a6141b800ac2643603",
+          "ordinarySHA": "ba36591056ff3fea6f271efa047d327497b94b6c5aff510fef75eff8a8fc334f"
+        },
+        {
+          "poseID": "pose003",
+          "durationMS": 30,
+          "foregroundSHA": "5b11c27e8cdded53a2ae2b7baf4cd4ec71c21e0f7d183e4d362ad9902c642f2d",
+          "ordinarySHA": "8b08ce1a1abcbb86507308259426513d9e17d58051364fe4e6b5ee7b4ffe65f9"
+        },
+        {
+          "poseID": "pose004",
+          "durationMS": 30,
+          "foregroundSHA": "4ee312e648ff1c89570c871131e4580e45856d43f1332a3330cef8592298ec7f",
+          "ordinarySHA": "00ca94c57eb57c1b94c726578f021a87bb1a7c8efd0de1cde316e0cd1a4b6184"
+        },
+        {
+          "poseID": "pose005",
+          "durationMS": 30,
+          "foregroundSHA": "0dac47b92a7e0a37d0ebab96df0c36dc00bb4e044ebed0f2dffe07a12b1bf099",
+          "ordinarySHA": "bccdcda87ba1721bd274e4ee1117fccaa7b3f43a5023e1febb76bfd67ef21406"
+        },
+        {
+          "poseID": "pose006",
+          "durationMS": 60,
+          "foregroundSHA": "7b4439cbd697d157cd9ac6b53a9c6701cd8791acbcbe8d986b29e491a3068a2b",
+          "ordinarySHA": "634550893399dc1addd4050a42e2c9cd3edd0c6c8eaccd2ec1ed912db87613e6"
+        },
+        {
+          "poseID": "pose007",
+          "durationMS": 30,
+          "foregroundSHA": "af0f170a546f8efae4f4575bae1d5c8d502b903da555e9a29759e7400d24f5d2",
+          "ordinarySHA": "9b8d033f2c6b3cd7b681f411cb0fed6cd4aeab318ae40c211e30dc8e36fbff0c"
+        },
+        {
+          "poseID": "pose008",
+          "durationMS": 40,
+          "foregroundSHA": "38b55a2047ce0614d9d4351355934d6e367c3bb5a15120c40b1edc27e0efaa79",
+          "ordinarySHA": "d594b62a239a2208b103ea06112c616a45870fb33973510744f251da7eec275c"
+        },
+        {
+          "poseID": "pose009",
+          "durationMS": 50,
+          "foregroundSHA": "c48aff42d20861a2a4cde3605b546d26f23fe567082d2fd358116b5ea3fd1c45",
+          "ordinarySHA": "9b38b2f63601169d47a4f8a82ffbcb45ed82ceb50875c6175f9162199cd3f107"
+        }
+      ],
+      "stillIndex": 0,
+      "eyeBlink": {
+        "sourceStaticSHA": "62c88d579b672c03838db6d4475d250ea496f50b75182e0001fde467d6501646",
+        "bodyPoseCount": 1,
+        "eyeShapeCount": 10,
+        "progressPermille": [
+          0,
+          60,
+          180,
+          380,
+          580,
+          780,
+          1000,
+          690,
+          430,
+          140
+        ],
+        "eyeROIs": [
+          [
+            236,
+            158,
+            294,
+            208
+          ],
+          [
+            308,
+            151,
+            344,
+            195
+          ]
+        ]
+      }
     }
   ]
 }

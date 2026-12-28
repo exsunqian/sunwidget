@@ -1,0 +1,27 @@
+# Deterministic art preparation (optional developer tools)
+
+These scripts are source for the reviewed code-only art preparation. They do
+not run during the App or Widget build. They use Python, Pillow, NumPy and
+SciPy with local source imagery, no generation service or network. Supply
+the exact original source archives and an output directory that does not
+already exist. Review derived art and run the strict catalog/projection
+checks before admitting any generated pair.
+
+- sheep_idle_eyelid.py: local static Sheep.png and intact room ZIP. One
+  fixed body, ten eye shapes. No limb or body transformation; same full
+  body placement, per-eye Bezier shading and local facial fur redraw.
+  Example: python sheep_idle_eyelid.py --source path/to/Sheep.png --room-zip
+  path/to/SunWidget-Pig-Depth-Layers.zip --output path/to/new-candidate
+- rabbit_anticipate_poses.py: original S02 independently authored sprite
+  sheet and room ZIP. Extract complete poses; fixed support and scale.
+  Use --source, --room-zip and --output; then rabbit_anticipate_props.py
+  with --old, --empty-office and --output to replace the provisional
+  desk with the reviewed genuinely empty office source.
+- penguin_leaf_rain.py: archived 384px independent whole pose ZIP with
+  --source-zip and --output; no upscaling. Procedural continuous rain,
+  sheltered face and one downward drip. Fixed background and alpha.
+  A single visual rain intensity is not a complete rain-level library.
+
+Output directories contain evidence, pairs and GIFs for review only.
+Do not copy them wholesale into the shipped catalog. No desktop animation
+proof is implied. Exact input/output checksums are in the review JSON.

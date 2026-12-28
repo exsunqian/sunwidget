@@ -1115,7 +1115,8 @@ struct LivingPetEpisodeRecord:Codable,Equatable {
         // intrinsically transient episodes must never be registered as loops.
         guard !single.contains(key.episode) || mode == .oneShotThenStill else{return false}
         for (index,frame) in frames.enumerated(){
-            guard frame.poseID==String(format:"pose%03d",index),(20...1500).contains(frame.durationMS),
+            let maxHold=eyeBlink != nil && index==0 ? 2700:1500
+            guard frame.poseID==String(format:"pose%03d",index),(20...maxHold).contains(frame.durationMS),
                   Self.digest(frame.ordinarySHA),Self.digest(frame.foregroundSHA),
                   frame.ordinarySHA != frame.foregroundSHA else{return false}
         }
@@ -1123,20 +1124,23 @@ struct LivingPetEpisodeRecord:Codable,Equatable {
         // Holds are durations, not duplicated PNGs posing as distinct frames.
         guard ordinary.count==frames.count,foreground.count==frames.count,
               ordinary.isDisjoint(with:foreground),(300...15000).contains(durationMS) else{return false}
-        if key.role == .sheep && key.episode == .idleLook {
-            guard eyeBlink != nil else{return false}
-        }
+        if key.episode == .idleLook {guard eyeBlink != nil else{return false}}
         if let eyeBlink{
-            // Exact reviewed pure-code sheep eyelid cycle. The animal body,
-            // alpha and non-eye pixels are identical (checked by resource
-            // validator), so these are ten eye shapes and ONE body pose.
-            guard key.role == .sheep,key.episode == .idleLook,key.context == .neutralFallback,
+            // Fixed body, local eye forms only. Exact role-specific reviewed
+            // source SHA, visible-eye count/ROIs, progress and duration.
+            let expected:(sha:String,progress:[Int],rois:[[Int]],durations:[Int])
+            switch key.role{
+            case .sheep:expected=("62c88d579b672c03838db6d4475d250ea496f50b75182e0001fde467d6501646",[0,60,180,380,580,780,1000,690,430,140],[[236,158,294,208],[308,151,344,195]],[1500,1200,30,30,30,30,60,30,40,50])
+            case .pig:expected=("47fe31dfd0d4f49cdda69df4af0abfe963e4b021fd4b036e7881511ae0db9d73",[0,60,180,380,580,780,1000,690,430,140],[[248,177,297,228],[320,159,358,201]],[2440,70,40,40,40,40,70,40,70,150])
+            case .rabbit:expected=("d90a255366344e5f5a595806b5607c246008bf7224ab4fc3d8db35834c43fd41",[0,60,180,380,580,780,1000,690,430,140],[[240,177,284,220],[307,168,342,207]],[1500,1200,30,30,30,30,60,30,40,50])
+            case .penguin:expected=("01e331fcf3fb7ad429cc7d654ffe82aa84321720fd09b597eea4a50415558b41",[0,70,180,380,580,800,1000,670,420,160],[[260,151,305,202]],[2700,30,30,30,30,30,60,30,30,30])
+            }
+            guard key.episode == .idleLook,key.context == .neutralFallback,
                   sourcePoseCount == nil,native == nil,mode == .loop,canvas == 448,stillIndex == 0,
-                  eyeBlink.sourceStaticSHA == "62c88d579b672c03838db6d4475d250ea496f50b75182e0001fde467d6501646",
+                  eyeBlink.sourceStaticSHA==expected.sha,
                   eyeBlink.bodyPoseCount==1,eyeBlink.eyeShapeCount==10,frames.count==10,
-                  eyeBlink.progressPermille==[0,60,180,380,580,780,1000,690,430,140],
-                  eyeBlink.eyeROIs==[[236,158,294,208],[308,151,344,195]],
-                  frames.map({$0.durationMS})==[1500,1200,30,30,30,30,60,30,40,50] else{return false}
+                  eyeBlink.progressPermille==expected.progress,eyeBlink.eyeROIs==expected.rois,
+                  frames.map({$0.durationMS})==expected.durations else{return false}
         }
         if let sourcePoseCount {
             // Only the separately reviewed rain sequence is allowed to

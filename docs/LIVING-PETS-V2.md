@@ -158,3 +158,8 @@ App/Resources/LivingPets 作为唯一全量素材源，Widget/Resources/LivingPe
 兔 anticipateRestless 仅真实最后班次临近结束，9姿态2秒循环，完整办公家具固定；企鹅 rainShelter 9原图姿态/20独立雨景槽，只绘了一种小雨强度。原384画面保持像素尺寸放入448画布，不冒充原生高分辨率。
 
 单独 eyeBlink 可选证明用于已审核羊 idleLook：bodyPoseCount=1、eyeShapeCount=10、10确切进度/帧时长、两个固定眼部ROI、原静态图SHA；Python完整解码校验双眼均变化、全部alpha以及ROI外原始RGBA一致。禁止native和雨来源计数同时出现。unknown weather安全静帧、不伪造天气专属动作，工作中的正常真实状态不能被idle代替。三者App/Widget投影仍遵循既有门禁、桌面未经原生材质真机证明只静帧。
+
+
+## 阶段九：四角色局部微动作（候选）
+
+四只动物各自 idleLook 的独立局部眼睑形态，不共享身体或眼睛几何。羊/真猪/兔两只可见眼，企鹅仅一只。每条1身体+10个眼睑形态（40种局部睑形单独统计），3秒自然等待与眨眼；非眼区原解码RGBA及全alpha不变。白名单明确各角色原静态SHA、固定ROI、实际时长与闭合曲线进度；允许较长首帧仅限这些已审核局部眼动，未添加重复睁眼PNG。真实正常场景、错误天气静帧、减少动态和设备native证明门禁均保留。固定全局GIF调色板验证避免眼睛以外的预览频闪，源码保留在Artwork/LivingPets/Tools，不引入构建依赖。

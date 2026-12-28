@@ -70,7 +70,7 @@ for i,(v,ar) in enumerate(zip(levels,full)):
  r,c=divmod(i,5);im=Image.fromarray(ar).crop((252,98,367,158)).resize((230,120),Image.Resampling.NEAREST);board.paste(im.convert('RGB'),(c*240+5,r*145));draw.text((c*240+5,r*145+121),str(v),fill='black')
 board.save(OUT/'ten-eyelid-shapes.jpg',quality=94)
 for k,ims in [('ordinary',ords),('dark',[Image.alpha_composite(Image.new('RGBA',(N,N),'#293348'),im) for im in fgs]),('light',[Image.alpha_composite(Image.new('RGBA',(N,N),'#eee9df'),im) for im in fgs])]:
- gs=[im.convert('RGB').resize((360,360),L) for im in ims];gs[0].save(OUT/f'{k}.gif',save_all=True,append_images=gs[1:],loop=0,duration=ms,disposal=2,optimize=False);ck=Image.open(OUT/f'{k}.gif');assert ck.n_frames==10;dur=0
+ gs=[im.convert('RGB').resize((360,360),L) for im in ims];pal=gs[0].quantize(colors=256,method=Image.Quantize.MEDIANCUT,dither=Image.Dither.NONE);gs=[g.quantize(palette=pal,dither=Image.Dither.NONE) for g in gs];gs[0].save(OUT/f'{k}.gif',save_all=True,append_images=gs[1:],loop=0,duration=ms,disposal=1,optimize=False);ck=Image.open(OUT/f'{k}.gif');assert ck.n_frames==10;dur=0
  for j in range(ck.n_frames):ck.seek(j);dur+=ck.info.get('duration',0)
  assert dur==3000
 meta={'status':'pure-code eyelid candidate only; no independent full-body animation or native proof','role':'sheep','episode':'idleLook','context':'neutralFallback','sourceStaticSHA':SOURCE_SHA,'originalRoomSHA':roomsha,'bodyPoseCount':1,'eyeShapeCount':10,'displaySlots':10,'durationMS':3000,'eyelidProgressPermille':[round(v*1000) for v in levels],'sourceEyeROI':[[249,109,308,158],[335,100,367,142]],'projectedEyeROI':projected,'sourceEvidence':details,'foregroundUnion':union,'support':[224,392],'frames':records,'native':None}

@@ -25,3 +25,5 @@ checks before admitting any generated pair.
 Output directories contain evidence, pairs and GIFs for review only.
 Do not copy them wholesale into the shipped catalog. No desktop animation
 proof is implied. Exact input/output checksums are in the review JSON.
+
+- pig_idle_eyelid.py, rabbit_idle_eyelid.py, penguin_idle_eyelid.py use the role-specific original static art with the same CLI flags as the sheep tool. These render local eye motion, not full-body poses; penguin has one visible eye. Preview encoding uses a fixed global palette to avoid unrelated color flicker.

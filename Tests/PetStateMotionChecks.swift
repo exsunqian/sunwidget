@@ -624,10 +624,13 @@ import Foundation
             let rabbitAnticipate=LivingPetEpisodeAssetKey(role:.rabbit,artVersion:"v2",episode:.anticipateRestless)
             let penguinRain=LivingPetEpisodeAssetKey(role:.penguin,artVersion:"v2",episode:.rainShelter)
             let sheepBlink=LivingPetEpisodeAssetKey(role:.sheep,artVersion:"v2",episode:.idleLook)
-            let productionKeys:Set<LivingPetEpisodeAssetKey>=[pigOffice,penguinGaming,rabbitReading,sheepRain,pigCoin,rabbitRain,rabbitSleep,rabbitAnticipate,penguinRain,sheepBlink]
+            let pigBlink=LivingPetEpisodeAssetKey(role:.pig,artVersion:"v2",episode:.idleLook)
+            let rabbitBlink=LivingPetEpisodeAssetKey(role:.rabbit,artVersion:"v2",episode:.idleLook)
+            let penguinBlink=LivingPetEpisodeAssetKey(role:.penguin,artVersion:"v2",episode:.idleLook)
+            let productionKeys:Set<LivingPetEpisodeAssetKey>=[pigOffice,penguinGaming,rabbitReading,sheepRain,pigCoin,rabbitRain,rabbitSleep,rabbitAnticipate,penguinRain,sheepBlink,pigBlink,rabbitBlink,penguinBlink]
             let produced=shipped.availability(backend:.app,material:.ordinary)
-            expect("production contains precisely ten reviewed scene episodes",
-                   shipped.count==10 && shipped.rejected==0 &&
+            expect("production contains precisely thirteen reviewed scene episodes",
+                   shipped.count==13 && shipped.rejected==0 &&
                    produced.motionReady==productionKeys && produced.approvedStill==productionKeys &&
                    produced.oneShotOnly==Set([pigCoin]))
             if CommandLine.arguments.count > 3 {
@@ -694,6 +697,44 @@ import Foundation
                    LivingPetBehaviorResolver.episode(role:.rabbit,state:deepNight,componentID:identifier,at:clock,availability:produced,appPreview:true).asset==rabbitSleep &&
                    LivingPetBehaviorResolver.episode(role:.rabbit,state:workNow,componentID:identifier,at:clock,availability:produced,appPreview:true).asset != rabbitSleep &&
                    LivingPetBehaviorResolver.episode(role:.rabbit,state:weatherStates[5],componentID:identifier,at:clock,availability:produced,appPreview:true).asset != rabbitSleep)
+            for (role,micro,visibleEyes) in [(LivingPetRole.pig,pigBlink,2),(.rabbit,rabbitBlink,2),(.penguin,penguinBlink,1),(.sheep,sheepBlink,2)]{
+                let row=shipped.clip(for:micro)!.record
+                expect("local eyelid variants preserve one body and exact number of visible eyes",
+                       row.authoredPoseCount==1 && row.authoredEyeShapeCount==10 && row.eyeBlink?.eyeROIs.count==visibleEyes &&
+                       row.durationMS==3000 && row.native==nil && row.mode == .loop)
+                let idle=LivingPetBehaviorResolver.episode(role:role,state:missing,componentID:identifier,at:clock,availability:produced,appPreview:true)
+                expect("each role's idle App uses only its own eye motion",idle.asset==micro && idle.playback == .motion)
+                let weatherIdle=LivingPetBehaviorResolver.episode(role:role,state:absent,componentID:identifier,at:clock,availability:produced,appPreview:true)
+                expect("unknown weather does not claim a specific moving weather scene",weatherIdle.asset==micro && weatherIdle.playback == .still)
+                expect("idle cannot replace supplied real working scene",
+                       LivingPetBehaviorResolver.episode(role:role,state:workNow,componentID:identifier,at:clock,availability:produced,appPreview:true).asset != micro)
+            }
+            // Mutating metadata cannot fabricate extra visible eyes or
+            // expand the ordinary episode duration cap.
+            func rejectsMutation(_ source:LivingPetEpisodeRecord,_ mutate:(inout [String:Any])->Void)->Bool{
+                guard let raw=try? JSONEncoder().encode(source),
+                      let object=try? JSONSerialization.jsonObject(with:raw),
+                      var row=object as? [String:Any] else{return false}
+                mutate(&row)
+                guard let encoded=try? JSONSerialization.data(withJSONObject:row),
+                      let changed=try? JSONDecoder().decode(LivingPetEpisodeRecord.self,from:encoded) else{return true}
+                return !changed.metadataValid()
+            }
+            let oneVisible=shipped.clip(for:penguinBlink)!.record
+            expect("penguin second-eye forgery and missing eye proof rejected",
+                   rejectsMutation(oneVisible){r in
+                       var proof=r["eyeBlink"] as! [String:Any];proof["eyeROIs"]=[[260,151,305,202],[200,151,245,202]];r["eyeBlink"]=proof
+                   } && rejectsMutation(oneVisible){r in _ = r.removeValue(forKey:"eyeBlink")})
+            expect("incompatible approved source SHA is rejected",
+                   rejectsMutation(oneVisible){r in
+                       var proof=r["eyeBlink"] as! [String:Any];proof["sourceStaticSHA"]=String(repeating:"0",count:64);r["eyeBlink"]=proof
+                   })
+            expect("ordinary long holds and non-first eye holds stay bounded",
+                   rejectsMutation(shipped.clip(for:pigOffice)!.record){r in
+                       var f=r["frames"] as! [[String:Any]];f[0]["durationMS"]=1501;r["frames"]=f
+                   } && rejectsMutation(oneVisible){r in
+                       var f=r["frames"] as! [[String:Any]];f[1]["durationMS"]=1501;r["frames"]=f
+                   })
             let blink=shipped.clip(for:sheepBlink)!.record
             expect("eye micro-motion counts one fixed body, ten independently drawn eyelid shapes",
                    blink.authoredPoseCount==1 && blink.authoredEyeShapeCount==10 && blink.frames.count==10 &&
@@ -892,7 +933,7 @@ import Foundation
                        samePhase==LivingPetEpisodeFrameClock.nativeAnchor(componentID:identifier,key:rainKey,at:clock.addingTimeInterval(10)) &&
                        Set(otherPhases).count>1)
                 expect("no shipped fixture row or old asset enters real registry",
-                       shipped.count==10 && shipped.rejected==0)
+                       shipped.count==13 && shipped.rejected==0)
             }
         }
 

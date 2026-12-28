@@ -224,22 +224,29 @@ def validate(root, fixture=False):
         frames=r["frames"]
         require(isinstance(frames,list) and 6<=len(frames)<=60 and type(r["stillIndex"]) is int and 0<=r["stillIndex"]<len(frames),"distinct bounded poses and static choice")
         blink=r.get("eyeBlink");eye_rois=None;eye_refs={};eye_seen={}
-        if (r["role"],r["context"],r["episode"])==("sheep","neutralFallback","idleLook"):
-            require("eyeBlink" in r,"one-body sheep eyelid review requires explicit proof")
+        if r["episode"]=="idleLook":
+            require("eyeBlink" in r,"reviewed fixed-body idle requires explicit eye proof")
         if "eyeBlink" in r:
             keys(blink,"sourceStaticSHA bodyPoseCount eyeShapeCount progressPermille eyeROIs")
-            require((r["role"],r["context"],r["episode"])==("sheep","neutralFallback","idleLook")
+            approved={
+                "sheep":('62c88d579b672c03838db6d4475d250ea496f50b75182e0001fde467d6501646', [0, 60, 180, 380, 580, 780, 1000, 690, 430, 140], [[236, 158, 294, 208], [308, 151, 344, 195]], [1500, 1200, 30, 30, 30, 30, 60, 30, 40, 50]),
+                "pig":('47fe31dfd0d4f49cdda69df4af0abfe963e4b021fd4b036e7881511ae0db9d73', [0, 60, 180, 380, 580, 780, 1000, 690, 430, 140], [[248, 177, 297, 228], [320, 159, 358, 201]], [2440, 70, 40, 40, 40, 40, 70, 40, 70, 150]),
+                "rabbit":('d90a255366344e5f5a595806b5607c246008bf7224ab4fc3d8db35834c43fd41', [0, 60, 180, 380, 580, 780, 1000, 690, 430, 140], [[240, 177, 284, 220], [307, 168, 342, 207]], [1500, 1200, 30, 30, 30, 30, 60, 30, 40, 50]),
+                "penguin":('01e331fcf3fb7ad429cc7d654ffe82aa84321720fd09b597eea4a50415558b41', [0, 70, 180, 380, 580, 800, 1000, 670, 420, 160], [[260, 151, 305, 202]], [2700, 30, 30, 30, 30, 30, 60, 30, 30, 30]),
+            }
+            src,progress,rois,durations=approved[r["role"]]
+            require((r["context"],r["episode"])==("neutralFallback","idleLook")
                     and "sourcePoseCount" not in r and "native" not in r and r["mode"]=="loop"
                     and side==448 and r["stillIndex"]==0
-                    and blink["sourceStaticSHA"]=="62c88d579b672c03838db6d4475d250ea496f50b75182e0001fde467d6501646"
+                    and blink["sourceStaticSHA"]==src
                     and type(blink["bodyPoseCount"]) is int and type(blink["eyeShapeCount"]) is int
                     and blink["bodyPoseCount"]==1 and blink["eyeShapeCount"]==len(frames)==10
-                    and blink["progressPermille"]==[0,60,180,380,580,780,1000,690,430,140]
+                    and blink["progressPermille"]==progress
                     and all(type(x) is int for x in blink["progressPermille"])
-                    and blink["eyeROIs"]==[[236,158,294,208],[308,151,344,195]]
+                    and blink["eyeROIs"]==rois
                     and all(type(x) is int for roi in blink["eyeROIs"] for x in roi)
-                    and [f.get("durationMS") for f in frames]==[1500,1200,30,30,30,30,60,30,40,50],
-                    "only reviewed bounded sheep eyelid micro-motion")
+                    and [f.get("durationMS") for f in frames]==durations,
+                    "only exact reviewed bounded role-specific idle eyelid micro-motion")
             eye_rois=blink["eyeROIs"]
         # A distinct rain display slot is not necessarily a distinct body pose.
         source_count=r.get("sourcePoseCount")
@@ -271,7 +278,7 @@ def validate(root, fixture=False):
         union=[side,side,0,0]
         for i,f in enumerate(frames):
             keys(f,"poseID durationMS ordinarySHA foregroundSHA"+(" sourcePoseID" if source_count is not None else ""))
-            require(f["poseID"]==f"pose{i:03}" and type(f["durationMS"]) is int and 20<=f["durationMS"]<=1500,"pose id/hold")
+            require(f["poseID"]==f"pose{i:03}" and type(f["durationMS"]) is int and 20<=f["durationMS"]<=(2700 if blink is not None and i==0 else 1500),"pose id/hold")
             elapsed+=f["durationMS"]
             for surf in SURFACES:
                 path=directory/"frames"/f"{i:03}-{surf}.png"
@@ -287,7 +294,7 @@ def validate(root, fixture=False):
                 if eye_rois is not None:
                     if i==0:
                         eye_refs[surf]=proof
-                        eye_seen[surf]=[set(),set()]
+                        eye_seen[surf]=[set() for _ in eye_rois]
                     for seen,digest_eye in zip(eye_seen[surf],proof["eyes"]):
                         require(digest_eye not in seen,"each eye has independently distinct eyelid shape")
                         seen.add(digest_eye)

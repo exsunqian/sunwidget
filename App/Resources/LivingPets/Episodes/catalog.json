@@ -1190,6 +1190,348 @@
           ]
         ]
       }
+    },
+    {
+      "role": "pig",
+      "artVersion": "v2",
+      "context": "neutralFallback",
+      "episode": "idleLook",
+      "mode": "loop",
+      "approvalID": "user-workflow-20261228-1536",
+      "poseReviewID": "pig-10-eyelids-20261228-reviewed",
+      "spaceReviewID": "pig-neutral-room-20261228-reviewed",
+      "canvas": 448,
+      "left": 73,
+      "top": 112,
+      "right": 380,
+      "bottom": 371,
+      "anchors": [
+        {
+          "id": "support",
+          "x": 224,
+          "y": 370
+        }
+      ],
+      "frames": [
+        {
+          "poseID": "pose000",
+          "durationMS": 2440,
+          "foregroundSHA": "bf3370eb422ad7b394e511e33b27f8a7a8378b85f69c8ad8fd5e217b3653339d",
+          "ordinarySHA": "bb7c2801714a055403767567b2ac2a54b963696e8d9b00fe0748548dd26ec1c1"
+        },
+        {
+          "poseID": "pose001",
+          "durationMS": 70,
+          "foregroundSHA": "97e38272eb5a64a22857fda57735ff9cf90bcc3064a1a7142cc955bbd586a78f",
+          "ordinarySHA": "e533edae112f911ec670070dfd5b0163b9cef929deae7191e5fa3a4eef50a4a1"
+        },
+        {
+          "poseID": "pose002",
+          "durationMS": 40,
+          "foregroundSHA": "a60d199707a08a5b5002ebfce8e3272202152a4e123dd1363f9a700e199908f0",
+          "ordinarySHA": "ce09357850cd1882417694baffbcef7d446d14db75651cd9b9fff27e8395c7b9"
+        },
+        {
+          "poseID": "pose003",
+          "durationMS": 40,
+          "foregroundSHA": "667bddf332235eadf1bd94334217dc0c156a1a9c487300ac1a56687fd7ea8861",
+          "ordinarySHA": "412c89e0239679dd3c785761d2d1054fcbd4d4b885bc147ebf08daf78a85b4fe"
+        },
+        {
+          "poseID": "pose004",
+          "durationMS": 40,
+          "foregroundSHA": "1464a78f05f172c5d13e0dfedc1e5464420a62ca3add8eb31131ebf14ac6cc61",
+          "ordinarySHA": "c79eed5d7fed9a5bbf29734fa61dc3d3279729f5a6d88db9ca00216a1fe59d49"
+        },
+        {
+          "poseID": "pose005",
+          "durationMS": 40,
+          "foregroundSHA": "12932a0a221ba14585a7421599cb93683fc43138748d75d1f02f2b5bca559bf7",
+          "ordinarySHA": "17a0c53955e767cf924cec0a31c3ac87d1b5c45b031604146b24f379f9aa8d4f"
+        },
+        {
+          "poseID": "pose006",
+          "durationMS": 70,
+          "foregroundSHA": "a9896aa593b4e016ea9f9499e1b9d410c49113192cbc0507db0732b7bfa5e2e2",
+          "ordinarySHA": "e8673adca08092f6987cb0813353a9f5bfbda31d2bbe3cda9d088c4903401705"
+        },
+        {
+          "poseID": "pose007",
+          "durationMS": 40,
+          "foregroundSHA": "c4c43a88b0f1a51eb4743e804dfda08c9136905ed9ab5cb8024f7f47f93e5010",
+          "ordinarySHA": "c6694e0656fa14e562b3a40dba70a646b5db67a0f88ab16100365ce38c6aa336"
+        },
+        {
+          "poseID": "pose008",
+          "durationMS": 70,
+          "foregroundSHA": "edebd3d9e4fa6617c9804be8564f88af6c6dd23c26794eb48c21c65918709a8e",
+          "ordinarySHA": "7094c979134bde97d5e4dedc46144806ac1b3ce958733560af16b776a2d3055b"
+        },
+        {
+          "poseID": "pose009",
+          "durationMS": 150,
+          "foregroundSHA": "40ba183a798f4f5a4bc80fc647ac2745cc2196ea732523d59f1c4d50d95b99ac",
+          "ordinarySHA": "fbdd71e9493a8ace25a2beee71796286ba201da00cce465d7d0edebb4ea5512f"
+        }
+      ],
+      "stillIndex": 0,
+      "eyeBlink": {
+        "sourceStaticSHA": "47fe31dfd0d4f49cdda69df4af0abfe963e4b021fd4b036e7881511ae0db9d73",
+        "bodyPoseCount": 1,
+        "eyeShapeCount": 10,
+        "progressPermille": [
+          0,
+          60,
+          180,
+          380,
+          580,
+          780,
+          1000,
+          690,
+          430,
+          140
+        ],
+        "eyeROIs": [
+          [
+            248,
+            177,
+            297,
+            228
+          ],
+          [
+            320,
+            159,
+            358,
+            201
+          ]
+        ]
+      }
+    },
+    {
+      "role": "rabbit",
+      "artVersion": "v2",
+      "context": "neutralFallback",
+      "episode": "idleLook",
+      "mode": "loop",
+      "approvalID": "user-workflow-20261228-1536",
+      "poseReviewID": "rabbit-10-eyelids-20261228-reviewed",
+      "spaceReviewID": "rabbit-neutral-room-20261228-reviewed",
+      "canvas": 448,
+      "left": 66,
+      "top": 75,
+      "right": 356,
+      "bottom": 410,
+      "anchors": [
+        {
+          "id": "support",
+          "x": 224,
+          "y": 392
+        }
+      ],
+      "frames": [
+        {
+          "poseID": "pose000",
+          "durationMS": 1500,
+          "foregroundSHA": "2833650fdee473f4fc227a7e4df6c4436825c529f0a7de8f98d062be773a1fc2",
+          "ordinarySHA": "5e9cf329e73af75d2ef9e72db3f67ecd08d274144972692b587b8203d70dafde"
+        },
+        {
+          "poseID": "pose001",
+          "durationMS": 1200,
+          "foregroundSHA": "9d1776874c7abdf5cf1ff2d700b7b93e434f187a961403efb7b96e0e4f773330",
+          "ordinarySHA": "cba32b047428c01a2e7ac0b7e870e9948922d12022b4051ef91ac43f6aed5ad7"
+        },
+        {
+          "poseID": "pose002",
+          "durationMS": 30,
+          "foregroundSHA": "1830c223ebe7fedcdfffbd539d7e211a70ebfe9ca9bfd805915d2d63e6a3e734",
+          "ordinarySHA": "6e2cdbc10a2ce068595bcb1a3b46c0b5f36207b9843a23633a0ab6ea81698acf"
+        },
+        {
+          "poseID": "pose003",
+          "durationMS": 30,
+          "foregroundSHA": "8b36d65c1c40f4e50c67fb01bc706f3ab175599cd9a961a81042506cfe37741c",
+          "ordinarySHA": "5e49e3b4082b1e5ff08420b153db96f6b3b34b8a19d77040cf2dd8e846496fb3"
+        },
+        {
+          "poseID": "pose004",
+          "durationMS": 30,
+          "foregroundSHA": "882ae6b697c75536e4fd1858b7441b5da5b24b491bcd1234089f8c36742f4212",
+          "ordinarySHA": "34fd3afbdcc5f831cda187d4e42c286fe86577000cb41b8c23625cf39ba5e402"
+        },
+        {
+          "poseID": "pose005",
+          "durationMS": 30,
+          "foregroundSHA": "a32991923dc9b93ba3ad01aaa0027f189afd66cb7776e9879b9f141cc2e539d7",
+          "ordinarySHA": "d828996ae875ea90861c57306fb15a6e969757200a81a6da5d5948265e2d07c2"
+        },
+        {
+          "poseID": "pose006",
+          "durationMS": 60,
+          "foregroundSHA": "1d29894638d352ca94e13a33e1d82c770be2ce15a2a74944eec4e41cd70eb2df",
+          "ordinarySHA": "f4b371a2faa8444ab78ab956c498d9ffda5348822c56bf7625e616ca0f72f3c8"
+        },
+        {
+          "poseID": "pose007",
+          "durationMS": 30,
+          "foregroundSHA": "dbc722a6aa56f7d0b86f6fe583acdc8ed496da4418945d774c3d47a733aacd10",
+          "ordinarySHA": "0312f20df5ffb7efb1413921478fb1a0eec18f2e1f7eb7bf041039bcd936a03c"
+        },
+        {
+          "poseID": "pose008",
+          "durationMS": 40,
+          "foregroundSHA": "18565390427e8c5e1c424889da7da92559978361da94022025983d41119187d0",
+          "ordinarySHA": "1c940cc5ae0f724dac78759e3bee86e057d11889fee0c0e9ad5d37ee352815d6"
+        },
+        {
+          "poseID": "pose009",
+          "durationMS": 50,
+          "foregroundSHA": "6e1db4797856ed16334f525df75ff138c50b52c8c42b25372c567a33fefbdf5b",
+          "ordinarySHA": "4b6b43be8de57ea5da0c676fed6ec27d99d88026b6ee48311bde49dd54d52037"
+        }
+      ],
+      "stillIndex": 0,
+      "eyeBlink": {
+        "sourceStaticSHA": "d90a255366344e5f5a595806b5607c246008bf7224ab4fc3d8db35834c43fd41",
+        "bodyPoseCount": 1,
+        "eyeShapeCount": 10,
+        "progressPermille": [
+          0,
+          60,
+          180,
+          380,
+          580,
+          780,
+          1000,
+          690,
+          430,
+          140
+        ],
+        "eyeROIs": [
+          [
+            240,
+            177,
+            284,
+            220
+          ],
+          [
+            307,
+            168,
+            342,
+            207
+          ]
+        ]
+      }
+    },
+    {
+      "role": "penguin",
+      "artVersion": "v2",
+      "context": "neutralFallback",
+      "episode": "idleLook",
+      "mode": "loop",
+      "approvalID": "user-workflow-20261228-1536",
+      "poseReviewID": "penguin-10-eyelids-20261228-reviewed",
+      "spaceReviewID": "penguin-neutral-room-20261228-reviewed",
+      "canvas": 448,
+      "left": 102,
+      "top": 66,
+      "right": 345,
+      "bottom": 412,
+      "anchors": [
+        {
+          "id": "support",
+          "x": 224,
+          "y": 392
+        }
+      ],
+      "frames": [
+        {
+          "poseID": "pose000",
+          "durationMS": 2700,
+          "foregroundSHA": "f9aaca4ea9ec5c8166a9c64da5d9bd8f5bce439ae430f49689dcdf7a8645c4ab",
+          "ordinarySHA": "cddb5b5df67f4a6a996fc1de1146c20f1b1236da938ea2f95f5a75bf6ff97eea"
+        },
+        {
+          "poseID": "pose001",
+          "durationMS": 30,
+          "foregroundSHA": "9a76e574b0728754f95eee6c8339e348c57b5730f0882b06bcc8c1c9f72597ef",
+          "ordinarySHA": "72fdaf2511030dd17cf74468f33aa22ea5b2ddd52cdf45759a231a3eb1c61b0f"
+        },
+        {
+          "poseID": "pose002",
+          "durationMS": 30,
+          "foregroundSHA": "ba1e73dfdbaaf40e79829284497eff15789d79140b63edf015276dd5d5531a69",
+          "ordinarySHA": "a403291a961e65738f19c231a0dd654268a46eb096253d7a619d2df576851dfb"
+        },
+        {
+          "poseID": "pose003",
+          "durationMS": 30,
+          "foregroundSHA": "791389e034f64b4e1976a7d3e9358e7d9fc8210d8c4c0c41bb970ac53c87f134",
+          "ordinarySHA": "eb60073b072f165e40c692620a866c37995df51ed45924a33234a3334864de4a"
+        },
+        {
+          "poseID": "pose004",
+          "durationMS": 30,
+          "foregroundSHA": "7c484199cc6f35f06404b5cfe12bc39b847f6efaf9a2489b1623f5d08a14487a",
+          "ordinarySHA": "6e5a7ca19b9bbaeeed7f5bbf5fb95dc1dfebb1d0a48c7fcff0f278dc16ae543e"
+        },
+        {
+          "poseID": "pose005",
+          "durationMS": 30,
+          "foregroundSHA": "0fca786348931e90b2a24d589ab20ef941fa0f29666bcf5250bed1223f8e117e",
+          "ordinarySHA": "3185282b639ca828bd206df7f0cdfa76eb21059068ec452198bdf6dd355beedd"
+        },
+        {
+          "poseID": "pose006",
+          "durationMS": 60,
+          "foregroundSHA": "0c2b35200227f7ba49ba0a20c316440dd8410697fdafe88ed204c5779fb6b84d",
+          "ordinarySHA": "3866c68191645fbff786f469e96eaf066167037285ef2959c87d6f0f19e68c7a"
+        },
+        {
+          "poseID": "pose007",
+          "durationMS": 30,
+          "foregroundSHA": "f283a44621a39333b21be5c148c5cf80894a7736b2c7f101850529418a939843",
+          "ordinarySHA": "2eede0a1fb2c6d0c085b18433df4c5789db4f1ff55f46bf6600c2ef65baac847"
+        },
+        {
+          "poseID": "pose008",
+          "durationMS": 30,
+          "foregroundSHA": "3a38fc166b456db906db27abc1f1e2888e10c76c300d358bdc64fa5ba07487e4",
+          "ordinarySHA": "d356c2d4e21ff79c200502c282a591d908498fd85c2b6d27f114302e9c88f6ba"
+        },
+        {
+          "poseID": "pose009",
+          "durationMS": 30,
+          "foregroundSHA": "9fbc454cdcdbfbe73cd2fc3483752f28612d1c1f1fdd520456253ac588001373",
+          "ordinarySHA": "7a8608532ab63dd178f6ae5b5e4a582c11b403b4459c0139bb8be55358ed0d55"
+        }
+      ],
+      "stillIndex": 0,
+      "eyeBlink": {
+        "sourceStaticSHA": "01e331fcf3fb7ad429cc7d654ffe82aa84321720fd09b597eea4a50415558b41",
+        "bodyPoseCount": 1,
+        "eyeShapeCount": 10,
+        "progressPermille": [
+          0,
+          70,
+          180,
+          380,
+          580,
+          800,
+          1000,
+          670,
+          420,
+          160
+        ],
+        "eyeROIs": [
+          [
+            260,
+            151,
+            305,
+            202
+          ]
+        ]
+      }
     }
   ]
 }

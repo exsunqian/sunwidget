@@ -287,6 +287,173 @@ import Foundation
         let nightRain=LivingPetSceneState.weather(weatherFixture("中雨",at:workAt(1200)),at:workAt(1200))
         expect("night rain never becomes invented clear night",nightRain.cue == .rain && nightRain.rainStrength == .medium)
 
+
+        // Episode tests use synthetic approved-key sets; no real artwork is
+        // fabricated to make the production catalog look complete.
+        expect("35 fictional episode descriptions (140 role-specific slots)",
+               LivingPetEpisodeID.allCases.count==35 &&
+               Set(LivingPetRole.allCases.flatMap{role in LivingPetEpisodeID.allCases.map{
+                   LivingPetEpisodeAssetKey(role:role,artVersion:"v2",episode:$0)
+               }}).count==140)
+        let identifier=UUID(uuidString:"d91ef0e2-3972-40ff-aeb8-8c951a27a149")!
+        func key(_ id:LivingPetEpisodeID,_ role:LivingPetRole = .pig,_ version:String = "v2")->LivingPetEpisodeAssetKey{
+            .init(role:role,artVersion:version,episode:id)
+        }
+        func fixtureAvailability(_ ids:[LivingPetEpisodeID],role:LivingPetRole = .pig)->LivingPetEpisodeAvailability{
+            let keys=Set(ids.map{key($0,role)})
+            return .init(approvedStill:keys,motionReady:keys)
+        }
+        let clock=workAt(600)
+        let earningPool=LivingPetEpisodeCatalog.pool(state:sOn)
+        let zeroState=LivingPetSceneState.work(kind:.earnedToday,readout:positiveAndZero,at:workAt(1021))!
+        let noWage=LivingPetSceneState.work(kind:.earnedToday,readout:weekday,at:workAt(600))!
+        let missing=LivingPetSceneState.work(kind:.earnedToday,readout:nil,at:clock)!
+        let workNow=LivingPetSceneState.work(kind:.offDutyCountdown,readout:positiveAndZero,at:clock)!
+        expect("only actual positive working salary includes coin story",
+               earningPool.contains(.collectCoin) && !LivingPetEpisodeCatalog.pool(state:zeroState).contains(.collectCoin) &&
+               !LivingPetEpisodeCatalog.pool(state:noWage).contains(.collectCoin) &&
+               LivingPetEpisodeCatalog.pool(state:workNow)==LivingPetEpisodeCatalog.work &&
+               LivingPetEpisodeCatalog.pool(state:missing)==[.idleLook])
+        expect("break is not working or earning",LivingPetEpisodeCatalog.pool(state:sOff)==[.breakMeal,.breakNap])
+        let preEarly=LivingPetSceneState.work(kind:.offDutyCountdown,readout:positiveAndZero,at:workAt(300))!
+        let preSoon=LivingPetSceneState.work(kind:.offDutyCountdown,readout:positiveAndZero,at:workAt(510))!
+        expect("virtual character sleeps before distant nighttime shift and prepares near actual start",
+               LivingPetEpisodeCatalog.pool(state:preEarly)==[.sleepDeep] &&
+               LivingPetEpisodeCatalog.pool(state:preSoon)==[.prepareDesk,.prepareStretch])
+        let lastFive=LivingPetSceneState.work(kind:.offDutyCountdown,readout:positiveAndZero,at:workAt(1135))!
+        expect("pack only eligible in actual final five minutes",
+               !LivingPetEpisodeCatalog.pool(state:cAnt).contains(.anticipatePack) &&
+               LivingPetEpisodeCatalog.pool(state:lastFive).contains(.anticipatePack) &&
+               !LivingPetEpisodeCatalog.pool(state:workNow).contains(.anticipatePack))
+        let afterWindow=LivingPetSceneState.work(kind:.offDutyCountdown,readout:positiveAndZero,at:workAt(1142))!
+        expect("short finish window exact; no perpetual celebration",
+               cHome.justFinished && LivingPetEpisodeCatalog.pool(state:cHome).contains(.shiftCelebrate) &&
+               !afterWindow.justFinished && LivingPetEpisodeCatalog.pool(state:afterWindow)==LivingPetEpisodeCatalog.leisure)
+        let bedtime=LivingPetSceneState.work(kind:.offDutyCountdown,readout:positiveAndZero,at:workAt(1410))!
+        let deepNight=LivingPetSceneState.work(kind:.offDutyCountdown,readout:positiveAndZero,at:workAt(1420))!
+        let lateWork=LivingPetSceneState.work(kind:.offDutyCountdown,phase:.working,at:workAt(1420),scheduledEnd:workAt(1430))!
+        expect("only entry window yawn/covers; deep sleep later; real work takes priority",
+               LivingPetEpisodeCatalog.pool(state:bedtime)==[.sleepYawn,.sleepCovers,.sleepDeep] &&
+               LivingPetEpisodeCatalog.pool(state:deepNight)==[.sleepDeep] &&
+               !LivingPetEpisodeCatalog.pool(state:lateWork).contains(.sleepDeep))
+        for state in weatherStates{
+            expect("two independent weather episodes for "+state.cue.rawValue,LivingPetEpisodeCatalog.pool(state:state).count==2)
+        }
+        expect("unknown stale weather uses idle",LivingPetEpisodeCatalog.pool(state:oldObservation)==[.idleLook] &&
+               LivingPetEpisodeCatalog.pool(state:absent)==[.idleLook])
+        let hail=LivingPetSceneState.weather(weatherFixture("雷阵雨伴冰雹",at:noon),at:noon)
+        expect("mixed hail must not invite fluffy snow play",hail.hazardousPrecipitation && LivingPetEpisodeCatalog.pool(state:hail)==[.idleLook])
+        for role in LivingPetRole.allCases{
+            let pending=LivingPetBehaviorResolver.episode(role:role,state:sOn,componentID:identifier,at:clock)
+            expect("shipped v2 episode catalog empty until real verification",pending.asset==nil && pending.playback == .fallback && !pending.rotationEnabled)
+            if role == .pig || role == .sheep{expect("no old hole-pig or goat fallback",pending.fallback == .neutralPlaceholder)}
+        }
+        let valid=fixtureAvailability([.collectCoin,.workKeyboard,.workDocuments])
+        func pick(_ when:Date,_ mode:DesktopPetMotion = .automatic,reduce:Bool=false,low:Bool=false)->LivingPetEpisodeSelection{
+            LivingPetBehaviorResolver.episode(role:.pig,state:sOn,componentID:identifier,at:when,availability:valid,
+                                               requested:mode,reduceMotion:reduce,lowPower:low)
+        }
+        let startStory=pick(clock)
+        expect("same input across rerender is stable",startStory==pick(clock) && startStory.playback == .motion && startStory.rotationEnabled)
+        let next=LivingPetEpisodeClock.nextBoundary(componentID:identifier,scene:.salary,after:clock)
+        expect("strict next story bucket ≤30min",next>clock && next.timeIntervalSince(clock)<=LivingPetEpisodeClock.period &&
+               LivingPetEpisodeClock.bucket(componentID:identifier,scene:.salary,at:next)==LivingPetEpisodeClock.bucket(componentID:identifier,scene:.salary,at:clock)+1)
+        for index in 0..<6{
+            let here=pick(clock.addingTimeInterval(Double(index)*LivingPetEpisodeClock.period))
+            let later=pick(clock.addingTimeInterval(Double(index+1)*LivingPetEpisodeClock.period))
+            expect("positive pay coin story alternates with normal work",here.asset?.episode != later.asset?.episode &&
+                   ((here.asset?.episode == .collectCoin) != (later.asset?.episode == .collectCoin)))
+        }
+        for view in [pick(clock,.still),pick(clock,reduce:true),pick(clock,low:true)]{
+            expect("motion permission preserves exact poster and disables rotation",view.playback == .still && view.asset==startStory.asset && !view.rotationEnabled)
+        }
+        let otherRole=LivingPetBehaviorResolver.episode(role:.sheep,state:sOn,componentID:identifier,at:clock,availability:valid)
+        expect("approved one role never substitutes another",otherRole.asset==nil && otherRole.playback == .fallback)
+        let wrongVersion=LivingPetBehaviorResolver.episode(role:.pig,state:sOn,componentID:identifier,at:clock,artVersion:"unknown",availability:valid)
+        expect("wrong art version never substituted",wrongVersion.asset==nil)
+        let withoutStill=LivingPetEpisodeAvailability(approvedStill:[],motionReady:[key(.collectCoin)])
+        expect("missing correct static fallback rejects motion asset",
+               LivingPetBehaviorResolver.episode(role:.pig,state:sOn,componentID:identifier,at:clock,availability:withoutStill).asset==nil)
+        expect("zero/unknown pay cannot select coin even if the file exists",
+               LivingPetBehaviorResolver.episode(role:.pig,state:zeroState,componentID:identifier,at:clock,availability:fixtureAvailability([.collectCoin])).asset==nil &&
+               LivingPetBehaviorResolver.episode(role:.pig,state:noWage,componentID:identifier,at:clock,availability:fixtureAvailability([.collectCoin])).asset==nil)
+        let pair=fixtureAvailability([.workKeyboard,.workSneakPhone])
+        var phoneCount=0
+        for index in 0..<4{
+            let choice=LivingPetBehaviorResolver.episode(role:.pig,state:workNow,componentID:identifier,
+                    at:clock.addingTimeInterval(Double(index)*LivingPetEpisodeClock.period),availability:pair)
+            if choice.asset?.episode == .workSneakPhone{phoneCount+=1}
+        }
+        expect("partial pack phone story at most quarter and never standalone",phoneCount==1 &&
+               LivingPetBehaviorResolver.episode(role:.pig,state:workNow,componentID:identifier,at:clock,
+                   availability:fixtureAvailability([.workSneakPhone])).asset==nil)
+        let finishPack=fixtureAvailability([.shiftCelebrate,.homeGame])
+        expect("desktop does not replay unverified transient; App can demonstrate exact valid window",
+               LivingPetBehaviorResolver.episode(role:.pig,state:cHome,componentID:identifier,at:workAt(1140),
+                   availability:finishPack).asset?.episode == .homeGame &&
+               LivingPetBehaviorResolver.episode(role:.pig,state:cHome,componentID:identifier,at:workAt(1140),
+                   availability:finishPack,appPreview:true).asset?.episode == .shiftCelebrate &&
+               LivingPetBehaviorResolver.episode(role:.pig,state:afterWindow,componentID:identifier,at:workAt(1142),
+                   availability:finishPack,verifiedTransientPlayback:true).asset?.episode == .homeGame)
+        let packingPack=fixtureAvailability([.anticipatePack])
+        expect("packing cannot loop on unverified desktop and cannot appear too early",
+               LivingPetBehaviorResolver.episode(role:.pig,state:lastFive,componentID:identifier,at:workAt(1135),availability:packingPack).asset==nil &&
+               LivingPetBehaviorResolver.episode(role:.pig,state:lastFive,componentID:identifier,at:workAt(1135),availability:packingPack,verifiedTransientPlayback:true).asset?.episode == .anticipatePack &&
+               LivingPetBehaviorResolver.episode(role:.pig,state:cAnt,componentID:identifier,at:workAt(1110),availability:packingPack,verifiedTransientPlayback:true).asset==nil)
+
+
+        let wrongContext=LivingPetEpisodeAssetKey(role:.pig,artVersion:"v2",episode:.rainShelter,context:.sharedWorkState)
+        let mislabeled=LivingPetEpisodeAvailability(approvedStill:[wrongContext],motionReady:[wrongContext])
+        expect("rain cannot load ordinary work artwork relabeled with the wrong scene domain",
+               LivingPetBehaviorResolver.episode(role:.pig,state:weatherStates[2],componentID:identifier,at:clock,availability:mislabeled).asset==nil)
+        let weatherMissing=fixtureAvailability([.idleLook,.workKeyboard])
+        expect("no distinct matching rain pose means neutral still, not generic motion",
+               LivingPetBehaviorResolver.episode(role:.pig,state:weatherStates[2],componentID:identifier,at:clock,availability:weatherMissing).asset==nil &&
+               LivingPetBehaviorResolver.episode(role:.pig,state:hail,componentID:identifier,at:clock,availability:weatherMissing).playback == .still)
+        let rainPack=fixtureAvailability([.rainShelter,.rainListen,.collectCoin,.workKeyboard])
+        let rainStory=LivingPetBehaviorResolver.episode(role:.pig,state:weatherStates[2],componentID:identifier,at:clock,availability:rainPack)
+        expect("weather selects only independently scene-keyed weather pose",
+               rainStory.asset?.context == .weather && rainStory.playback == .motion &&
+               rainStory.asset?.episode.requiredContext == .weather)
+        let beforeEarlyShift=LivingPetSceneState.work(kind:.offDutyCountdown,phase:.beforeWork,at:workAt(390),scheduledEnd:workAt(720),nextBoundary:workAt(420))!
+        expect("actual early shift preparation overrides fictional overnight rest preference",
+               !beforeEarlyShift.awake && beforeEarlyShift.preparingSoon &&
+               LivingPetEpisodeCatalog.pool(state:beforeEarlyShift)==[.prepareDesk,.prepareStretch])
+
+        // Provider capability generalization remains based on previously
+        // approved v1 behavior. No new V2 asset or widget kind is activated.
+        for (actor,_) in salaryActors{
+            expect("every supported legacy salary role can plan actual work changes",
+                   LivingPetTimelineCapabilities.legacy(species:actor,kind:.earnedToday) != nil)
+        }
+        expect("existing original pig capable, unrelated scene still unsupported",
+               LivingPetTimelineCapabilities.legacy(species:.pig,kind:.earnedToday) != nil &&
+               LivingPetTimelineCapabilities.legacy(species:.tiger,kind:.earnedToday)==nil &&
+               LivingPetTimelineCapabilities.legacy(species:.pig,kind:.offDutyCountdown)==nil)
+        for role in [NativePetSpecies.rabbit,.penguin,.otter]{
+            let cap=LivingPetTimelineCapabilities.legacy(species:role,kind:.offDutyCountdown)!
+            expect("actual legacy scene chooses exact native behavior",cap.tracksAnticipation == (role == .rabbit) && !cap.tracksStories)
+        }
+        expect("disabled V2/Weather never scheduled as work",
+               LivingPetTimelineCapabilities.living(scene:.salary,enabled:false)==nil &&
+               LivingPetTimelineCapabilities.living(scene:.weather,enabled:true,selection:startStory)==nil)
+        let livingCap=LivingPetTimelineCapabilities.living(scene:.countdown,enabled:true,selection:startStory,verifiedTransientPlayback:true)!
+        let transition=NativePetStateTimeline.episodeTransitionBoundaries(positiveAndZero,after:workAt(480))
+        expect("exact prework, after-stop expiry and bedtime exit windows",
+               transition.contains(workAt(510)) && transition.contains(workAt(1142)) && transition.contains(workAt(1415)))
+        let scheduled=NativePetStateTimeline.schedule(positiveAndZero,after:workAt(1080),capabilities:livingCap,
+                                                      optionalStoryBoundaries:[workAt(1095),workAt(1100),workAt(1105)])
+        expect("planned final30/final5/stop/exit, story extras capped and real boundaries preserved",
+               scheduled.boundaries.contains(workAt(1110)) && scheduled.boundaries.contains(workAt(1135)) &&
+               scheduled.boundaries.contains(workAt(1140)) && scheduled.boundaries.contains(workAt(1142)) &&
+               scheduled.boundaries.count<=12 && [workAt(1095),workAt(1100),workAt(1105)].filter{scheduled.boundaries.contains($0)}.count<=2)
+        let denseCap=NativePetStateTimeline.schedule(denseReadout,after:at(500),capabilities:livingCap,optionalStoryBoundaries:[at(501),at(502)])
+        let denseHard=NativePetStateTimeline.schedule(denseReadout,after:at(500),
+                     capabilities:.init(tracksRest:true,tracksAnticipation:true,tracksV2PackingAndCelebration:false,tracksStories:false))
+        expect("dense real business schedule never evicted by decorative stories",denseCap.boundaries==denseHard.boundaries && denseCap.refreshAfter==denseHard.refreshAfter)
+        expect("still selection never requests a story rotation",
+               LivingPetTimelineCapabilities.living(scene:.salary,enabled:true,selection:pick(clock,.still))?.tracksStories == false)
+
         print("PET STATE: \(count) PASS")
     }
 }

@@ -235,6 +235,9 @@ enum NativePetStateTimeline {
     /// 30-minute threshold falls within a break. The current provider's
     /// horizon, cap and ordinary refresh budget must remain authoritative.
     static func rabbitAnticipationBoundaries(_ readout:WorkReadout,after date:Date,horizon:Date?=nil)->[Date] {
+        approachBoundaries(readout,after:date,horizon:horizon,lead:LivingPetSceneState.anticipationLead)
+    }
+    static func approachBoundaries(_ readout:WorkReadout,after date:Date,horizon:Date?=nil,lead:TimeInterval)->[Date] {
         let calendar=CivilDay.calendar,hardEnd=date.addingTimeInterval(36*3600)
         let limit=min(horizon ?? hardEnd,hardEnd),day=calendar.startOfDay(for:date)
         guard limit>date else{return []}
@@ -242,7 +245,7 @@ enum NativePetStateTimeline {
         for offset in 0...2 {
             guard let midnight=calendar.date(byAdding:.day,value:offset,to:day),
                   let end=readout.reading(at:midnight)?.stops else{continue}
-            let candidate=end.addingTimeInterval(-NativePetSpecies.rabbitAnticipationLead)
+            let candidate=end.addingTimeInterval(-lead)
             guard candidate>date,candidate<=limit,
                   let reading=readout.reading(at:candidate),reading.phase == .working,reading.stops==end else{continue}
             result.append(candidate)
@@ -262,6 +265,35 @@ enum NativePetStateTimeline {
         }
         return candidates.sorted()
     }
+
+    // Additional v2 story transitions are derived from actual rows, not
+    // elapsed screen time. Work starts/stops themselves remain in the native
+    // work boundary list. Expiry boundaries prevent replaying a transition.
+    static func episodeTransitionBoundaries(_ readout:WorkReadout,after date:Date)->[Date]{
+        let calendar=CivilDay.calendar,horizon=date.addingTimeInterval(36*3600),day=calendar.startOfDay(for:date)
+        var result:[Date]=[]
+        for offset in 0...2 {
+            guard let midnight=calendar.date(byAdding:.day,value:offset,to:day),
+                  let today=try? CivilDay(at:midnight),
+                  let row=readout.days.first(where:{$0.date==today.description}) else{continue}
+            if let first=row.shifts.first {
+                let firstStart=midnight.addingTimeInterval(Double(first.start*60))
+                let prepare=firstStart.addingTimeInterval(-LivingPetSceneState.prepareLead)
+                if let reading=readout.reading(at:prepare),reading.phase == .beforeWork,reading.nextBoundary==firstStart{
+                    result.append(prepare)
+                }
+            }
+            if let end=readout.reading(at:midnight)?.stops,
+               let atStop=readout.reading(at:end),atStop.phase == .afterWork,atStop.stops==end{
+                result.append(end.addingTimeInterval(LivingPetSceneState.celebrationWindow))
+                if NativePetSpecies.sleepingHours(at:end){
+                    result.append(end.addingTimeInterval(LivingPetSceneState.sleepTransitionWindow))
+                }
+            }
+            result.append(midnight.addingTimeInterval(84600+LivingPetSceneState.sleepTransitionWindow))
+        }
+        return Array(Set(result.filter{$0>date && $0<=horizon && readout.reading(at:$0) != nil})).sorted()
+    }
     struct Schedule:Equatable {
         let boundaries:[Date]
         /// Reload from the last delivered boundary, before any omitted one.
@@ -279,12 +311,34 @@ enum NativePetStateTimeline {
         }
     }
     static func schedule(_ readout:WorkReadout,after date:Date,rabbitCountdown:Bool=false)->Schedule{
+        schedule(readout,after:date,capabilities:.init(tracksRest:true,tracksAnticipation:rabbitCountdown,
+                 tracksV2PackingAndCelebration:false,tracksStories:false))
+    }
+    static func schedule(_ readout:WorkReadout,after date:Date,capabilities:LivingPetTimelineCapabilities,
+                         optionalStoryBoundaries:[Date]=[])->Schedule{
         let work=NativePetTimeline.upcoming(readout,after:date)
-        let sleep=restBoundaries(after:date).filter{readout.reading(at:$0) != nil}
-        let anticipation=rabbitCountdown ? rabbitAnticipationBoundaries(readout,after:date):[]
-        let candidates=Array(Set(work+sleep+anticipation)).sorted()
-        let first=Array(candidates.prefix(12))
-        return .init(boundaries:first,refreshAfter:candidates.count>first.count ? first.last:nil)
+        let sleep=capabilities.tracksRest ? restBoundaries(after:date).filter{readout.reading(at:$0) != nil}:[]
+        let anticipation=capabilities.tracksAnticipation ? approachBoundaries(readout,after:date,lead:LivingPetSceneState.anticipationLead):[]
+        let packing=capabilities.tracksAnticipation && capabilities.tracksV2PackingAndCelebration
+            ? approachBoundaries(readout,after:date,lead:LivingPetSceneState.packingLead):[]
+        let transitions=capabilities.tracksV2PackingAndCelebration ? episodeTransitionBoundaries(readout,after:date):[]
+        let important=Array(Set(work+sleep+anticipation)).sorted()
+        let hard=Array(important.prefix(12))
+        let refresh=important.count>hard.count ? hard.last:nil
+        // Extra preparation/packing/finish windows must not replace a real
+        // shift. Their player must be independently verified before enable.
+        let transitionsReady=Array(Set(packing+transitions)).sorted().filter{!hard.contains($0)}
+            .prefix(max(0,12-hard.count))
+        let first=(hard+Array(transitionsReady)).sorted()
+        // Optional story changes are never allowed to evict a business state
+        // boundary. Limit extras to two inside the next hour. A salary or
+        // weather refresh may shorten this window further at the provider.
+        guard capabilities.tracksStories,first.count<12 else{return .init(boundaries:first,refreshAfter:refresh)}
+        let nextHour=date.addingTimeInterval(3600)
+        let extras=Array(Set(optionalStoryBoundaries)).sorted().filter{
+            $0>date && $0<=nextHour && !first.contains($0) && readout.reading(at:$0) != nil
+        }.prefix(min(2,12-first.count))
+        return .init(boundaries:(first+Array(extras)).sorted(),refreshAfter:refresh)
     }
     static func upcoming(_ readout:WorkReadout,after date:Date)->[Date]{
         schedule(readout,after:date).boundaries
@@ -355,9 +409,18 @@ struct LivingPetSceneState:Equatable {
     var legacyWeather:WeatherScene = .unknown
     var weatherQuality:LivingPetWeatherQuality = .unavailable
     var rainStrength:LivingPetRainStrength = .noRain
+    var finalFiveMinutes=false
+    var justFinished=false
+    var preparingSoon=false
+    var sleepTransition=false
+    var hazardousPrecipitation=false
 
     static let anticipationLead:TimeInterval=30*60
-    static func work(kind:ModuleKind,phase:WorkPhase?,at date:Date,scheduledEnd:Date?=nil,payStatus:LivingPetPayStatus = .unavailable)->Self? {
+    static let packingLead:TimeInterval=5*60
+    static let celebrationWindow:TimeInterval=2*60
+    static let prepareLead:TimeInterval=30*60
+    static let sleepTransitionWindow:TimeInterval=5*60
+    static func work(kind:ModuleKind,phase:WorkPhase?,at date:Date,scheduledEnd:Date?=nil,nextBoundary:Date?=nil,payStatus:LivingPetPayStatus = .unavailable)->Self? {
         let scene:LivingPetScene
         switch kind{
         case .earnedToday:scene = .salary
@@ -388,7 +451,18 @@ struct LivingPetSceneState:Equatable {
         case .some(.afterWork),.some(.dayOff):
             cue = awake ? .homeLeisure:.asleep
         }
-        return .init(scene:scene,cue:cue,legacyPhase:phase,awake:awake)
+        let remaining=scheduledEnd?.timeIntervalSince(date)
+        let finalFive = phase == .working && remaining.map{$0>0 && $0<=packingLead} == true
+        let finished = phase == .afterWork && awake && remaining.map{$0<=0 && $0 > -celebrationWindow} == true
+        let before=nextBoundary?.timeIntervalSince(date)
+        let preparing=phase == .beforeWork && before.map{$0>0 && $0<=prepareLead} == true
+        let fields=CivilDay.calendar.dateComponents([.hour,.minute,.second],from:date)
+        let secondOfDay=(fields.hour ?? 0)*3600+(fields.minute ?? 0)*60+(fields.second ?? 0)
+        let bedtime=secondOfDay>=84600 && secondOfDay<84600+Int(sleepTransitionWindow)
+        let lateStop=phase == .afterWork && !awake && remaining.map{$0<=0 && $0 > -sleepTransitionWindow} == true
+        let sleepingTransition = !awake && (bedtime || lateStop) && phase != .working && phase != .onBreak
+        return .init(scene:scene,cue:cue,legacyPhase:phase,awake:awake,finalFiveMinutes:finalFive,justFinished:finished,
+                     preparingSoon:preparing,sleepTransition:sleepingTransition)
     }
 
     // Read the actual paying segment (not accumulated amount). At 08:30
@@ -416,7 +490,7 @@ struct LivingPetSceneState:Equatable {
     static func work(kind:ModuleKind,readout:WorkReadout?,at date:Date)->Self? {
         let reading=readout?.reading(at:date)
         let pay:LivingPetPayStatus = kind == .earnedToday ? payStatus(readout,reading:reading,at:date):.unavailable
-        return work(kind:kind,phase:reading?.phase,at:date,scheduledEnd:reading?.stops,payStatus:pay)
+        return work(kind:kind,phase:reading?.phase,at:date,scheduledEnd:reading?.stops,nextBoundary:reading?.nextBoundary,payStatus:pay)
     }
 
     static func weather(_ value:WeatherReadout?,at date:Date)->Self {
@@ -444,7 +518,9 @@ struct LivingPetSceneState:Equatable {
         else if text.contains("中雨"){intensity = .medium}
         else if ["小雨","毛毛雨","零星雨","微雨","细雨"].contains(where:text.contains){intensity = .light}
         else{intensity = .unquantified}
-        return .init(scene:.weather,cue:cue,legacyWeather:legacy,weatherQuality:quality,rainStrength:intensity)
+        let frozen=["冰雹","冰粒","冻雨","雨夹雪"].contains(where:text.contains)
+        return .init(scene:.weather,cue:cue,legacyWeather:legacy,weatherQuality:quality,rainStrength:intensity,
+                     hazardousPrecipitation:usable && frozen)
     }
 }
 
@@ -556,5 +632,247 @@ enum LivingPetBehaviorResolver {
     // placeholder (with same-scene data intact). Legacy rendering unaffected.
     static func proposedV2(role:LivingPetRole,state:LivingPetSceneState)->LivingPetManifestEntry{
         LivingPetManifest.entry(role:role,state:state)
+    }
+}
+
+
+// MARK: - Episode scheduler and material-independent availability
+
+// Story IDs describe the fictional character, not the owner's activity.
+// Their role-specific asset is separate from the actual scene/cue and from
+// the data on the widget. Thus "homeGame" may be reused in salary/countdown.
+enum LivingPetEpisodeID:String,CaseIterable {
+    case idleLook
+    case prepareDesk,prepareStretch
+    case workKeyboard,workDocuments,workDrink,workSneakPhone,workStretch
+    case collectCoin
+    case breakMeal,breakNap
+    case anticipateClock,anticipateRestless,anticipatePack
+    case shiftCelebrate
+    case homeGame,homeRead,homeTV,homeExercise,homeMeal
+    case sleepYawn,sleepCovers,sleepDeep
+    case sunBask,sunExplore
+    case cloudLook,cloudRest
+    case rainShelter,rainListen
+    case snowInspect,snowFootprints
+    case windBrace,windSeekLee
+    case nightMoon,nightRest
+}
+
+// A key's scene domain is part of its identity and validates the intended
+// props/world of the artwork. Only an equivalent real WorkPhase can share
+// a sharedWorkState episode between salary and countdown. Weather always
+// requires its own complete role-specific pose sequence, never generic Hop.
+enum LivingPetEpisodeContext:String {
+    case neutralFallback, sharedWorkState, salary, countdown, weather
+}
+extension LivingPetEpisodeID {
+    var requiredContext:LivingPetEpisodeContext{
+        switch self{
+        case .idleLook:return .neutralFallback
+        case .collectCoin:return .salary
+        case .anticipateClock,.anticipateRestless,.anticipatePack:return .countdown
+        case .sunBask,.sunExplore,.cloudLook,.cloudRest,.rainShelter,.rainListen,.snowInspect,.snowFootprints,
+             .windBrace,.windSeekLee,.nightMoon,.nightRest:return .weather
+        default:return .sharedWorkState
+        }
+    }
+}
+struct LivingPetEpisodeAssetKey:Hashable {
+    let role:LivingPetRole,artVersion:String,episode:LivingPetEpisodeID,context:LivingPetEpisodeContext
+    init(role:LivingPetRole,artVersion:String,episode:LivingPetEpisodeID,context:LivingPetEpisodeContext?=nil){
+        self.role=role;self.artVersion=artVersion;self.episode=episode;self.context=context ?? episode.requiredContext
+    }
+    var sceneMatched:Bool{context == episode.requiredContext}
+    var path:String{"LivingPets/\(artVersion)/\(role.rawValue)/\(context.rawValue)/episodes/\(episode.rawValue)"}
+}
+
+// Approval and native/foreground rendering support must be checked by the
+// caller using the exact asset version. Empty is the only shipped catalog
+// until new, independent full poses have passed art and device review.
+struct LivingPetEpisodeAvailability {
+    let approvedStill:Set<LivingPetEpisodeAssetKey>
+    let motionReady:Set<LivingPetEpisodeAssetKey>
+    static let pending=Self(approvedStill:[],motionReady:[])
+    func stillKeys(role:LivingPetRole,version:String)->Set<LivingPetEpisodeID> {
+        Set(approvedStill.filter{$0.role==role && $0.artVersion==version && $0.sceneMatched}.map{$0.episode})
+    }
+    func motionKeys(role:LivingPetRole,version:String)->Set<LivingPetEpisodeID>{
+        // Every animated episode has a matching complete static pose, so
+        // a material/low-power/font failure does not change the character.
+        Set(motionReady.intersection(approvedStill).filter{$0.role==role && $0.artVersion==version && $0.sceneMatched}.map{$0.episode})
+    }
+}
+
+enum LivingPetEpisodePlayback:String {
+    case motion, still, fallback
+}
+struct LivingPetEpisodeSelection:Equatable {
+    let asset:LivingPetEpisodeAssetKey?
+    let playback:LivingPetEpisodePlayback
+    let fallback:LivingPetStillFallback
+    let eligibleMotionCount:Int
+    var rotationEnabled:Bool {playback == .motion && eligibleMotionCount>1}
+}
+
+enum LivingPetEpisodeCatalog {
+    static let work:[LivingPetEpisodeID]=[.workKeyboard,.workDocuments,.workDrink,.workSneakPhone,.workStretch]
+    static let leisure:[LivingPetEpisodeID]=[.homeGame,.homeRead,.homeTV,.homeExercise,.homeMeal]
+    static func pool(state:LivingPetSceneState)->[LivingPetEpisodeID]{
+        if state.scene == .weather {
+            guard state.weatherQuality == .currentObservation || state.weatherQuality == .forecast else{return [.idleLook]}
+            // Mixed/frozen precipitation is not an invitation to play in
+            // snow. Use neutral sheltered behavior until specific art exists.
+            if state.hazardousPrecipitation{return [.idleLook]}
+            switch state.cue{
+            case .sun:return [.sunBask,.sunExplore]
+            case .cloud:return [.cloudLook,.cloudRest]
+            case .rain:return [.rainShelter,.rainListen]
+            case .snow:return [.snowInspect,.snowFootprints]
+            case .wind:return [.windBrace,.windSeekLee]
+            case .night:return [.nightMoon,.nightRest]
+            default:return [.idleLook]
+            }
+        }
+        // No schedule is not a claim that the pet owner is working/resting.
+        guard let phase=state.legacyPhase,phase != .unknown else{return [.idleLook]}
+        switch phase {
+        case .beforeWork:
+            if !state.awake && !state.preparingSoon{return state.sleepTransition ? [.sleepYawn,.sleepCovers,.sleepDeep]:[.sleepDeep]}
+            return [.prepareDesk,.prepareStretch]
+        case .onBreak:return [.breakMeal,.breakNap]
+        case .working:
+            if state.scene == .salary {
+                // Working is known even when the wage is missing or zero;
+                // never include the coin episode in those situations.
+                return state.cue == .earning ? [.collectCoin]+work:work
+            }
+            if state.cue == .towardFinalStop {
+                // Packing is plausible only in the final five actual minutes.
+                return [.anticipateClock,.anticipateRestless]+(state.finalFiveMinutes ? [.anticipatePack]:[])
+            }
+            return work
+        case .afterWork,.dayOff:
+            guard state.awake else{return state.sleepTransition ? [.sleepYawn,.sleepCovers,.sleepDeep]:[.sleepDeep]}
+            return state.justFinished && phase == .afterWork ? [.shiftCelebrate]+leisure:leisure
+        case .unknown:return [.idleLook]
+        }
+    }
+}
+
+enum LivingPetEpisodeClock {
+    // Story changes are low-frequency candidate timeline boundaries, not
+    // native animation frames or exact alarms. Missed buckets are skipped.
+    static let period:TimeInterval=30*60
+    private static func seed(componentID:UUID,scene:LivingPetScene)->UInt64 {
+        let digest=WidgetCodec.sha256(Data(("living-pets-episode-v2|"+componentID.uuidString.lowercased()+"|"+scene.rawValue).utf8))
+        return UInt64(String(digest.prefix(16)),radix:16) ?? 0
+    }
+    static func bucket(componentID:UUID,scene:LivingPetScene,at date:Date)->Int64{
+        let offset=TimeInterval(seed(componentID:componentID,scene:scene)%UInt64(period))
+        return Int64(floor((date.timeIntervalSince1970+offset)/period))
+    }
+    static func nextBoundary(componentID:UUID,scene:LivingPetScene,after date:Date)->Date{
+        let offset=TimeInterval(seed(componentID:componentID,scene:scene)%UInt64(period))
+        return Date(timeIntervalSince1970:Double(bucket(componentID:componentID,scene:scene,at:date)+1)*period-offset)
+    }
+    static func choose(_ ids:[LivingPetEpisodeID],componentID:UUID,state:LivingPetSceneState,at date:Date)->LivingPetEpisodeID? {
+        var sorted=Array(Set(ids)).sorted{$0.rawValue<$1.rawValue}
+        // Never let a phone story be the lone published working animation.
+        if sorted == [.workSneakPhone]{sorted=[]}
+        guard !sorted.isEmpty else{return nil}
+        // In the real stop window the celebration is preferred if present.
+        // We don't persist a "played" flag or replay a missed celebration.
+        if state.justFinished && sorted.contains(.shiftCelebrate){return .shiftCelebrate}
+        var slots=sorted
+        let other=sorted.filter{$0 != .collectCoin}
+        if state.scene == .salary && state.cue == .earning && sorted.contains(.collectCoin) && !other.isEmpty{
+            // At least every second eligible slot is the symbolic coin story;
+            // it never controls the actual earned amount or refresh rate.
+            var working=other
+            if working == [.workSneakPhone] {working=[]}
+            slots=working.isEmpty ? [.collectCoin]:working.flatMap{[.collectCoin,$0]}
+        }else if sorted.contains(.workSneakPhone){
+            // Initial partial packs can contain few work clips. Weight the
+            // others so the harmless fictional phone story is <=25%.
+            let focus=sorted.filter{$0 != .workSneakPhone}
+            if !focus.isEmpty && focus.count<3 {
+                slots=[.workSneakPhone]+(0..<3).map{focus[$0%focus.count]}
+            }
+        }
+        let n=Int64(slots.count)
+        let modifier=WidgetCodec.sha256(Data(("cue|"+state.cue.rawValue+"|"+componentID.uuidString.lowercased()).utf8))
+        let start=Int64((UInt64(String(modifier.prefix(16)),radix:16) ?? 0)%UInt64(n))
+        let raw=(bucket(componentID:componentID,scene:state.scene,at:date)%n+start)%n
+        return slots[Int((raw+n)%n)]
+    }
+}
+
+extension LivingPetBehaviorResolver {
+    // Reads an approved catalog only; never fabricates assets. The same
+    // selection is used for App preview and widget; motion permission then
+    // controls whether that episode plays or shows its approved still.
+    static func episode(role:LivingPetRole,state:LivingPetSceneState,componentID:UUID,at date:Date,
+                        artVersion:String="v2",availability:LivingPetEpisodeAvailability = .pending,
+                        requested:DesktopPetMotion = .automatic,visualAllowed:Bool=true,
+                        reduceMotion:Bool=false,lowPower:Bool=false,appPreview:Bool=false,
+                        verifiedTransientPlayback:Bool=false)->LivingPetEpisodeSelection {
+        var pool=requested == .attentionPreview ? [LivingPetEpisodeID.idleLook]:LivingPetEpisodeCatalog.pool(state:state)
+        // A dynamic widget entry may remain on screen far beyond its target
+        // due to system scheduling. Do not enable a short start/finish story
+        // on the desktop until the actual player can finish it without
+        // replaying. App foreground playback has its own real clock.
+        if !appPreview && !verifiedTransientPlayback {
+            let transient:Set<LivingPetEpisodeID>=[.shiftCelebrate,.anticipatePack,.sleepYawn,.sleepCovers]
+            pool=pool.filter{!transient.contains($0)}
+        }
+        let stills=availability.stillKeys(role:role,version:artVersion)
+        let motion=availability.motionKeys(role:role,version:artVersion)
+        var ready=pool.filter{motion.contains($0)}
+        if ready == [.workSneakPhone]{ready=[]}
+        let eligible=ready.isEmpty ? pool.filter{stills.contains($0)}:ready
+        let fallback=LivingPetManifest.entry(role:role,state:state).stillFallback
+        guard let selected=LivingPetEpisodeClock.choose(eligible,componentID:componentID,state:state,at:date) else{
+            return .init(asset:nil,playback:.fallback,fallback:fallback,eligibleMotionCount:0)
+        }
+        let neutralWeatherFallback=state.scene == .weather && selected.requiredContext != .weather
+        let play=VisualMotionPermission.permits(allowed:visualAllowed,available:motion.contains(selected) && requested != .still && !neutralWeatherFallback,
+                                               reduced:reduceMotion,lowPower:lowPower,appPreview:appPreview)
+        return .init(asset:.init(role:role,artVersion:artVersion,episode:selected),playback:play ? .motion:.still,
+                     fallback:fallback,eligibleMotionCount:ready.count)
+    }
+}
+
+// The work timeline is planned according to the scene and actual supported
+// behavior, not a short list of animal names in the WidgetKit provider.
+struct LivingPetTimelineCapabilities:Equatable {
+    let tracksRest:Bool
+    let tracksAnticipation:Bool
+    let tracksV2PackingAndCelebration:Bool
+    let tracksStories:Bool
+
+    static func legacy(species:NativePetSpecies,kind:ModuleKind)->Self? {
+        guard kind == .earnedToday || kind == .offDutyCountdown else{return nil}
+        let scene:LivingPetScene=kind == .earnedToday ? .salary:.countdown
+        let normal=LivingPetSceneState(scene:scene,cue:scene == .salary ? .earning:.regularWork,legacyPhase:.working)
+        let approach=LivingPetSceneState(scene:scene,cue:.towardFinalStop,legacyPhase:.working)
+        let afterWork=LivingPetSceneState(scene:scene,cue:.homeLeisure,legacyPhase:.afterWork)
+        let active=LivingPetBehaviorResolver.legacyAction(species:species,state:normal)
+        let approaching=LivingPetBehaviorResolver.legacyAction(species:species,state:approach)
+        let rest=LivingPetBehaviorResolver.legacyAction(species:species,state:afterWork)
+        guard active != nil || approaching != nil || rest != nil else{return nil}
+        // Preserve original sleep boundaries for all existing animated work
+        // scenes. Only a genuinely different anticipation path needs its
+        // additional 30-minute event (currently legacy Rabbit).
+        return .init(tracksRest:true,tracksAnticipation:scene == .countdown && approaching != nil && approaching != active,
+                     tracksV2PackingAndCelebration:false,tracksStories:false)
+    }
+    static func living(scene:LivingPetScene,enabled:Bool,selection:LivingPetEpisodeSelection?=nil,
+                       verifiedTransientPlayback:Bool=false)->Self?{
+        // No work schedule planning for weather. V2 is not enabled until
+        // an approved package is actually selected in the future renderer.
+        guard enabled,scene != .weather else{return nil}
+        return .init(tracksRest:true,tracksAnticipation:scene == .countdown,tracksV2PackingAndCelebration:verifiedTransientPlayback,
+                     tracksStories:selection?.rotationEnabled == true)
     }
 }

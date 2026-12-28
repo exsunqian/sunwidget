@@ -1,7 +1,7 @@
 # SunWidget 最新架构设计
 
 ## Living Pets v2（2026-12-28，阶段一候选）
-三个既有场景与四个角色统一 typed state / manifest；保留 V1 的身份、持久化和已验证动作。新真实猪（无投币槽）与卷毛绵羊独立于旧素材。阶段一只接语义/兼容路由，全部新姿态槽等待逐项素材审核及真机验证。[完整架构和验收矩阵](LIVING-PETS-V2.md)
+三个既有场景与四个角色统一 typed state / manifest；保留 V1 的身份、持久化和已验证动作。新真实猪（无投币槽）与卷毛绵羊独立于旧素材。阶段一已接语义/兼容路由；阶段二新增真实状态→虚拟生活剧情→独立资产键的稳定选剧、短剧情安全门槛及已有旧动作场景时间线能力泛化，全部新姿态及V2桌面播放器仍待完成与真机验证。[完整架构和验收矩阵](LIVING-PETS-V2.md)
 
 
 ### Build42 · Background host transaction execution (isolated Stage A)

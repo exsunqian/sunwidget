@@ -143,10 +143,7 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
         }
         if let c=current.plan?.composition,c.layout == .petScene,c.modules.count==2,
            let animal=NativeCompanionCatalog.choice(image:c.modules[1].image,requested:current.animal.species).motionSpecies,
-           ((animal == .penguin && c.modules[0].kind == .offDutyCountdown) ||
-            (animal == .pig && c.modules[0].kind == .earnedToday) ||
-            (animal == .rabbit && [.offDutyCountdown,.earnedToday].contains(c.modules[0].kind)) ||
-            (animal == .ox && c.modules[0].kind == .earnedToday)) {
+           let capabilities=LivingPetTimelineCapabilities.legacy(species:animal,kind:c.modules[0].kind) {
             guard let readout=c.workReadout else{
                 if animal == .rabbit && current.petMotion == .automatic {
                     let boundaries=NativePetStateTimeline.restBoundaries(after:current.date)
@@ -156,8 +153,7 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
                 }
                 return Timeline(entries:[current],policy:.never)
             }
-            let schedule=NativePetStateTimeline.schedule(readout,after:current.date,
-                rabbitCountdown:animal == .rabbit && c.modules[0].kind == .offDutyCountdown)
+            let schedule=NativePetStateTimeline.schedule(readout,after:current.date,capabilities:capabilities)
             let boundaries=schedule.boundaries
             if c.modules[0].kind == .earnedToday,let refresh=CompositionClock.nextRefresh(c,after:current.date){
                 let window=schedule.salaryWindow(refresh:refresh)

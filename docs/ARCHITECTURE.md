@@ -1,5 +1,9 @@
 # SunWidget 最新架构设计
 
+## Living Pets v2（2026-12-28，阶段一候选）
+三个既有场景与四个角色统一 typed state / manifest；保留 V1 的身份、持久化和已验证动作。新真实猪（无投币槽）与卷毛绵羊独立于旧素材。阶段一只接语义/兼容路由，全部新姿态槽等待逐项素材审核及真机验证。[完整架构和验收矩阵](LIVING-PETS-V2.md)
+
+
 ### Build42 · Background host transaction execution (isolated Stage A)
 
 Keep all Build41 model, preflight, schema 1, Keychain transport, actual receiver and native material/renderer rules. Move the existing operations, rather than introducing a new transaction protocol:

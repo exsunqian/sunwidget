@@ -182,6 +182,106 @@ import Foundation
                 expect("safe alpha envelope \(action) \(w)",fit.visible.left>=3 && fit.visible.right<=rw-3 && fit.visible.top>=2.99 && abs(fit.visible.bottom-(rh-8))<0.001)
             }
         }
+
+        // Living pets v2: exercise the same typed scene inputs used by the
+        // renderer. Forty requirements are not forty completed clips.
+        expect("new sheep never aliases legacy goat",LivingPetRole(legacy:.goat)==nil && LivingPetRole(legacy:.otter)==nil && LivingPetRole.sheep.rawValue=="sheep")
+        let legacyDecoder=JSONDecoder()
+        let legacyGoat=try legacyDecoder.decode(ComponentAnimalPreference.self,from:Data("\"goat\"".utf8))
+        let legacyOtter=try legacyDecoder.decode(ComponentAnimalPreference.self,from:Data("\"otter\"".utf8))
+        expect("old goat/otter component settings still decode",legacyGoat == .goat && legacyOtter == .otter)
+
+        let payDay="2026-12-28"
+        let positiveAndZero=WorkReadout(start:payDay,days:[
+            .init(date:payDay,shifts:[.init(start:540,end:720),.init(start:780,end:1020),.init(start:1020,end:1140)],
+                  dailyEstimate:"200",monthBefore:"0",paySegments:[
+                    .init(start:540,end:720,amount:"100",isOvertime:false),
+                    .init(start:780,end:1020,amount:"100",isOvertime:false),
+                    .init(start:1020,end:1140,amount:"0",isOvertime:true)])],salaryEnabled:true)
+        try positiveAndZero.validate(needsPay:true)
+        let pureOldPay=WorkReadout(start:payDay,days:[.init(date:payDay,shifts:[.init(start:540,end:720)],
+                      dailyEstimate:"100")],salaryEnabled:true)
+        try pureOldPay.validate(needsPay:true)
+        expect("pay begins at actual shift start even while amount is zero",
+               positiveAndZero.reading(at:workAt(540))?.amount==0 && LivingPetSceneState.earningNow(positiveAndZero,at:workAt(540)))
+        expect("zero-paid overtime never earns again despite earlier money",
+               positiveAndZero.reading(at:workAt(1021))?.phase == .working &&
+               positiveAndZero.reading(at:workAt(1021))?.amount==200 &&
+               !LivingPetSceneState.earningNow(positiveAndZero,at:workAt(1021)))
+        expect("legacy daily estimate known positive still earns",LivingPetSceneState.earningNow(pureOldPay,at:workAt(542)))
+        expect("unconfigured or off-hours no new earnings",!LivingPetSceneState.earningNow(weekday,at:workAt(600)) &&
+               !LivingPetSceneState.earningNow(positiveAndZero,at:workAt(750)) && !LivingPetSceneState.earningNow(nil,at:workAt(600)))
+        let sOn=LivingPetSceneState.work(kind:.earnedToday,readout:positiveAndZero,at:workAt(541))!
+        let sOff=LivingPetSceneState.work(kind:.earnedToday,readout:positiveAndZero,at:workAt(750))!
+        let cAnt=LivingPetSceneState.work(kind:.offDutyCountdown,readout:positiveAndZero,at:workAt(1110))!
+        let cHome=LivingPetSceneState.work(kind:.offDutyCountdown,readout:positiveAndZero,at:workAt(1140))!
+        expect("v2 trusted work input sees actual phase and actual final shift",sOn.cue == .earning && sOff.cue == .notEarning &&
+               cAnt.cue == .towardFinalStop && cHome.cue == .homeLeisure)
+        expect("v2 timer threshold before/after and no false lunch excitement",
+               LivingPetSceneState.work(kind:.offDutyCountdown,readout:positiveAndZero,at:workAt(1109,59))?.cue == .regularWork &&
+               LivingPetSceneState.work(kind:.offDutyCountdown,readout:positiveAndZero,at:workAt(1139,59))?.cue == .towardFinalStop &&
+               LivingPetSceneState.work(kind:.offDutyCountdown,readout:positiveAndZero,at:workAt(750))?.cue == .breakTime)
+        expect("no wage or stale schedule is explicit",
+               LivingPetSceneState.work(kind:.earnedToday,readout:weekday,at:workAt(600))?.cue == .salaryUnavailable &&
+               LivingPetSceneState.work(kind:.earnedToday,readout:positiveAndZero,at:workAt(1021))?.cue == .salaryUnavailable &&
+               LivingPetSceneState.work(kind:.earnedToday,readout:nil,at:workAt(600))?.cue == .missingSchedule)
+        expect("night sleep cannot replace actual working; before work stays before work",
+               LivingPetSceneState.work(kind:.offDutyCountdown,phase:.working,at:workAt(1420),scheduledEnd:workAt(1430))?.cue == .towardFinalStop &&
+               LivingPetSceneState.work(kind:.offDutyCountdown,readout:positiveAndZero,at:workAt(1420))?.cue == .asleep &&
+               LivingPetSceneState.work(kind:.offDutyCountdown,readout:positiveAndZero,at:workAt(300))?.cue == .beforeWork)
+        expect("new typed bridge preserves existing native action path",
+               LivingPetBehaviorResolver.legacyAction(species:.pig,state:sOn)==NativePetSpecies.pig.stateAction(kind:.earnedToday,phase:.working,at:workAt(541)) &&
+               LivingPetBehaviorResolver.legacyAction(species:.rabbit,state:cAnt) == .rabbitAnticipate &&
+               LivingPetBehaviorResolver.legacyAction(species:.goat,state:sOn) == .goatSalary)
+        func weatherFixture(_ condition:String,at now:Date,age:TimeInterval=0,forecast:String?=nil)->WeatherReadout{
+            let observed=now.addingTimeInterval(-age)
+            return .init(station:.hangzhou,observedAt:observed,fetchedAt:now,temperatureC:12,
+                         observedCondition:condition,windSpeedMS:2,windDirection:nil,humidity:nil,
+                         forecastAt:forecast == nil ? nil:now,
+                         forecast:forecast.map{[.init(date:WeatherReadout.dayText(now),highC:18,lowC:9,dayCondition:$0,nightCondition:$0)]} ?? [],
+                         sunrise:nil,sunset:nil)
+        }
+        let weatherInputs:[(String,Date,LivingPetCue)]=[("晴",workAt(720),.sun),("多云",workAt(720),.cloud),
+             ("小雨",workAt(720),.rain),("小雪",workAt(720),.snow),("大风",workAt(720),.wind),
+             ("晴",workAt(1200),.night)]
+        let weatherStates=weatherInputs.map{condition,at,cue in
+            let state=LivingPetSceneState.weather(weatherFixture(condition,at:at),at:at)
+            expect("trusted weather scene \(cue.rawValue)",state.cue==cue && state.weatherQuality == .currentObservation)
+            return state
+        }
+        let core=[sOn,sOff,cAnt,cHome]+weatherStates
+        var slots=Set<LivingPetClipKey>()
+        for role in LivingPetRole.allCases{
+            for state in core {
+                let manifest=LivingPetBehaviorResolver.proposedV2(role:role,state:state)
+                expect("role/scene/cue unique, currently pending approval",slots.insert(manifest.key).inserted && manifest.status == .awaitingPoseApproval)
+                expect("new pig and sheep never masquerade as previous asset",
+                       (role != .pig && role != .sheep) || (manifest.legacyReference==nil && manifest.stillFallback == .neutralPlaceholder))
+                if role == .rabbit{expect("same species fallback only",manifest.stillFallback == .sameSpecies(.rabbit))}
+                if role == .penguin{expect("same species fallback only",manifest.stillFallback == .sameSpecies(.penguin))}
+            }
+        }
+        expect("exactly forty core slots, no missing or duplicate key",slots.count==40 && slots==Set(LivingPetManifest.coreCoverage))
+        expect("only existing matching references proposed, not approvals",
+               LivingPetBehaviorResolver.proposedV2(role:.rabbit,state:cAnt).legacyReference == .rabbitAnticipate &&
+               LivingPetBehaviorResolver.proposedV2(role:.penguin,state:weatherStates[2]).legacyReference == .penguinRain &&
+               LivingPetBehaviorResolver.proposedV2(role:.sheep,state:sOn).legacyReference==nil)
+        let noon=workAt(720)
+        for (condition,level) in [("小雨",WeatherRainLevel.light),("中雨",.medium),("大雨",.heavy),("阵雨",.none),("雷阵雨",.none)]{
+            let state=LivingPetSceneState.weather(weatherFixture(condition,at:noon),at:noon)
+            expect("rain only uses stated severity",state.cue == .rain && state.rainLevel==level)
+        }
+        let oldObservation=LivingPetSceneState.weather(weatherFixture("大雨",at:noon,age:3*3600),at:noon)
+        expect("stale observation means v2 unknown, existing legacy still same",oldObservation.weatherQuality == .staleObservation && oldObservation.cue == .unknownWeather && oldObservation.legacyWeather == .rain)
+        let forecast=LivingPetSceneState.weather(weatherFixture("大雨",at:noon,age:3*3600,forecast:"晴"),at:noon)
+        expect("forecast source explicitly maintained",forecast.cue == .sun && forecast.weatherQuality == .forecast)
+        let absent=LivingPetSceneState.weather(nil,at:noon),expiredWeather=LivingPetSceneState.weather(weatherFixture("小雨",at:noon,age:25*3600),at:noon)
+        expect("no station/unavailable/expired neutral",absent.cue == .unknownWeather && expiredWeather.cue == .unknownWeather && expiredWeather.weatherQuality == .unavailable)
+        let thunder=LivingPetSceneState.weather(weatherFixture("雷",at:noon),at:noon)
+        expect("thunder alone not invented rain",thunder.cue == .unknownWeather && thunder.rainLevel == .none)
+        let nightRain=LivingPetSceneState.weather(weatherFixture("中雨",at:workAt(1200)),at:workAt(1200))
+        expect("night rain never becomes invented clear night",nightRain.cue == .rain && nightRain.rainLevel == .medium)
+
         print("PET STATE: \(count) PASS")
     }
 }

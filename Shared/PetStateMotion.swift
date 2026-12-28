@@ -170,46 +170,10 @@ extension NativePetSpecies {
     }
     /// The Rabbit anticipation is a context-specific final-shift-end motion.
     /// It is never inferred from editable labels or a generic "working" state.
-    static let rabbitAnticipationLead:TimeInterval = 30*60
+    static let rabbitAnticipationLead:TimeInterval = LivingPetSceneState.anticipationLead
     func stateAction(kind:ModuleKind,phase:WorkPhase?,at date:Date,scheduledEnd:Date?=nil)->NativePetAction? {
-        let sleeping=Self.sleepingHours(at:date)
-        // No schedule is not a Sunday or a payday. Only an approved neutral
-        // whole-body gesture can accompany the unchanged missing-data message.
-        guard let phase,phase != .unknown else{
-            return self == .rabbit && (kind == .earnedToday || kind == .offDutyCountdown) && !sleeping ? .rabbitHop:nil
-        }
-        switch (self,kind,phase){
-        case (.pig,.earnedToday,.working):return .pig
-        case (.rabbit,.earnedToday,.working):return .rabbitSalary
-        case (.penguin,.earnedToday,.working):return .penguinSalary
-        case (.otter,.earnedToday,.working):return .otterSalary
-        case (.snake,.earnedToday,.working):return .snakeSalary
-        case (.monkey,.earnedToday,.working):return .monkeySalary
-        case (.horse,.earnedToday,.working):return .horseSalary
-        case (.dog,.earnedToday,.working):return .dogSalary
-        case (.rooster,.earnedToday,.working):return .roosterSalary
-        case (.rat,.earnedToday,.working):return .ratSalary
-        case (.ox,.earnedToday,.working):return .oxSalary
-        case (.dragon,.earnedToday,.working):return .dragonSalary
-        case (.goat,.earnedToday,.working):return .goatSalary
-        case (.rabbit,.offDutyCountdown,.working):
-            guard let scheduledEnd else{return nil}
-            let remaining=scheduledEnd.timeIntervalSince(date)
-            return remaining>0 && remaining<=Self.rabbitAnticipationLead ? .rabbitAnticipate:nil
-        // Leisure is allowed only after the actual last shift, or on an
-        // explicitly scheduled day off, in the established waking window.
-        // Midday breaks and pre-work are not a home-gaming claim.
-        case (.rabbit,.offDutyCountdown,.afterWork),(.rabbit,.offDutyCountdown,.dayOff),
-             (.rabbit,.earnedToday,.afterWork),(.rabbit,.earnedToday,.dayOff):
-            return sleeping ? nil:.rabbitGame
-        case (.otter,.offDutyCountdown,.working):return .otterAnticipate
-        case (.pig,.earnedToday,.onBreak),(.pig,.earnedToday,.beforeWork),
-             (.pig,.earnedToday,.afterWork),(.pig,.earnedToday,.dayOff):return sleeping ? .pigSleep:.pigNap
-        case (.penguin,.offDutyCountdown,.working):return .penguinStep
-        case (.penguin,.offDutyCountdown,.onBreak):return sleeping ? .penguinSleep:.penguinRest
-        case (.penguin,.offDutyCountdown,.beforeWork),(.penguin,.offDutyCountdown,.afterWork),(.penguin,.offDutyCountdown,.dayOff):return sleeping ? .penguinSleep:.penguinRest
-        default:return nil
-        }
+        guard let state=LivingPetSceneState.work(kind:kind,phase:phase,at:date,scheduledEnd:scheduledEnd) else{return nil}
+        return LivingPetBehaviorResolver.legacyAction(species:self,state:state)
     }
     /// Known approved poster only; text represents selected example state, never
     /// an assumption about a live work calendar. Real weather is sourced only
@@ -228,7 +192,7 @@ extension NativePetSpecies {
             if ["距下班","距离下班","工作中","上班中","快下班"].contains(where:status.contains){return .penguinStep}
             return nil
         case .otter:
-            return .weatherScene(weather?.scene(at:date) ?? .unknown)
+            return LivingPetBehaviorResolver.legacyAction(species:self,state:.weather(weather,at:date))
         default:return nil
         }
     }
@@ -255,7 +219,7 @@ extension NativePetSpecies {
     var explicitAttentionPreview:NativePetAction? { self == .snake ? .snakeAttention:nil }
     var explicitGenericPreview:NativePetAction? { self == .rabbit ? .rabbitHop:self == .dog ? .dogWalk:nil }
     func replacementAction(original:NativePetSpecies,title:String,metric:String,subtitle:String,at date:Date,weather:WeatherReadout?)->NativePetAction? {
-        if original == .otter { return self == .penguin && weather?.scene(at:date) == .rain ? .penguinRain:nil }
+        if original == .otter { return self == .penguin ? LivingPetBehaviorResolver.legacyAction(species:self,state:.weather(weather,at:date)):nil }
         // Legacy poster text is user-editable and has no trusted WorkReadout.
         // New automatic work animations are only driven by composition work state.
         return nil
@@ -324,5 +288,255 @@ enum NativePetStateTimeline {
     }
     static func upcoming(_ readout:WorkReadout,after date:Date)->[Date]{
         schedule(readout,after:date).boundaries
+    }
+}
+
+// MARK: - Living pets: scene state and versioned role/clip identity
+
+// Component identity and settings are deliberately outside this layer. The
+// route operates on typed readings; no title matching, persistence, network
+// requests, or changes to the user's selected widget kind.
+enum LivingPetScene:String,CaseIterable {
+    case salary, countdown, weather
+}
+
+// A new sheep is NOT the legacy Goat asset. V1 saved raw values continue to
+// decode through NativePetSpecies; never normalize "goat" to "sheep".
+enum LivingPetRole:String,CaseIterable {
+    case pig, penguin, rabbit, sheep
+
+    init?(legacy:NativePetSpecies) {
+        switch legacy{
+        case .pig:self = .pig
+        case .penguin:self = .penguin
+        case .rabbit:self = .rabbit
+        default:return nil
+        }
+    }
+}
+
+enum LivingPetCue:String,CaseIterable {
+    case earning, notEarning, salaryUnavailable
+    case regularWork, towardFinalStop, beforeWork, breakTime, homeLeisure, asleep, missingSchedule
+    case sun, cloud, rain, snow, wind, night, unknownWeather
+
+    init(weather:WeatherScene) {
+        switch weather{
+        case .sun:self = .sun
+        case .cloud:self = .cloud
+        case .rain:self = .rain
+        case .snow:self = .snow
+        case .wind:self = .wind
+        case .night:self = .night
+        case .unknown:self = .unknownWeather
+        }
+    }
+}
+
+enum LivingPetWeatherQuality:String {
+    case currentObservation, forecast, staleObservation, unavailable
+}
+
+// LegacyPhase and legacyWeather retain the exact V1 presentation behavior
+// while new manifests use the stricter cues. This type isn't serialized.
+struct LivingPetSceneState:Equatable {
+    let scene:LivingPetScene,cue:LivingPetCue
+    var legacyPhase:WorkPhase? = nil
+    var awake=true
+    var legacyWeather:WeatherScene = .unknown
+    var weatherQuality:LivingPetWeatherQuality = .unavailable
+    var rainLevel:WeatherRainLevel = .none
+
+    static let anticipationLead:TimeInterval=30*60
+    static func work(kind:ModuleKind,phase:WorkPhase?,at date:Date,scheduledEnd:Date?=nil,payAvailable:Bool?=nil)->Self? {
+        let scene:LivingPetScene
+        switch kind{
+        case .earnedToday:scene = .salary
+        case .offDutyCountdown:scene = .countdown
+        default:return nil
+        }
+        let awake = !NativePetSpecies.sleepingHours(at:date)
+        let cue:LivingPetCue
+        switch phase {
+        case nil,.some(.unknown):cue = .missingSchedule
+        case .some(.working):
+            if scene == .salary {
+                // A valid configuration can yield exactly zero at the start
+                // of a shift; "unknown" is not the same as zero earned.
+                cue = payAvailable == true ? .earning:.salaryUnavailable
+            }else{
+                let remaining=scheduledEnd?.timeIntervalSince(date)
+                cue = remaining.map{$0>0 && $0<=anticipationLead} == true ? .towardFinalStop:.regularWork
+            }
+        case .some(.onBreak):
+            cue = scene == .salary ? .notEarning:.breakTime
+        case .some(.beforeWork):
+            cue = scene == .salary ? .notEarning:.beforeWork
+        case .some(.afterWork),.some(.dayOff):
+            cue = awake ? .homeLeisure:.asleep
+        }
+        return .init(scene:scene,cue:cue,legacyPhase:phase,awake:awake)
+    }
+
+    // Read the actual paying segment (not accumulated amount). At 08:30
+    // the earned amount is zero even though the current wage rate is positive;
+    // after regular work a zero-rate overtime segment may show old earnings.
+    static func earningNow(_ readout:WorkReadout?,at date:Date)->Bool {
+        guard let readout,readout.salaryEnabled,let reading=readout.reading(at:date),
+              reading.phase == .working,reading.amount != nil,
+              let row=readout.days.first(where:{$0.date==reading.day.description}),
+              row.estimateUnavailable != true else{return false}
+        let elapsed=date.timeIntervalSince(reading.day.midnight)
+        if let segments=row.paySegments {
+            guard let active=segments.first(where:{Double($0.start*60)<=elapsed && elapsed<Double($0.end*60)}),
+                  let value=WorkReadout.number(active.amount) else{return false}
+            return value>0
+        }
+        // Older snapshots have only a positive daily estimate and shifts.
+        return row.dailyEstimate.flatMap(WorkReadout.number).map{$0>0} == true
+    }
+
+    static func work(kind:ModuleKind,readout:WorkReadout?,at date:Date)->Self? {
+        let reading=readout?.reading(at:date)
+        return work(kind:kind,phase:reading?.phase,at:date,scheduledEnd:reading?.stops,payAvailable:earningNow(readout,at:date))
+    }
+
+    static func weather(_ value:WeatherReadout?,at date:Date)->Self {
+        guard let value,value.valid(at:date) else{return .init(scene:.weather,cue:.unknownWeather)}
+        let legacy=value.scene(at:date)
+        let condition=value.condition(at:date)
+        let quality:LivingPetWeatherQuality
+        switch condition.source{
+        case .observation:quality = value.isStale(at:date) ? .staleObservation:.currentObservation
+        case .forecast:quality = .forecast
+        case .unavailable:quality = .unavailable
+        }
+        // Do not turn an older observed rain label into a present-tense
+        // animation. Forecasts remain explicitly forecast in the readout.
+        let usable=(quality == .currentObservation || quality == .forecast)
+        // A thunder-only label is not proof of rain; unquantified shower
+        // labels are not a promise of small or medium rain intensity.
+        let namedRain=condition.text?.contains("雨") == true
+        let scene=usable && (legacy != .rain || namedRain) ? legacy:WeatherScene.unknown
+        let cue=LivingPetCue(weather:scene)
+        let text=condition.text ?? ""
+        let intensity:WeatherRainLevel
+        if cue != .rain{intensity = .none}
+        else if text.contains("暴雨") || text.contains("大雨") || text.contains("强降雨"){intensity = .heavy}
+        else if text.contains("中雨"){intensity = .medium}
+        else if ["小雨","毛毛雨","零星雨","微雨","细雨"].contains(where:text.contains){intensity = .light}
+        else{intensity = .none}
+        return .init(scene:.weather,cue:cue,legacyWeather:legacy,weatherQuality:quality,rainLevel:intensity)
+    }
+}
+
+// The new library has an explicit, immutable clip identity for every semantic
+// slot, including artwork not yet drawn. A slot is not an approved asset.
+struct LivingPetClipKey:Hashable {
+    let role:LivingPetRole,scene:LivingPetScene,cue:LivingPetCue
+    var path:String{"LivingPets/v2/\(role.rawValue)/\(scene.rawValue)/\(cue.rawValue)"}
+}
+
+enum LivingPetAssetStatus:String {
+    case awaitingPoseApproval
+}
+enum LivingPetStillFallback:Equatable {
+    // Legacy approved pose art can be a static reference only when the
+    // character identity is still correct. New pig/sheep require new art.
+    case sameSpecies(NativePetSpecies)
+    case neutralPlaceholder
+}
+
+struct LivingPetManifestEntry:Equatable {
+    let key:LivingPetClipKey
+    let status:LivingPetAssetStatus
+    let stillFallback:LivingPetStillFallback
+    // These references can be compared at artwork review, not automatically
+    // installed as v2. In particular no old pig or goat clip is a candidate.
+    let legacyReference:NativePetAction?
+}
+
+enum LivingPetManifest {
+    static let salaryCore:[LivingPetCue]=[.earning,.notEarning]
+    static let countdownCore:[LivingPetCue]=[.towardFinalStop,.homeLeisure]
+    static let weatherCore:[LivingPetCue]=[.sun,.cloud,.rain,.snow,.wind,.night]
+
+    static var coreCoverage:[LivingPetClipKey]{
+        LivingPetRole.allCases.flatMap{role in
+            salaryCore.map{LivingPetClipKey(role:role,scene:.salary,cue:$0)}
+                + countdownCore.map{LivingPetClipKey(role:role,scene:.countdown,cue:$0)}
+                + weatherCore.map{LivingPetClipKey(role:role,scene:.weather,cue:$0)}
+        }
+    }
+    static func entry(role:LivingPetRole,state:LivingPetSceneState)->LivingPetManifestEntry {
+        let reference:NativePetAction?
+        switch (role,state.scene,state.cue){
+        case (.rabbit,.salary,.earning):reference = .rabbitSalary
+        case (.rabbit,.countdown,.towardFinalStop):reference = .rabbitAnticipate
+        case (.rabbit,.countdown,.homeLeisure):reference = .rabbitGame
+        case (.penguin,.salary,.earning):reference = .penguinSalary
+        case (.penguin,.countdown,.homeLeisure):reference = .penguinRest
+        case (.penguin,.weather,.rain):reference = .penguinRain
+        default:reference = nil
+        }
+        return .init(key:.init(role:role,scene:state.scene,cue:state.cue),
+                     status:.awaitingPoseApproval,
+                     stillFallback:role == .rabbit ? .sameSpecies(.rabbit):(role == .penguin ? .sameSpecies(.penguin):.neutralPlaceholder),
+                     legacyReference:reference)
+    }
+}
+
+// Active v1 rendering uses the same typed scene state, but retains original
+// asset identities until approved v2 poses and migration are available.
+enum LivingPetBehaviorResolver {
+    static func legacyAction(species:NativePetSpecies,state:LivingPetSceneState)->NativePetAction?{
+        if state.scene == .weather {
+            if species == .otter{return .weatherScene(state.legacyWeather)}
+            if species == .penguin && state.legacyWeather == .rain{return .penguinRain}
+            return nil
+        }
+        guard let phase=state.legacyPhase,phase != .unknown else{
+            return species == .rabbit && state.awake ? .rabbitHop:nil
+        }
+        if state.scene == .salary && phase == .working {
+            switch species{
+            case .pig:return .pig
+            case .rabbit:return .rabbitSalary
+            case .penguin:return .penguinSalary
+            case .otter:return .otterSalary
+            case .snake:return .snakeSalary
+            case .monkey:return .monkeySalary
+            case .horse:return .horseSalary
+            case .dog:return .dogSalary
+            case .rooster:return .roosterSalary
+            case .rat:return .ratSalary
+            case .ox:return .oxSalary
+            case .dragon:return .dragonSalary
+            case .goat:return .goatSalary
+            default:return nil
+            }
+        }
+        if species == .rabbit {
+            if state.scene == .countdown && phase == .working{
+                return state.cue == .towardFinalStop ? .rabbitAnticipate:nil
+            }
+            if phase == .dayOff || phase == .afterWork{return state.awake ? .rabbitGame:nil}
+        }
+        if state.scene == .salary && species == .pig && phase != .working{
+            return state.awake ? .pigNap:.pigSleep
+        }
+        if state.scene == .countdown {
+            if species == .otter && phase == .working{return .otterAnticipate}
+            if species == .penguin{return phase == .working ? .penguinStep:(state.awake ? .penguinRest:.penguinSleep)}
+        }
+        return nil
+    }
+
+    // New opt-in renderer should use this decision. No slot may resolve to
+    // motion, a different species or a hole-backed pig merely because an old
+    // resource exists. Before art approval the safe result is a neutral
+    // placeholder (with same-scene data intact). Legacy rendering unaffected.
+    static func proposedV2(role:LivingPetRole,state:LivingPetSceneState)->LivingPetManifestEntry{
+        LivingPetManifest.entry(role:role,state:state)
     }
 }

@@ -822,10 +822,12 @@ private struct CompositionNativeView:View {
                 let replacement=NativeCompanionImages.load(artChoice.replacement)
                 let hour=CivilDay.calendar.component(.hour,from:renderedAt)
                 let reading=composition.workReadout?.reading(at:renderedAt)
+                let semanticState=LivingPetSceneState.work(kind:work.kind,readout:composition.workReadout,at:renderedAt)
                 // Never fall back to old art but animate a different animal.
                 // Only exact plush imagery supports the original native motions.
+                // Keep v1 visible until separately approved v2 art is available.
                 let known=artChoice.replacement == nil || replacement != nil ? artChoice.motionSpecies:nil
-                let action=known?.stateAction(kind:work.kind,phase:reading?.phase,at:renderedAt,scheduledEnd:reading?.stops)
+                let action=known.flatMap{species in semanticState.flatMap{LivingPetBehaviorResolver.legacyAction(species:species,state:$0)}}
                 let motionAction=mode == .widget ? petMotion.selectedAction(species:known,scene:known?.explicitScenePreview(kind:work.kind,at:renderedAt,phase:reading?.phase),automatic:action):nil
                 ZStack(alignment:.topLeading){
                     PetSceneIllustration(module:picture,kind:work.kind,ink:ink(work),night:hour<6 || hour>=19,

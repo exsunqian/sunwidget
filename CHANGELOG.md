@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-28 · Living Pets v2 阶段一（隔离候选）
+
+- 新建三场景×四角色的类型化事件与姿态清单（40 核心语义槽）；原 NativeRenderer 工作/天气动作经过统一事件适配，V1 展示及原组件身份不迁移。新卷毛绵羊非旧 goat、新真猪不使用含背槽的 v1 资产，旧水獭作品保留。
+- 新行为区分真实计薪段、最后班次结束、清醒/夜眠及天气来源、有效期、明确雨强；所有 V2 槽尚待完整姿态审核，不开放新角色（没有 V2 实机验收结果）。加入现有 PET STATE 测试入口的 40 格与上述边界夹具。
+- [架构和分阶段验收](docs/LIVING-PETS-V2.md)。不改变正式安装或 main；本分支关闭自动 CI，Xcode 编译/真机仍待核验。
+
+
 ## 0.7.0 (Build 43) — library management and approved plush motions
 - Integrate the previously approved nine-pose ox salary sequence, rabbit countdown anticipation and seated after-work game. Preserve the eight-pose neutral rabbit hop and all older assets. No new drawings, sleep sequence or S04. Plush motion follows actual valid work state; missing schedules and unavailable data are not converted to invented earnings or working time. [State table and raster verification](docs/BUILD43-MOTION-ACCEPTANCE.md).
 - Simplify the small salary card around current status and amount. Preserve real pay and month-to-date data, missing-configuration states, original artwork placement and existing larger-family layout; no placeholder zero or inferred wage. [Small-card rendering QA](docs/COMPACT-SALARY-CARD-43.md).

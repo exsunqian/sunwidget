@@ -1,0 +1,8 @@
+# Pure media (candidate)
+Create: component library + → 纯媒体展示 → choose a local PNG/JPEG/GIF or vetted built-in action → choose fit/fill → create. Edit via existing component detail → 编辑媒体. Preview small/medium/large. No title/diagnostic/business text on the canvas; the project name is used only for selection.
+- Media composition includes one local image, optional bounded GIF, or allowlisted bundled nativeAction; no business data. Normalized GIF still is the first decoded frame. Retain alpha where source format supports it.
+- GIF maximum 1 MiB, dimensions ≤1024, 2–60 frames, ≤8 million aggregate canvas pixels. GIF loop in App uses source frame durations clamped to 0.05–10 s. Widget shows still, not a claimed arbitrary GIF animation.
+- Bundled native actions use existing installed/vetted bitmap fonts and native date glyph renderer: ordinary and clear existing style, refractive existing mask, static fallback on unsupported system rendering mode, Reduce Motion or low power.
+- Device acceptance not yet run: create PNG and GIF from Files, reopen after force quit, crop/fit on all families, edit and re-publish without duplicate, preserve previous components, test ordinary/clear/refractive and Reduce Motion, test actual built-in motion independently.
+- Arbitrary imported GIF → native color font is only a future experimental path: font registration is process scoped and WidgetKit may archive text separately. Cannot promise installed custom font is available to SpringBoard; perform isolated signed device POC before exposing. No private APIs or user-supplied fonts.
+- Local/source checks are not an iOS build. Run Scripts/check.sh on a supported SDK and then device acceptance. No Actions invocation.

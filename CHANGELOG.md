@@ -1,3 +1,9 @@
+## Unreleased — pure media widgets
+- Add a media-only project with PNG/JPEG/GIF import, no business bindings, three family previews and fit/fill.
+- GIF loops only in awake App preview; the Home Screen uses a static poster. Bundled vetted motions reuse the existing native date glyph renderer, without registering external or arbitrary user-generated fonts.
+- Keep ordinary background and alpha-aware glass rendering distinct; no change to private glass activation gates. Actual Home Screen playback, especially for imported GIF and glass, is not certified by Linux checks.
+- Validate GIF size/frame/decoded-canvas bounds, strict JSON, publication roundtrip and old package compatibility. See [pure-media verification plan](docs/PURE-MEDIA.md).
+
 # Changelog
 
 ## Unreleased · Procedural emperor penguin study

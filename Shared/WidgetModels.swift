@@ -652,11 +652,59 @@ struct ModuleSpec:Codable,Equatable,Identifiable,Sendable {
         }
     }
 }
+enum PureMediaFit:String,Codable,CaseIterable,Sendable {
+    case fill,fit
+    var label:String{self == .fill ? "铺满（裁切）":"完整适配"}
+}
+struct PureMediaSpec:Codable,Equatable,Sendable {
+    var fit:PureMediaFit = .fill
+    var gif:Data?=nil
+    var nativeAction:String?=nil
+    var action:NativePetAction?{nativeAction.flatMap(NativePetAction.init(rawValue:))}
+    static let bundledActions=NativePetAction.allCases.filter{$0.hasMotionGlyph && !$0.drawsRain}
+    static let maxGIFBytes=1_048_576,maxGIFFrames=60,maxGIFPixels=8_000_000
+    /// No user fonts, remote URLs or executable instructions are accepted.
+    static func gifSource(_ bytes:Data)throws->CGImageSource{
+        guard !bytes.isEmpty,bytes.count<=maxGIFBytes,
+              let src=CGImageSourceCreateWithData(bytes as CFData,[kCGImageSourceShouldCache:false] as CFDictionary),
+              CGImageSourceGetType(src) as String? == UTType.gif.identifier,
+              (2...maxGIFFrames).contains(CGImageSourceGetCount(src)),
+              let props=CGImageSourceCopyProperties(src,nil) as? [CFString:Any],
+              let w=(props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+              let h=(props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+              (1...1024).contains(w),(1...1024).contains(h),
+              w*h*CGImageSourceGetCount(src)<=maxGIFPixels
+        else{throw HostError.invalid("GIF 须为 2–60 帧、≤1 MiB、宽高≤1024、总画布像素≤800万")}
+        for index in 0..<CGImageSourceGetCount(src){
+            guard let props=CGImageSourceCopyPropertiesAtIndex(src,index,nil) as? [CFString:Any],
+                  let fw=(props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+                  let fh=(props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+                  (1...w).contains(fw),(1...h).contains(fh)
+            else{throw HostError.invalid("GIF 帧尺寸无效")}
+        }
+        return src
+    }
+    static func delay(_ source:CGImageSource,_ i:Int)->Double{
+        let props=CGImageSourceCopyPropertiesAtIndex(source,i,nil) as? [CFString:Any]
+        let gif=props?[kCGImagePropertyGIFDictionary] as? [CFString:Any]
+        let value=(gif?[kCGImagePropertyGIFUnclampedDelayTime] as? NSNumber)?.doubleValue ??
+            (gif?[kCGImagePropertyGIFDelayTime] as? NSNumber)?.doubleValue ?? 0.1
+        return value.isFinite ? min(10,max(0.05,value)):0.1
+    }
+    func validate(_ kinds:[ModuleKind])throws{
+        guard kinds == [.image], !(gif != nil && nativeAction != nil) else{throw HostError.invalid("纯展示仅含一个媒体模块")}
+        if let gif{_ = try Self.gifSource(gif)}
+        if nativeAction != nil {
+            guard let action,Self.bundledActions.contains(action) else{throw HostError.invalid("不支持该内置动作")}
+        }
+    }
+}
 struct CompositionSpec:Codable,Equatable,Sendable {
     var layout:CompositionLayout = .vertical
     var spacing:Double = 6
     var appearance:CompositionAppearance?=nil
     var modules:[ModuleSpec]
+    var media:PureMediaSpec?=nil
 }
 struct ResolvedModule:Codable,Equatable,Identifiable {
     let id:UUID
@@ -676,6 +724,7 @@ struct ResolvedComposition:Codable,Equatable {
     let cornerRadius:Double
     let modules:[ResolvedModule]
     var workReadout:WorkReadout?=nil
+    var media:PureMediaSpec?=nil
 }
 // Public, offline display math shared by previews and WidgetKit.
 // A civil day is not necessarily 86,400 seconds. Honor the user's preferred
@@ -826,6 +875,7 @@ enum CompositionValidator {
     static func spec(_ c:CompositionSpec,definitions:[String:ParameterDefinition])throws{
         try layout(c.spacing,c.appearance?.cornerRadius ?? 20,c.modules.count,c.modules.map(\.id))
         try checkPair(c.layout,c.modules.map(\.kind))
+        try c.media?.validate(c.modules.map(\.kind))
         if let colors=c.appearance?.gradient{
             guard (2...3).contains(colors.count) else{throw HostError.invalid("渐变只接受2–3个颜色")}
             for b in colors{try binding(b,definitions:definitions,type:.color){try tint($0.text ?? "")}}
@@ -860,6 +910,7 @@ enum CompositionValidator {
         }
         try layout(c.spacing,c.cornerRadius,c.modules.count,c.modules.map(\.id))
         try checkPair(c.layout,c.modules.map(\.kind))
+        try c.media?.validate(c.modules.map(\.kind))
         if let colors=c.gradient{
             guard (2...3).contains(colors.count) else{throw HostError.invalid("渐变数量")}
             for color in colors{try tint(color)}
@@ -902,7 +953,7 @@ enum CompositionValidator {
         let colors:[String]?
         if let bindings=c.appearance?.gradient {colors=try bindings.map{try resolve($0).display}}
         else{colors=nil}
-        let out=ResolvedComposition(layout:c.layout,spacing:c.spacing,gradient:colors,cornerRadius:c.appearance?.cornerRadius ?? 20,modules:modules)
+        let out=ResolvedComposition(layout:c.layout,spacing:c.spacing,gradient:colors,cornerRadius:c.appearance?.cornerRadius ?? 20,modules:modules,media:c.media)
         try resolved(out);return out
     }
 }
@@ -934,6 +985,7 @@ struct CompositionGeometry:Equatable {
     static let desktopInset:Double=4
     static func fitsDesktop(_ c:ResolvedComposition,width:Double,height:Double)->Bool{
         guard width.isFinite,height.isFinite,width>0,height>0 else{return false}
+        if c.media != nil{return c.modules.count == 1 && c.modules[0].kind == .image}
         if c.layout == .petScene{
             return c.modules.count==2 && c.modules[0].kind.isWork && c.modules[1].kind == .image
                 && PetSceneGeometry.fit(width:width,height:height,nativeMotion:true) != nil
@@ -1107,6 +1159,12 @@ enum SchemaValidator {
         else{throw HostError.invalid("主题、雨量或动画字段类型")}
         if t.kind == .composition{
             guard let c=t.composition,p.poster==nil else{throw HostError.invalid("组合须有模块且不能使用场景海报")}
+            if c.media != nil {
+                guard c.layout == .vertical,c.appearance == nil,p.parameters.isEmpty,
+                      [t.title,t.metric,t.subtitle,t.footer].allSatisfy({$0.parameterID == nil && $0.fallback.text == ""}),
+                      [t.accent,t.background,t.intensity,t.animated].allSatisfy({$0.parameterID == nil}),
+                      t.animated.fallback.bool == false else{throw HostError.invalid("纯媒体不绑定任何业务数据")}
+            }
             try CompositionValidator.spec(c,definitions:map)
         }else if t.composition != nil {throw HostError.invalid("仅组合场景接受模块")}
         if let bytes=try? WidgetCodec.encoder().encode(p),bytes.count<=HostLimits.packageBytes {return}
@@ -1125,6 +1183,11 @@ enum SchemaValidator {
         if p.kind == .composition{
             guard let c=p.composition,p.poster==nil,p.frames.isEmpty,!p.animationRequested else{
                 throw HostError.invalid("组合RenderPlan禁止海报、雨帧或循环动画")
+            }
+            if c.media != nil {
+                guard c.layout == .vertical,c.gradient == nil,c.workReadout == nil,
+                      [p.title,p.metric,p.subtitle,p.footer].allSatisfy({$0.isEmpty})
+                else{throw HostError.invalid("纯媒体不能含业务数据")}
             }
             try CompositionValidator.resolved(c)
         }else if p.kind == .metric {
@@ -1242,7 +1305,8 @@ enum WidgetCodec {
     }
     private static func compositionShape(_ object:Any?,resolved:Bool)throws {
         guard let object=nonNull(object) else{return}
-        let c=try keys(object,resolved ? ["layout","spacing","gradient","cornerRadius","modules","workReadout"]:["layout","spacing","appearance","modules"])
+        let c=try keys(object,resolved ? ["layout","spacing","gradient","cornerRadius","modules","workReadout","media"]:["layout","spacing","appearance","modules","media"])
+        if let media=nonNull(c["media"]){_=try keys(media,["fit","gif","nativeAction"])}
         guard let ms=c["modules"] as? [Any],(1...12).contains(ms.count) else{throw HostError.invalid("组合模块数组或数量")}
         if resolved,let incoming=nonNull(c["workReadout"]){
             let w=try keys(incoming,["start","days","salaryEnabled"])

@@ -871,6 +871,68 @@ private struct CompositionNativeView:View {
     }
 }
 
+// Media-only composition. Native registered font glyphs reuse the proven
+// clock mechanism; arbitrary GIF playback is explicitly App-only.
+private struct PureMediaSurface:View {
+    let media:PureMediaSpec,poster:Data?,mode:RenderMode,anchor:Date
+    let size:CGSize,background:String
+    @Environment(\.desktopMaterial) private var material
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    @Environment(\.desktopVisualMotionAllowed) private var allowed
+    @Environment(\.desktopPetMotion) private var motion
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var frames:[UIImage]=[]
+    @State private var ends:[Double]=[]
+    @State private var started=Date()
+    private var still:UIImage?{poster.flatMap{PosterCache.thumbnail($0)}}
+    private var appPlay:Bool{mode == .appPreview && allowed && !reduced && media.gif != nil}
+    private func fill(_ image:UIImage)->some View {
+        Image(uiImage:image).renderingMode(.original).resizable()
+            .widgetAccentedRenderingMode(.fullColor)
+            .aspectRatio(contentMode:media.fit == .fill ? .fill:.fit)
+            .frame(width:size.width,height:size.height).clipped()
+    }
+    private func frame(at date:Date)->UIImage?{
+        guard let duration=ends.last,duration>0,ends.count == frames.count,!frames.isEmpty else{return still}
+        let t=max(0,date.timeIntervalSince(started)).truncatingRemainder(dividingBy:duration)
+        return frames[ends.firstIndex(where:{$0>t}) ?? frames.count-1]
+    }
+    var body:some View {
+        ZStack {
+            if material == .ordinary && (mode == .appPreview || renderingMode == .fullColor){
+                ThemeColor.color(background)
+            }
+            if let action=media.action {
+                // Bundled assets only. Existing native glyph renderer chooses
+                // ordinary, clear, refractive mask, Reduce Motion and fallback.
+                let target=max(1,media.fit == .fill ? max(size.width,size.height):min(size.width,size.height))
+                let side=min(240,target)
+                NativePetMotionView(action:action,size:side,anchor:anchor,fallback:still,play:allowed && !reduced)
+                    .scaleEffect(target/side).frame(width:size.width,height:size.height).clipped()
+            }else if appPlay && !frames.isEmpty{
+                TimelineView(.animation(minimumInterval:1.0/30)){ctx in
+                    if let image=frame(at:ctx.date){fill(image)}
+                }
+            }else if let image=still {fill(image)}
+        }
+        .frame(width:size.width,height:size.height).clipped()
+        .accessibilityLabel("纯媒体内容")
+        .task(id:media.gif){
+            // Only awake App previews decode GIF frames. Widget never attempts
+            // a loop, avoiding expensive archived timers or unsupported fonts.
+            guard mode == .appPreview,allowed,!reduced,let gif=media.gif,
+                  let src=try? PureMediaSpec.gifSource(gif) else{return}
+            var pictures:[UIImage]=[],times:[Double]=[],total=0.0
+            for i in 0..<CGImageSourceGetCount(src){
+                guard !Task.isCancelled,let cg=CGImageSourceCreateImageAtIndex(src,i,[kCGImageSourceShouldCacheImmediately:true] as CFDictionary) else{return}
+                pictures.append(UIImage(cgImage:cg))
+                total+=PureMediaSpec.delay(src,i);times.append(total)
+            }
+            frames=pictures;ends=times;started=Date()
+        }
+    }
+}
+
 struct NativeRenderView:View {
     let plan:RenderPlan
     let mode:RenderMode
@@ -1163,7 +1225,10 @@ struct NativeRenderView:View {
     }
     var body:some View{
         GeometryReader{g in
-            if plan.kind == .composition,let composition=plan.composition{
+            if let media=plan.composition?.media {
+                PureMediaSurface(media:media,poster:plan.composition?.modules.first?.image,mode:mode,
+                    anchor:nativePetAnchor(renderedAt ?? Date()),size:g.size,background:plan.background)
+            }else if plan.kind == .composition,let composition=plan.composition{
                 if mode == .appPreview{
                     TimelineView(.periodic(from:Date(),by:30)){context in
                         CompositionNativeView(plan:plan,composition:composition,renderedAt:context.date,mode:mode)

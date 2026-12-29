@@ -125,7 +125,7 @@ struct HostCompositionSample:View {
         Color.clear.aspectRatio(w/h,contentMode:.fit)
             .overlay{GeometryReader{g in
                 let scale=min(g.size.width/w,g.size.height/h)
-                NativeRenderView(plan:displayPlan,mode:.widget)
+                NativeRenderView(plan:displayPlan,mode:displayPlan.composition?.media?.gif != nil && !forceStill ? .appPreview : .widget)
                     .environment(\.desktopNativeCanvas,true)
                     .environment(\.desktopArtworkFooterInset,0)
                     .environment(\.desktopMaterial,material)
@@ -2330,6 +2330,110 @@ private struct CuratedPetWizard:View{
 }
 
 @MainActor
+private struct PureMediaEditor:View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var store:HostStore
+    let original:ComponentPackage?
+    let instanceID:UUID?
+    let onSaved:(UUID)->Void
+    @State private var name:String
+    @State private var fit:PureMediaFit
+    @State private var input:PureMediaInput?
+    @State private var action:NativePetAction?
+    @State private var family:Int=1
+    @State private var picking=false
+    @State private var busy=false
+    @State private var error:String?
+    @State private var preview:RenderPlan?
+    init(store:HostStore,original:ComponentPackage?=nil,instanceID:UUID?=nil,onSaved:@escaping(UUID)->Void){
+        self.store=store;self.original=original;self.instanceID=instanceID;self.onSaved=onSaved
+        let media=original?.template.composition?.media
+        _name=State(initialValue:original?.name ?? "我的动画")
+        _fit=State(initialValue:media?.fit ?? .fill)
+        _action=State(initialValue:media?.action)
+        if let image=original?.template.composition?.modules.first?.image{
+            _input=State(initialValue:PureMediaInput(image:image,gif:media?.gif))
+        }
+    }
+    private func refresh(){
+        guard let input else{preview=nil;return}
+        do{
+            let p=try input.package(name:"纯媒体预览",fit:fit,action:action)
+            let i=InstanceRecord(id:UUID(),packageID:p.id,name:p.name,overrides:[:],customDefinitions:[],revision:1)
+            preview=try WidgetCompiler.compile(package:p,instance:i,globals:[:],component:[:],
+                revision:1,publicationID:i.id,createdAt:Date())
+        }catch{self.error=error.localizedDescription;preview=nil}
+    }
+    private func bundled(_ a:NativePetAction){
+        do{
+            guard let url=Bundle.main.url(forResource:a.still,withExtension:"png") else{throw HostError.unavailable("此内置动作未安装")}
+            let bytes=try AtomicFiles.readChecked(url,maxBytes:HostLimits.imageBytes)
+            try SchemaValidator.image(bytes)
+            input=PureMediaInput(image:bytes,gif:nil);action=a;fit = .fit;error=nil;refresh()
+        }catch{self.error=error.localizedDescription}
+    }
+    private func save(){
+        guard !busy,let input else{return}
+        busy=true;error=nil
+        Task{
+            defer{busy=false}
+            do{
+                let p=try input.package(name:name.trimmingCharacters(in:.whitespacesAndNewlines),fit:fit,action:action,original:original)
+                if let original,let instanceID{
+                    let authority=try WorkshopSaveAuthority(package:original,instanceID:instanceID)
+                    try await store.replaceWorkshopPackage(p,authority:authority)
+                }else{try await store.importPackage(p)}
+                onSaved(p.id);dismiss()
+            }catch{self.error=error.localizedDescription}
+        }
+    }
+    var body:some View{
+        ScrollView{
+            VStack(alignment:.leading,spacing:18){
+                TextField("组件名称（仅用于选择）",text:$name).textFieldStyle(.roundedBorder)
+                Picker("预览大小",selection:$family){
+                    Text("小号").tag(0);Text("中号").tag(1);Text("大号").tag(2)
+                }.pickerStyle(.segmented)
+                if let preview{
+                    let size:CGSize=family == 0 ? .init(width:158,height:158):family == 1 ? .init(width:338,height:158):.init(width:338,height:354)
+                    NativeRenderView(plan:preview,mode:.appPreview)
+                        .frame(width:size.width,height:size.height)
+                        .clipShape(RoundedRectangle(cornerRadius:24)).frame(maxWidth:.infinity)
+                }
+                Button{picking=true}label:{Label("从文件选择 PNG / JPEG / GIF",systemImage:"photo")}.buttonStyle(.glass)
+                    .accessibilityIdentifier("media.chooseFile")
+                Menu{
+                    Button("小猪 · 午睡"){bundled(.pigNap)}
+                    Button("企鹅 · 踏步"){bundled(.penguinStep)}
+                    Button("兔子 · 游戏"){bundled(.rabbitGame)}
+                    Button("狗狗 · 散步"){bundled(.dogWalk)}
+                }label:{Label("选择内置桌面动作",systemImage:"play.rectangle")}.buttonStyle(.glass)
+                Picker("画面比例",selection:$fit){ForEach(PureMediaFit.allCases,id:\.self){Text($0.label).tag($0)}}.pickerStyle(.segmented)
+                Text("仅展示媒体，不读取工资、班表、天气。背景随桌面选择的材质；透明像素可保留。").font(.footnote).foregroundStyle(.secondary)
+                if input?.gif != nil{
+                    Label("GIF 在 App 内循环播放；桌面当前显示首帧，暂不支持任意 GIF 持续播放。",systemImage:"info.circle")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }else if action != nil{
+                    Label("内置动作复用原生时钟字形。桌面播放仍受系统材质、低电量和减少动态效果限制。",systemImage:"info.circle").font(.footnote).foregroundStyle(.secondary)
+                }
+                if let error{Text(error).font(.footnote).foregroundStyle(.red)}
+                Button(action:save){Label(original == nil ? "创建组件":"保存修改",systemImage:"checkmark").frame(maxWidth:.infinity)}
+                    .buttonStyle(.glassProminent).controlSize(.large)
+                    .disabled(input==nil || preview==nil || !SchemaValidator.cleanName(name.trimmingCharacters(in:.whitespacesAndNewlines),max:48))
+                    .accessibilityIdentifier("media.save")
+            }.padding(18)
+        }.navigationTitle("纯媒体展示").navigationBarTitleDisplayMode(.inline)
+        .onAppear{refresh()}.onChange(of:fit){_,_ in refresh()}
+        .disabled(busy).interactiveDismissDisabled(busy)
+        .fileImporter(isPresented:$picking,allowedContentTypes:[.png,.jpeg,.gif]){result in
+            do{
+                let url=try result.get();busy=true
+                Task{defer{busy=false};do{input=try await HostRepository.performFile(PureMediaReadCommand(url:url));action=nil;error=nil;refresh()}catch{self.error=error.localizedDescription}}
+            }catch{self.error=error.localizedDescription}
+        }
+    }
+}
+
 private struct AddPackageSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: HostStore
@@ -2356,6 +2460,14 @@ private struct AddPackageSheet: View {
                             }.buttonStyle(.plain)
                         }
                     }
+                    NavigationLink{
+                        PureMediaEditor(store:store,onSaved:{onCreated($0,false);dismiss()})
+                    }label:{
+                        HStack{
+                            Label("纯媒体展示",systemImage:"play.rectangle.on.rectangle")
+                            Spacer();Image(systemName:"chevron.right").foregroundStyle(.secondary)
+                        }.padding(16).hostPanel()
+                    }.buttonStyle(.plain).accessibilityIdentifier("media.new")
                     Label("14 种动物 · 3 种画风 · 本机渲染",systemImage:"pawprint")
                         .font(.caption).foregroundStyle(.secondary)
                     VStack(alignment:.leading,spacing:8){
@@ -3423,7 +3535,10 @@ private struct InstanceDetailPage:View{
                                 WorkSettingsLink(title:"班表与收入",subtitle:"继承全局班表或单独设置；金额仅本机",run:{workOpen=true})
                             }
                             Divider()
-                            if PracticalTheme.match(p)==nil{
+                            if p.template.composition?.media != nil{
+                                Button{editor=true}label:{SettingRow(icon:"play.rectangle",title:"编辑媒体",detail:"选择图片或动画、画面比例")}.buttonStyle(AppEditorPressStyle())
+                                Divider()
+                            }else if PracticalTheme.match(p)==nil{
                                 Button{editor=true}label:{SettingRow(icon:"hammer",title:"高级编辑",detail:"组装与 JSON 源码")}.buttonStyle(AppEditorPressStyle())
                                 Divider()
                             }
@@ -3514,7 +3629,14 @@ private struct InstanceDetailPage:View{
                     .sheet(isPresented:$workOpen){WorkSettingsSheet(store:store,target:.instance(instanceID))}
                     .sheet(isPresented:$appearanceOpen){ComponentAppearanceSheet(store:store,instanceID:instanceID,onSaved:{acknowledgeSaved("外观已保存 · 桌面等待系统更新")})}
                     .sheet(isPresented:$weatherOpen){WeatherSettingsSheet(store:store,instanceID:instanceID)}
-                    .sheet(isPresented:$editor){WorkshopEditorView(store:store,componentID:p.id)}
+                     .sheet(isPresented:$editor){
+                        if p.template.composition?.media != nil{
+                            NavigationStack{
+                                PureMediaEditor(store:store,original:p,instanceID:instanceID,onSaved:{_ in editor=false})
+                                    .toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){editor=false}}}
+                            }
+                        }else{WorkshopEditorView(store:store,componentID:p.id)}
+                    }
                     .sheet(isPresented:$themeOpen){
                         if let k=p.template.composition?.modules.first?.kind,k.isWork{
                             NavigationStack{

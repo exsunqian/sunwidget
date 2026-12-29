@@ -28,6 +28,8 @@ SunWidget 是一个本地优先的 iOS 原生小组件宿主。它使用 SwiftUI
 
 ## 启动开发
 
+本分支的备份恢复与小组件调度修复见[代码评审](docs/BUILD43-CODE-REVIEW.md)和[测试记录](docs/BUILD43-FIX-TESTS.md)。
+
 需要 macOS 上的 Xcode 27.3（或支持相应 SDK 的更新版本）。打开 `WidgetHostMVP.xcodeproj`，选择自己的签名 Team；公开默认 bundle 标识只是示例，可复制 `Config/Local.example.xcconfig` 到未纳入版本管理的 `Config/Local.xcconfig` 后填写自己的唯一标识和 Team。
 
 App 与 Extension 的身份、Widget kind、文件类型都由同一个配置派生。已有开发安装若需就地更新，必须在本地配置保留旧标识与签名 Team；不要卸载、重建实例身份或改变现存 Widget kind 来“升级”。公开默认配置不会使用其他人的签名身份。

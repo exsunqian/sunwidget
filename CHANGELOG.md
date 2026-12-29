@@ -2,6 +2,8 @@
 
 ## Unreleased · Backup recovery and widget scheduling
 
+[Baseline review](docs/BUILD43-CODE-REVIEW.md) · [Fix verification and synthetic replay](docs/BUILD43-FIX-TESTS.md)
+
 - Local private backups now check their structural limit before writing and verify the saved file before reporting success. An oversized legacy private project in the recovery window offers individual component restore with preview and confirmation. In this mode, global values and the shared schedule stay local to the destination.
 - Restoring shared values or work hours invalidates stale manual snapshots of dependent widgets, including widgets created after the backup. Unaffected manual retries retain their staged identity.
 - A city retained after changing to a composition no longer displaces the work, calendar or pet timeline. Switching back to a weather surface keeps the selected city.

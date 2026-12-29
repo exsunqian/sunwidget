@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Local office motion lab
+
+- Added a Debug-only ordinary-material office scene: four seconds, forty complete rendered poses, independently selectable without changing a saved pet or its schedule. The checked-in project includes no character artwork. See [build, verification and redistribution boundaries](docs/LOCAL-OFFICE-MOTION.md).
+
 ## Unreleased · Procedural emperor penguin study
 
 - Add [the offline chick renderer](Artwork/Animals/EmperorChick/), source, reproduction steps, design notes and next experiments. Include four PNGs and a four-second GIF and MP4. Verified the four stills and all 100 rendered frames against the originals on macOS and decoded the exported video. The study stays outside app and widget targets.

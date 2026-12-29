@@ -63,6 +63,58 @@ private struct NativePoseGlyph:View {
         if accented {glyph.widgetAccentable(false)} else{glyph}
     }
 }
+#if DEBUG && SUNWIDGET_LOCAL_OFFICE_SCENE
+/// Private, ordinary-material test. The stopwatch view is the very same one used by native pets.
+/// The container/provider never starts a per-frame timeline or a video decoder.
+struct OfficeSceneMotionTile: View {
+    let side: CGFloat
+    let anchor: Date
+    let live: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.widgetRenderingMode) private var mode
+    private static let name = "SunSceneOffice-Regular"
+    private static let ready: Bool = {
+        guard NativeMotionFonts.ready(name) else { return false }
+        let font = CTFontCreateWithName(name as CFString, 18, nil)
+        guard CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs) else { return false }
+        // Fail closed if this Apple shaper cannot select the final colored pose.
+        let attributes = [NSAttributedString.Key(kCTFontAttributeName as String): font]
+        for (sample, name) in [("00:09.9", "phase19"), ("00:10.0", "phase20")] {
+            let expected = CTFontGetGlyphWithName(font, name as CFString)
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: sample, attributes: attributes))
+            guard expected != 0, let run = (CTLineGetGlyphRuns(line) as? [CTRun])?.last else { return false }
+            let count = CTRunGetGlyphCount(run)
+            guard count > 0 else { return false }
+            var actual = CGGlyph()
+            CTRunGetGlyphs(run, CFRange(location: count - 1, length: 1), &actual)
+            guard actual == expected else { return false }
+        }
+        return true
+    }()
+    private static let still: UIImage? = {
+        guard let u = Bundle.main.url(forResource: "SunSceneOfficeStill", withExtension: "png") else { return nil }
+        return UIImage(contentsOfFile: u.path)
+    }()
+    @ViewBuilder var body: some View {
+        Group {
+            if live && !reduceMotion && !ProcessInfo.processInfo.isLowPowerModeEnabled
+                && mode == .fullColor && Self.still != nil && Self.ready {
+                NativePoseGlyph(fontName: Self.name, start: anchor, size: side,
+                                pigment: .primary, accented: true)
+            } else if let still = Self.still {
+                Image(uiImage: still).renderingMode(.original).resizable().scaledToFit()
+            } else {
+                Image(systemName: "desktopcomputer").font(.system(size: side * 0.26))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: side, height: side)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("办公桌前")
+    }
+}
+#endif
+
 private struct NativePetMotionView:View {
     let action:NativePetAction,size:CGFloat,anchor:Date
     var fallback:UIImage?=nil

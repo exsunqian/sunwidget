@@ -316,9 +316,61 @@ struct HostRenderWidget:Widget{
             .contentMarginsDisabled()
     }
 }
+#if DEBUG && SUNWIDGET_LOCAL_OFFICE_SCENE
+private struct LocalOfficeEntry: TimelineEntry {
+    let date: Date
+    let live: Bool
+}
+private struct LocalOfficeProvider: TimelineProvider {
+    func placeholder(in context: Context) -> LocalOfficeEntry { .init(date: Date(), live: false) }
+    func getSnapshot(in context: Context, completion: @escaping (LocalOfficeEntry) -> Void) {
+        completion(.init(date: Date(), live: false))
+    }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<LocalOfficeEntry>) -> Void) {
+        let now = Date()
+        let next = Calendar.current.startOfDay(for: now).addingTimeInterval(86400)
+        // A daily entry only changes the date label. Native stopwatch text drives motion, not reloads.
+        completion(Timeline(entries: [.init(date: now, live: true)], policy: .after(max(now.addingTimeInterval(60), next))))
+    }
+}
+private struct LocalOfficeWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: ProcessIdentity.widgetKind + ".ai.whiteDragon.office",
+                            provider: LocalOfficeProvider()) { entry in
+            GeometryReader { geometry in
+                let w = geometry.size.width, h = geometry.size.height
+                let side = min(w, h)
+                // Offset stays positive, giving the stopwatch a two-digit seconds field even at midnight.
+                let anchor = Calendar(identifier: .gregorian).startOfDay(for: entry.date).addingTimeInterval(-60)
+                HStack(spacing: 0) {
+                    if w > 1.5 * h {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("办公桌前").font(.system(.headline, design: .rounded))
+                            Text(entry.date, format: .dateTime.month().day()).font(.caption)
+                        }
+                        .foregroundStyle(Color(white: 0.21))
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 16)
+                    }
+                    OfficeSceneMotionTile(side: side, anchor: anchor, live: entry.live)
+                }.frame(width: w, height: h)
+            }
+            .containerBackground(for: .widget) { Color(red: 0.80, green: 0.78, blue: 0.81) }
+        }
+        .configurationDisplayName("办公桌前 · 私有试验")
+        .description("普通背景的办公场景。预览和减少动态效果时显示静帧。")
+        .supportedFamilies([.systemSmall, .systemMedium])
+        .containerBackgroundRemovable(false)
+        .contentMarginsDisabled()
+    }
+}
+#endif
+
 @main struct HostWidgetBundle:WidgetBundle{
     var body:some Widget{
         HostRenderWidget()
+        #if DEBUG && SUNWIDGET_LOCAL_OFFICE_SCENE
+        LocalOfficeWidget()
+        #endif
         #if DEBUG
         #if SUNWIDGET_GLASS_CANDIDATE
         // WidgetBundleBuilder does not support arbitrary runtime conditionals.

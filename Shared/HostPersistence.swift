@@ -936,7 +936,11 @@ struct HostState:Codable,Equatable,Sendable {
         }
     }
     mutating func markBridgeChanges(from old:Self){
-        let dirty=(bridgeOutbox ?? []).union(affectedRenderIDs(from:old))
+        let affected=affectedRenderIDs(from:old)
+        // An unlisted widget can inherit restored globals or a shared schedule.
+        // Invalidate its manual relay even if the automatic bridge is unavailable.
+        if let id=pending?.request.instanceID,affected.contains(id){pending=nil}
+        let dirty=(bridgeOutbox ?? []).union(affected)
         bridgeOutbox=Set(dirty.filter{instance($0) != nil})
     }
     mutating func prepareBridge(_ id:UUID,now:Date=Date())throws->StagedPublication{

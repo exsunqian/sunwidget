@@ -4,10 +4,91 @@ import Foundation
     static var count=0
     static func ok(_ value:@autoclosure ()throws->Bool,_ label:String)throws{guard try value() else{fatalError(label)};count+=1}
     static func reject(_ label:String,_ work:()throws->Void){do{try work();fatalError(label)}catch{count+=1}}
+    static func checkRecovery(_ root:URL)throws{
+        // A valid old host file in the bounded recovery window. Repeated
+        // regular segments make the node count large without large images.
+        let shifts=(0..<8).map{LocalWorkSegment(start:480+$0*60,end:540+$0*60)}
+        let first=try CivilDay(2026,1,1).midnight
+        let days=try (0..<730).map{offset -> LocalWorkException in
+            let day=try CivilDay(at:first.addingTimeInterval(Double(offset*86400)))
+            return .init(date:day.description,working:true,regularSegments:shifts)
+        }
+        let profile=LocalWorkProfile(weekdays:[1,2,3,4,5],seasons:[.init(month:1,day:1,segments:shifts)],overrides:days)
+        var source=HostState(instanceWorkProfiles:[:],singleComponentModel:true)
+        for index in 0..<36{
+            var p=WidgetCompiler.example()
+            p.name="Recovery-\(index)"
+            p.template.kind = .composition
+            p.template.composition = .init(modules:[.init(kind:.offDutyCountdown)])
+            let row=InstanceRecord(id:UUID(),packageID:p.id,name:p.name,overrides:[:],customDefinitions:[],revision:0)
+            source.packages.append(p);source.instances.append(row)
+            source.instanceWorkProfiles?[row.id]=profile
+        }
+        try AtomicFiles.directory(root)
+        let file=root.appendingPathComponent("host-state.json")
+        let raw=try WidgetCodec.encoder().encode(source)
+        try raw.write(to:file)
+        let disk=HostDiskStore(root:root)
+        let loaded=try disk.loadWithStatus()
+        try ok(loaded.requiresReduction,"large valid fixture loaded in recovery mode")
+        let vault=BackupVault(root:root.appendingPathComponent("vault"))
+        let archive=try ProjectArchive.capture(loaded.state,only:nil,privacy:.privateLocal)
+        let bytes=try archive.data()
+        let slot=try vault.save(bytes)
+        let recovered=try ProjectArchive.readForRestore(vault.read(slot),localPrivate:true)
+        try ok(recovered.needsSelection && recovered.archive==archive,"large private vault roundtrip")
+        reject("large file cannot enter external path"){_=try ProjectArchive.read(bytes,localPrivate:false)}
+        reject("normal write cap unchanged"){try disk.save(source)}
+        reject("failed verification"){_=try vault.save(Data([0]))}
+        try ok(try vault.entries()==[slot],"failed verification keeps prior backup only")
+        try ok(try Data(contentsOf:file)==raw,"original host file unchanged")
+        let row=source.instances[5]
+        let single=try recovered.archive.component(row.packageID)
+        try ok(single.shared==nil && single.scope == .component,"no shared values in a partial restore")
+        reject("no substitution for missing component"){_=try recovered.archive.component(UUID())}
+        let destination=HostDiskStore(root:root.appendingPathComponent("restored"))
+        let empty=HostState(singleComponentModel:true)
+        let restored=try single.preview(empty).apply(to:empty)
+        try destination.save(restored)
+        let reopened=try destination.load()
+        try ok(reopened.instances==[row] && reopened.instanceWorkProfiles?[row.id]==profile,"restore one complete component to disk")
+    }
+
+    static func checkPending()throws{
+        var base=HostState.initial()
+        base.singleComponentModel=true
+        base.globalValues["common.accent"] = .hexColor("#112233")
+        let schedule=LocalWorkProfile(weekdays:[1,2,3,4,5],seasons:[.init(month:1,day:1,segments:[.init(start:540,end:1080)])])
+        base.sharedWorkProfile=schedule
+        let archive=try ProjectArchive.capture(base,only:nil,privacy:.privateLocal)
+        let now=try CivilDay(2026,12,29).midnight
+        for change in ["accent","work","overridden"] {
+            var current=base
+            let id=UUID()
+            var p=WidgetCompiler.example()
+            p.template.kind = .composition
+            p.template.composition = .init(modules:[.init(kind:.offDutyCountdown)])
+            try HostCommand.importPackage(p,instanceID:id).apply(to:&current)
+            if change=="accent"{current.globalValues["common.accent"] = .hexColor("#CC0000")}
+            else{current.sharedWorkProfile=nil}
+            if change=="overridden"{current.instanceWorkProfiles=[id:schedule]}
+            // Staging after preview must also be checked at commit time.
+            let preview=try archive.preview(current)
+            let old=try current.stageAndRequest(instanceID:id,now:now)
+            var restored=try preview.apply(to:current)
+            let retry=try restored.stageAndRequest(instanceID:id,now:now)
+            let plan=try WidgetCodec.decodePlan(retry.data)
+            try ok(plan.accent=="#112233" && plan.composition?.workReadout?.days.first?.shifts.first?.start==540,"fresh inherited values "+change)
+            try ok((retry==old)==(change=="overridden"),"reuse only unaffected pending data "+change)
+        }
+    }
+
     static func main()throws{
         let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer{try? FileManager.default.removeItem(at:dir)}
         let disk=HostDiskStore(root:dir)
+        try checkPending()
+        try checkRecovery(dir.appendingPathComponent("recovery"))
         // Only synthetic values; never copy an installed host-state or simulator data.
         let defs=try BuiltinCatalog.editableDefaults(resourceDirectory:URL(fileURLWithPath:"App/Resources"))
         var p=defs.first{$0.package.template.composition?.modules.contains(where:{$0.kind == .earnedToday})==true}!.package
@@ -28,6 +109,7 @@ import Foundation
         let stored=try vault.save(bytes)
         try ok(try vault.entries()==[stored],"vault list")
         let local=try ProjectArchive.read(vault.read(stored),localPrivate:true)
+        try ok(try !ProjectArchive.readForRestore(bytes,localPrivate:true).needsSelection,"normal project restores without selection")
         try ok(local==personal,"full archive roundtrip")
         var dest=HostState();dest.singleComponentModel=true
         let pre=try local.preview(dest)

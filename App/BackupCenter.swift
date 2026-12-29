@@ -94,6 +94,7 @@ private struct BackupPreviewPresentation:Identifiable {
     @State private var type:UTType = .sunBackup
     @State private var fileName="SunWidget"
     @State private var preview:BackupPreviewPresentation?
+    @State private var recoveryProject:ProjectArchive?
     @State private var status=""
     @State private var ids:[UUID]=[]
     @State private var backupDates:[UUID:Date]=[:]
@@ -152,13 +153,19 @@ private struct BackupPreviewPresentation:Identifiable {
             Button("删除备份",role:.destructive){guard let removing else{return};run{try await HostRepository.performFile(BackupDeleteInput(id:removing))}then:{_ in reloadList();preview=nil;status="备份已删除，组件未改动"}}
             Button("取消",role:.cancel){}
         }
+        .confirmationDialog("选择要恢复的组件",isPresented:Binding(
+            get:{recoveryProject != nil},set:{if !$0{recoveryProject=nil}}
+        ),titleVisibility:.visible,presenting:recoveryProject){project in
+            ForEach(project.items,id:\.package.id){item in
+                Button(item.package.name){loadPreview(.component(project,item.package.id))}
+            }
+            Button("取消",role:.cancel){}
+        }message:{_ in
+            Text("这份旧备份超过整库恢复上限。可逐个预览并恢复组件的私密设置，继续使用本机全局值和共享班表。")
+        }
         .fileImporter(isPresented:$importing,allowedContentTypes:[.sunBackup]){result in
             if case .success(let url)=result {
-                let copy=asCopy
-                run {
-                    let state=try await HostRepository.backupSnapshotAsync()
-                    return try await HostRepository.performFile(BackupPreviewInput(state:state,source:.external(url),asCopy:copy))
-                }then:{preview=BackupPreviewPresentation(value:$0);status="预览完成，尚未写入"}
+                loadPreview(.external(url))
             }else if case .failure(let e)=result {status=e.localizedDescription}
         }
         .fileExporter(isPresented:$exporting,document:doc,contentType:type,defaultFilename:fileName){result in
@@ -179,7 +186,20 @@ private struct BackupPreviewPresentation:Identifiable {
     private func exportDesign(){let id=selection;run{let state=try await HostRepository.backupSnapshotAsync();return try await HostRepository.performFile(BackupExportInput(state:state,scope:id,kind:.design))}then:{doc=BackupDocument($0);type = .sunBackup;fileName="SunWidget-设计";exporting=true}}
     private func exportDiagnostic(){run{let state=try await HostRepository.backupSnapshotAsync();return try await HostRepository.performFile(BackupExportInput(state:state,scope:nil,kind:.diagnostic))}then:{doc=BackupDocument($0);type = .json;fileName="SunWidget-诊断";exporting=true}}
     private func savePrivate(){let id=selection;run{let state=try await HostRepository.backupSnapshotAsync();return try await HostRepository.performFile(BackupPrivateInput(state:state,scope:id))}then:{_ in reloadList();status="私密备份已保存到本机"}}
-    private func loadLocal(_ id:UUID){preview=nil;let copy=asCopy;run{let state=try await HostRepository.backupSnapshotAsync();return try await HostRepository.performFile(BackupPreviewInput(state:state,source:.local(id),asCopy:copy))}then:{preview=BackupPreviewPresentation(value:$0);status="预览完成，尚未写入"}}
+    private func loadLocal(_ id:UUID){loadPreview(.local(id))}
+    private func loadPreview(_ source:BackupPreviewInput.Source){
+        preview=nil
+        let copy=asCopy
+        run {
+            let state=try await HostRepository.backupSnapshotAsync()
+            return try await HostRepository.performFile(BackupPreviewInput(state:state,source:source,asCopy:copy))
+        }then:{result in
+            switch result {
+            case .choose(let archive): recoveryProject=archive
+            case .ready(let value): preview=BackupPreviewPresentation(value:value);status="预览完成，尚未写入"
+            }
+        }
+    }
     private func restore(_ session:BackupPreviewPresentation){
         guard !busy,preview?.id==session.id else{return}
         let candidate=session.value
@@ -193,17 +213,22 @@ private struct BackupPreviewPresentation:Identifiable {
 // the repository worker; actual backup restore still rechecks its baseline in
 // the same transaction as before. Export snapshots do not imply delivery.
 private struct BackupPreviewInput:HostFileCommand {
-    enum Source:Sendable{case external(URL),local(UUID)}
+    enum Source:Sendable{case external(URL),local(UUID),component(ProjectArchive,UUID)}
+    enum Result:Sendable{case ready(ProjectArchive.Preview),choose(ProjectArchive)}
     let state:HostState;let source:Source;let asCopy:Bool
-    func execute()throws->ProjectArchive.Preview{
+    func execute()throws->Result{
         let archive:ProjectArchive
         switch source{
         case .external(let url):
             let granted=url.startAccessingSecurityScopedResource();defer{if granted{url.stopAccessingSecurityScopedResource()}}
             archive=try ProjectArchive.read(AtomicFiles.read(url,maxBytes:ProjectArchive.limit),localPrivate:false)
-        case .local(let id):archive=try ProjectArchive.read(BackupVault.device().read(id),localPrivate:true)
+        case .local(let id):
+            let input=try ProjectArchive.readForRestore(BackupVault.device().read(id),localPrivate:true)
+            if input.needsSelection{return .choose(input.archive)}
+            archive=input.archive
+        case let .component(project,id):archive=try project.component(id)
         }
-        return try (asCopy ? archive.asNewComponent(in:state):archive).preview(state)
+        return .ready(try (asCopy ? archive.asNewComponent(in:state):archive).preview(state))
     }
 }
 private struct BackupExportInput:HostFileCommand {

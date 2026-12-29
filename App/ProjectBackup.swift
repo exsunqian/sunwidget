@@ -50,26 +50,46 @@ struct ProjectArchive: Codable, Equatable, Sendable {
     }
     // Fixed magic + checksum of exact bytes prevents silent truncation/bit-flips. Not authentication.
     private static let magic = Data("SUNWIDGET-BACKUP/1\n".utf8)
+    // Only the local vault can hold a recovery-sized private snapshot.
+    // Portable files and normal host writes keep the original, smaller budget.
+    private static func nodeLimit(privateVault:Bool)->Int {
+        privateVault ? HostDiskStore.recoveryNodeLimit : HostDiskStore.writeNodeLimit
+    }
     func data() throws -> Data {
         let payload = try WidgetCodec.encoder().encode(self)
         guard payload.count <= Self.limit-Self.magic.count-65 else {throw HostError.invalid("备份超过容量限制")}
+        try WidgetCodec.inspectJSON(payload,maxNodes:Self.nodeLimit(privateVault:privacy == .privateLocal))
         return Self.magic + Data(WidgetCodec.sha256(payload).utf8) + Data([10]) + payload
     }
     static func read(_ bytes:Data, localPrivate:Bool) throws -> Self {
+        try readForRestore(bytes,localPrivate:localPrivate).archive
+    }
+    static func readForRestore(_ bytes:Data, localPrivate:Bool) throws -> (archive:Self, needsSelection:Bool) {
         let n=magic.count+65
         guard bytes.count>n, bytes.count<=limit, bytes.starts(with:magic), bytes[n-1]==10 else{throw HostError.invalid("不是支持的备份版本，或文件超过限制")}
         let payload=bytes.subdata(in:n..<bytes.count)
         guard Data(bytes[magic.count..<n-1]) == Data(WidgetCodec.sha256(payload).utf8) else{throw HostError.invalid("文件已损坏，未改动数据")}
-        try WidgetCodec.inspectJSON(payload,maxNodes:720_000)
+        let nodes=try WidgetCodec.inspectJSON(payload,maxNodes:nodeLimit(privateVault:localPrivate))
         let archive=try WidgetCodec.decoder().decode(Self.self,from:payload)
+        let oversized=nodes > HostDiskStore.writeNodeLimit
         guard archive.format=="SunWidgetProject",archive.version==1,localPrivate || archive.privacy == .designs,
+              !oversized || archive.privacy == .privateLocal,
               (archive.scope == .project || archive.items.count==1),archive.items.count<=HostLimits.maxPackages,
               Set(archive.items.map(\.package.id)).count==archive.items.count,
               Set(archive.items.map(\.rowID)).count==archive.items.count,
               (archive.shared != nil)==(archive.privacy == .privateLocal && archive.scope == .project),
               archive.items.allSatisfy({ ($0.personal != nil)==(archive.privacy == .privateLocal) })
         else{throw HostError.invalid("备份身份、范围、版本或隐私类型不合法")}
-        return archive
+        return (archive,oversized && archive.scope == .project)
+    }
+    // Use the same semantics as a private single-component backup. In
+    // particular, a partial restore must not change other widgets' globals.
+    func component(_ id:UUID)throws->Self {
+        guard privacy == .privateLocal, scope == .project,
+              let item=items.first(where:{$0.package.id==id}) else {
+            throw HostError.invalid("备份中没有该组件")
+        }
+        return .init(format:format,version:version,scope:.component,privacy:privacy,items:[item],shared:nil)
     }
     // A deleted desktop ID is deliberately terminal. Single-component files can
     // be explicitly recovered as a NEW independent component without resurrecting it.
@@ -190,7 +210,16 @@ struct BackupVault {
         #else
         try bytes.write(to:dest,options:.atomic)
         #endif
-        return id
+        do {
+            let stored=try read(id)
+            guard stored == bytes else {throw HostError.io("备份写入后内容不一致")}
+            _=try ProjectArchive.read(stored,localPrivate:true)
+            return id
+        } catch {
+            // Only remove this new, unverified slot. Older backups stay intact.
+            try? remove(id)
+            throw error
+        }
     }
     func read(_ id:UUID)throws->Data{try AtomicFiles.read(location(id),maxBytes:ProjectArchive.limit)}
     func remove(_ id:UUID)throws{try FileManager.default.removeItem(at:location(id))}

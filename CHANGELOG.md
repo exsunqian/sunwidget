@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Personal formal three-material deployment
+
+- Added a local opt-in formal build path for ordinary, native transparent and native refractive widget kinds, preserving all prior signed identities and the original ordinary kind. Build/ABI/readback validation fails closed. The public default Debug and Release still compile out the private descriptor bridge. See [local build and acceptance](docs/PERSONAL-FORMAL-GLASS.md).
+
 ## Unreleased · Procedural emperor penguin study
 
 - Add [the offline chick renderer](Artwork/Animals/EmperorChick/), source, reproduction steps, design notes and next experiments. Include four PNGs and a four-second GIF and MP4. Verified the four stills and all 100 rendered frames against the originals on macOS and decoded the exported video. The study stays outside app and widget targets.

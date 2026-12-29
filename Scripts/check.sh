@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 python3 Scripts/check-animal-assets.py
 python3 Scripts/check-native-pet-motion.py
 /bin/sh Scripts/check-personal-glass.sh
+python3 -B Tests/FormalGlassIndependentChecks.py
 xcrun swift Scripts/check-native-pet-shaping.swift Resources/NativePetMotion
 ./Scripts/check-workday.sh
 WORK="$(mktemp -d)"

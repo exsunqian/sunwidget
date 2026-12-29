@@ -127,7 +127,7 @@ extension ComponentAnimalPreference:AppEnum{
 enum DesktopMaterialChoice:String,AppEnum{
     case inherit,ordinary,system
     static let typeDisplayRepresentation:TypeDisplayRepresentation="材质"
-    #if DEBUG && SUNWIDGET_GLASS_CANDIDATE
+    #if DEBUG && (SUNWIDGET_GLASS_CANDIDATE || SUNWIDGET_GLASS_FORMAL)
     static let caseDisplayRepresentations:[Self:DisplayRepresentation]=[.inherit:"沿用普通配色",.ordinary:"普通（仅普通入口）",.system:"跟随系统（仅普通入口）"]
     #else
     static let caseDisplayRepresentations:[Self:DisplayRepresentation]=[.inherit:"沿用组件",.ordinary:"普通",.system:"跟随系统外观"]
@@ -147,7 +147,7 @@ extension DesktopPetMotion:AppEnum {
 }
 struct HostWidgetConfiguration:WidgetConfigurationIntent {
     static let title:LocalizedStringResource="选择组件"
-    #if DEBUG && SUNWIDGET_GLASS_CANDIDATE
+    #if DEBUG && (SUNWIDGET_GLASS_CANDIDATE || SUNWIDGET_GLASS_FORMAL)
     static let description=IntentDescription("选择一个独立组件。普通、透明与折射在添加时选择独立入口；普通颜色在App内修改。")
     #else
     static let description=IntentDescription("选择一个独立组件。独立透明与折射玻璃仍需验证；普通颜色在App设置。")
@@ -168,7 +168,7 @@ struct HostWidgetConfiguration:WidgetConfigurationIntent {
         Summary("显示 \(\.$selectedComponent)") {
             \.$animal
             \.$petMotion
-            #if !(DEBUG && SUNWIDGET_GLASS_CANDIDATE)
+            #if !(DEBUG && (SUNWIDGET_GLASS_CANDIDATE || SUNWIDGET_GLASS_FORMAL))
             \.$materialChoice
             #endif
         }

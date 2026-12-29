@@ -5,3 +5,6 @@ SUNWIDGET_WIDGET_KIND = com.example.yourname.sunwidget.render
 SUNWIDGET_PACKAGE_UTI = com.example.yourname.sunwidget.wpack
 SUNWIDGET_CONFIG_PROBE_KIND = com.example.yourname.sunwidget.debug.configFile
 DEVELOPMENT_TEAM = YOUR_TEAM
+
+// To enable personal three-material formal upgrade, never add flags here.
+// See docs/PERSONAL-FORMAL-GLASS.md and use Scripts/personal-formal-glass.py.

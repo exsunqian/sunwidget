@@ -235,7 +235,22 @@ enum PersonalGlassPolicy{
     }
     static func authorized(hostID:String,kind:String,processID:String,widget:Bool,os:OperatingSystemVersion,optIn:Bool)->Bool{
         optIn && identity(hostID:hostID,kind:kind,processID:processID,widget:widget) &&
+        testedOS(os)
+    }
+    static func testedOS(_ os:OperatingSystemVersion)->Bool{
         os.majorVersion==27 && os.minorVersion==3 && os.patchVersion==0
+    }
+    static func formalIdentity(hostID:String,kind:String,uti:String,processID:String,widget:Bool,build:String,approval:String)->Bool{
+        func valid(_ value:String)->Bool {
+            !value.isEmpty && value.utf8.count<=255 && value.utf8.allSatisfy{(48...57).contains($0)||(65...90).contains($0)||(97...122).contains($0)||$0==45||$0==46}
+        }
+        guard [hostID,kind,uti,build].allSatisfy(valid),hostID != host,
+              !hostID.hasPrefix("com.example."),!kind.hasPrefix("com.example."),!uti.hasPrefix("com.example."),
+              kind != hostID,uti != kind,uti != hostID,
+              processID==(widget ? hostID+".widget":hostID) else{return false}
+        // Explicit proof emitted by the private build tool after checking the prior signed .app.
+        // No private API compiled into normal Debug or Release.
+        return approval==["personal-formal-v1",hostID,kind,uti,build].joined(separator:"|")
     }
     static func verified(_ requested:DesktopMaterial,authorized:Bool,abi:Bool,readback:Int)->DesktopMaterial{
         guard requested != .ordinary,authorized,abi,readback==requested.rawValue else{return .ordinary}

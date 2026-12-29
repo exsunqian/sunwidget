@@ -26,21 +26,34 @@ enum ProcessIdentity {
 // App and widget agree on exact candidate identity and OS. Public builds do
 // not enable this capability; simulators do not mutate real descriptors.
 enum PersonalGlassDeployment{
+    static func receiptKey(_ prefix:String,build:String)->String {
+        // Separate formal receipts from every lab build, including recycled version numbers.
+        #if DEBUG && SUNWIDGET_GLASS_FORMAL
+        return prefix+".formal-v1."+build
+        #else
+        return prefix+"."+build
+        #endif
+    }
     static var isThreeKindBuild:Bool{
-        #if os(iOS) && DEBUG && SUNWIDGET_GLASS_CANDIDATE && !targetEnvironment(simulator)
+        #if os(iOS) && DEBUG && (SUNWIDGET_GLASS_CANDIDATE || SUNWIDGET_GLASS_FORMAL) && !targetEnvironment(simulator)
         guard ProcessIdentity.isHost || ProcessIdentity.isWidget else{return false}
+        #if SUNWIDGET_GLASS_FORMAL
+        return PersonalGlassPolicy.formalIdentity(hostID:ProcessIdentity.hostBundleID,kind:ProcessIdentity.widgetKind,
+            uti:ProcessIdentity.packageUTI,processID:Bundle.main.bundleIdentifier ?? "",widget:ProcessIdentity.isWidget,
+            build:Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "",
+            approval:Bundle.main.object(forInfoDictionaryKey:"SunWidgetFormalGlassApproval") as? String ?? "")
+        #else
         return PersonalGlassPolicy.identity(hostID:ProcessIdentity.hostBundleID,kind:ProcessIdentity.widgetKind,
             processID:Bundle.main.bundleIdentifier ?? "",widget:ProcessIdentity.isWidget)
+        #endif
         #else
         return false
         #endif
     }
     static var authorized:Bool{
-        #if os(iOS) && DEBUG && SUNWIDGET_GLASS_CANDIDATE && !targetEnvironment(simulator)
+        #if os(iOS) && DEBUG && (SUNWIDGET_GLASS_CANDIDATE || SUNWIDGET_GLASS_FORMAL) && !targetEnvironment(simulator)
         guard ProcessIdentity.isHost || ProcessIdentity.isWidget else{return false}
-        return PersonalGlassPolicy.authorized(hostID:ProcessIdentity.hostBundleID,kind:ProcessIdentity.widgetKind,
-            processID:Bundle.main.bundleIdentifier ?? "",widget:ProcessIdentity.isWidget,
-            os:ProcessInfo.processInfo.operatingSystemVersion,optIn:true)
+        return isThreeKindBuild && PersonalGlassPolicy.testedOS(ProcessInfo.processInfo.operatingSystemVersion)
         #else
         return false
         #endif

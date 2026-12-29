@@ -40,6 +40,28 @@ import Foundation
        }
       }
     }
+    let formal="org.sample.formal", formalKind="org.sample.formal.original-kind", uti="org.sample.formal.original-wpack", version="44"
+    let approval=["personal-formal-v1",formal,formalKind,uti,version].joined(separator:"|")
+    for h in [formal,host,"com.example.sunwidget",""]{
+     for k in [formalKind,formalKind+".clear",formalKind+".refractive",""]{
+      for u in [uti,"org.sample.other","com.example.sunwidget.wpack",""]{
+       for p in [formal,formal+".widget","org.sample.other.widget",""]{
+        for w in [true,false]{
+         for b in [version,"45",""]{
+          for a in [approval,"disabled","",approval+"|extra"]{
+            let expected=h==formal && k==formalKind && u==uti && p==(w ? formal+".widget":formal) && b==version && a==approval
+            check(PersonalGlassPolicy.formalIdentity(hostID:h,kind:k,uti:u,processID:p,widget:w,build:b,approval:a)==expected,"formal exact identity proof")
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+    check(DesktopMaterial.ordinary.kind(base:formalKind)==formalKind,"formal old kind byte-for-byte unchanged")
+    for v in os {
+        check(PersonalGlassPolicy.testedOS(v)==(v.majorVersion==27 && v.minorVersion==3 && v.patchVersion==0),"formal runtime OS gate")
+    }
     check(!PersonalGlassDeployment.authorized,"public Mac build must deny private deployment")
     print("PASS \(n) independent gate, kind, and appearance preference checks")
  }

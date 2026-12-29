@@ -29,6 +29,8 @@
 	<string>$(AppIdentifierPrefix)$(SUNWIDGET_HOST_BUNDLE_ID).snapshotbridge</string>
 	<key>SunWidgetConfigProbeKind</key>
 	<string>$(SUNWIDGET_CONFIG_PROBE_KIND)</string>
+	<key>SunWidgetFormalGlassApproval</key>
+	<string>$(SUNWIDGET_FORMAL_GLASS_APPROVAL)</string>
 	<key>SunWidgetHostBundleID</key>
 	<string>$(SUNWIDGET_HOST_BUNDLE_ID)</string>
 	<key>SunWidgetPackageUTI</key>

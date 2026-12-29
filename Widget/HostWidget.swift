@@ -268,12 +268,12 @@ struct HostEntryView:View {
 }
 enum DesktopGlassGate {
     static func effective(_ requested:DesktopMaterial)->DesktopMaterial {
-        #if DEBUG && SUNWIDGET_GLASS_CANDIDATE && !targetEnvironment(simulator)
-        guard PersonalGlassDeployment.authorized,ProcessIdentity.isWidget,
+        #if DEBUG && (SUNWIDGET_GLASS_CANDIDATE || SUNWIDGET_GLASS_FORMAL) && !targetEnvironment(simulator)
+        guard requested != .ordinary,PersonalGlassDeployment.authorized,ProcessIdentity.isWidget,
               let build=Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String,!build.isEmpty else{return .ordinary}
         return PersonalGlassPolicy.verified(requested,authorized:true,
-            abi:UserDefaults.standard.bool(forKey:"MaterialABIReady."+build),
-            readback:UserDefaults.standard.integer(forKey:"MaterialVerified."+build+"."+String(requested.rawValue)))
+            abi:UserDefaults.standard.bool(forKey:PersonalGlassDeployment.receiptKey("MaterialABIReady",build:build)),
+            readback:UserDefaults.standard.integer(forKey:PersonalGlassDeployment.receiptKey("MaterialVerified",build:build)+"."+String(requested.rawValue)))
         #else
         return .ordinary
         #endif
@@ -296,7 +296,7 @@ struct HostRenderWidget:Widget{
         return "SunWidget"
     }
     private var galleryDescription:String{
-        #if DEBUG && SUNWIDGET_GLASS_CANDIDATE
+        #if DEBUG && (SUNWIDGET_GLASS_CANDIDATE || SUNWIDGET_GLASS_FORMAL)
         switch requested{
         case .ordinary:return "普通背景；颜色在 App 内设置。玻璃请从对应独立入口添加。"
         case .clear:return "系统原生透明玻璃；选择同一组件库。普通配色仅适用于普通入口。"
@@ -320,7 +320,7 @@ struct HostRenderWidget:Widget{
     var body:some Widget{
         HostRenderWidget()
         #if DEBUG
-        #if SUNWIDGET_GLASS_CANDIDATE
+        #if SUNWIDGET_GLASS_CANDIDATE || SUNWIDGET_GLASS_FORMAL
         // WidgetBundleBuilder does not support arbitrary runtime conditionals.
         // The Xcode preflight strictly rejects opt-in builds for a wrong
         // bundle/configuration/SDK; descriptors still require runtime proof.

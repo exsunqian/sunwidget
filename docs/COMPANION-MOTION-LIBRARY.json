@@ -1116,6 +1116,7 @@
     "reviewerApproved": true,
     "newlyDrawnAnimalPoses": 0,
     "approvedIntakeSHA256": "ac0f291001b780b5812627595f659c9128da4696a7ca9b9273a69fc2bd9b69e3",
+    "staticPreviewTarget": "hostAndWidget",
     "deploymentTarget": "widgetExtensionOnly",
     "runtimeMatteRepair": {
       "method": "At each existing fixed 160x160 full-pose runtime cel, zero only alpha 1-7 pixels outside 2 pixel Chebyshev neighbourhood of alpha>=8 visible pixels. RGB entire cel and original alpha>=8 RGBA remain exact; no transforms/no movement/no redraw. Original 384 source SHA and slot order unchanged.",
@@ -1528,6 +1529,7 @@
     "reviewerApproved": true,
     "newlyDrawnAnimalPoses": 0,
     "approvedIntakeSHA256": "ac0f291001b780b5812627595f659c9128da4696a7ca9b9273a69fc2bd9b69e3",
+    "staticPreviewTarget": "hostAndWidget",
     "deploymentTarget": "widgetExtensionOnly"
   },
   "SnakeAttention": {
@@ -1620,6 +1622,7 @@
     "reviewerApproved": true,
     "newlyDrawnAnimalPoses": 0,
     "approvedIntakeSHA256": "f6d37f940a60ddd628445d63545ad970d9775ae56103b195f4c47478151d9ccb",
+    "staticPreviewTarget": "hostAndWidget",
     "deploymentTarget": "widgetExtensionOnly",
     "runtimeMatteRepair": {
       "method": "At runtime fixed 160x160 only alpha1–7 outside 2px neighbourhood of visible alpha>=8; RGB and all safe-band RGBA exact.",
@@ -2226,6 +2229,7 @@
     "reviewOrigin": "User affirmed the original nine independently drawn complete poses; independent artistic review passed V2; only second-frame coin trajectory revised; source frame SHA verified against independent review.",
     "approvedIntakeSHA256": "2773c6c4d968d8f195426f1dcebc3813de6988d3a0dbaef776e4d10be9b9c552",
     "independentReviewEvidenceSHA256": "b7b940d69587b0442159f8904007162eab83384db0c2fd29c9b2c03e8b2e8d41",
+    "staticPreviewTarget": "hostAndWidget",
     "deploymentTarget": "widgetExtensionOnly",
     "runtimeMatteRepair": {
       "method": "Only F02 rightmost column three alpha=1 LANCZOS fringe pixels; raw RGB and alpha>=8 RGBA unchanged, source384 original SHA retained. bodyBounds measured independently from unoccluded body-only Pose384 union, fullBounds from all final 160px composed runtime cels.",
@@ -2589,6 +2593,7 @@
     "reviewOrigin": "User affirmed the complete original nine-pose atlas; independent reviewer exactly reconstructed each complete cel, final approval. No moving parts.",
     "approvedIntakeSHA256": "10e86ab058312087c9501b3857af383432d6380ce8c56c945477af59e266010d",
     "independentReviewEvidenceSHA256": "8a6451ada5141816bde389540274a39fc21be72addb07d29513b32eba6253495",
+    "staticPreviewTarget": "hostAndWidget",
     "deploymentTarget": "widgetExtensionOnly",
     "runtimeValidation": {
       "method": "All 9 whole-canvas downsampled 160px PNGs exactly match baked glyphs; post-resize alpha/RGB edits 0, all four runtime edges transparent. F05 original takeoff remains visibly airborne at actual widget scale. Grounded bodyBounds from neutral standing pose; fullBounds across all 9 scenes.",
@@ -2980,6 +2985,7 @@
     "reviewOrigin": "User approved sole complete nine-pose S03 raw atlas; independent reviewer reconstructed all cels exactly, verified proper alpha/ground and actual GIF. Root visual review approved before encoding.",
     "approvedIntakeSHA256": "1bff50b833a041dea1866da6695c923a2fc4bfd46aadcd40bec144d69cf833f6",
     "independentReviewEvidenceSHA256": "fac31d136555f2d29c7bb5234a1c51f1e8e9151719b2995c85947cfddfda3202",
+    "staticPreviewTarget": "hostAndWidget",
     "deploymentTarget": "widgetExtensionOnly",
     "runtimeValidation": {
       "method": "All 9 whole-canvas downsampled 160px PNGs exactly match baked glyphs; all four runtime edges transparent and post-resize pixel edits zero. Neutral seated first frame bounds anchor scale, full alpha union encloses whole handheld and ears.",

@@ -1,3 +1,15 @@
+## Unreleased — pure media verification fixes
+- Repair GIF87a/89a canvas validation using bounded logical-screen and block parsing, not optional ImageIO top-level dimensions; reject truncation, malformed tables, invalid frame rectangles and unsupported formats.
+- GIF file import accepts up to 4 MiB, 96 frames, ≤1024 per side and ≤32 million source canvas pixels; originals outside the portable budget are locally normalized in bounded attempts (256→224→192→160), preserving frames and safe delays. Reject unconvertible content; portable GIF remains ≤1 MiB/8 million aggregate pixels. No increases to WPACK, snapshot or ordinary PNG/JPEG limits.
+- Retain GIF only in the host package/local preview; publish the poster and fit setting to WidgetKit. Add six existing still PNGs to host resources and reuse fonts already shipped inside the signed extension for App preview rather than duplicating those fonts.
+- Added direct import and 96-frame synthetic regression checks; Apple SDK build, GIF conversion, App preview and actual desktop motion pending independent re-verification.
+
+## Unreleased — pure media widgets
+- Add a media-only project with PNG/JPEG/GIF import, no business bindings, three family previews and fit/fill.
+- GIF loops only in awake App preview; the Home Screen uses a static poster. Bundled vetted motions reuse the existing native date glyph renderer, without registering external or arbitrary user-generated fonts.
+- Keep ordinary background and alpha-aware glass rendering distinct; no change to private glass activation gates. Actual Home Screen playback, especially for imported GIF and glass, is not certified by Linux checks.
+- Validate GIF size/frame/decoded-canvas bounds, strict JSON, publication roundtrip and old package compatibility. See [pure-media verification plan](docs/PURE-MEDIA.md).
+
 # Changelog
 
 ## Unreleased · Personal formal three-material deployment

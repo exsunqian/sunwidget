@@ -26,6 +26,8 @@ xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared
 python3 Tests/PreflightIndependentChecks.py .
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift App/PackageImport.swift App/Tests/ImportChecks.swift -o "$WORK/import"
 "$WORK/import" App/Resources
+xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift App/PackageImport.swift App/Tests/PureMediaChecks.swift -o "$WORK/pure-media"
+"$WORK/pure-media"
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift App/PackageImport.swift Tests/PracticalThemeChecks.swift -o "$WORK/practical"
 "$WORK/practical"
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift App/PackageImport.swift Tests/FeaturedIndependentChecks.swift -o "$WORK/featured"

@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 import ImageIO
+import CoreGraphics
 
 extension UTType {
     static let widgetPackage = UTType(exportedAs: ProcessIdentity.packageUTI, conformingTo: .json)
@@ -111,6 +112,129 @@ struct PackageEncodeCommand:HostFileCommand {
     func execute()throws->Data{try PackageImport.encoded(package)}
 }
 
+struct PureMediaReadCommand:HostFileCommand {
+    let url:URL
+    func execute()throws->PureMediaInput{
+        let grant=url.startAccessingSecurityScopedResource()
+        defer{if grant{url.stopAccessingSecurityScopedResource()}}
+        let bytes:Data
+        do{bytes=try AtomicFiles.readChecked(url,maxBytes:PureMediaSpec.maxGIFInputBytes)}
+        catch AtomicFileReadError.tooLarge{throw HostError.invalid("媒体源文件超过 4 MiB")}
+        return try Self.decode(bytes)
+    }
+    static func decode(_ bytes:Data)throws->PureMediaInput{
+        if bytes.starts(with:[UInt8(137),80,78,71,13,10,26,10]) || bytes.starts(with:[UInt8(255),216,255]){
+            // Format-specific errors: a malformed PNG never falls through to GIF.
+            do{try SchemaValidator.image(bytes)}catch{throw PackageImportError.badPoster}
+            guard let src=CGImageSourceCreateWithData(bytes as CFData,nil),
+                  CGImageSourceCreateImageAtIndex(src,0,nil) != nil,CGImageSourceGetStatusAtIndex(src,0) == .statusComplete else{throw PackageImportError.badPoster}
+            return .init(image:bytes,gif:nil)
+        }
+        guard bytes.starts(with:"GIF87a".utf8) || bytes.starts(with:"GIF89a".utf8) else{
+            throw HostError.invalid("仅支持有效的 PNG、JPEG 或 GIF 文件")
+        }
+        let source=try PureMediaSpec.gifSource(bytes,input:true)
+        let info=try PureMediaSpec.inspectGIF(bytes,input:true)
+        try verifyFrames(source)
+        var normalized=bytes,compressed=false
+        if (try? PureMediaSpec.inspectGIF(bytes)) == nil{
+            // Re-encode one full composited frame at a time. Bound both
+            // source work and destination pixels; do not load an array of
+            // full-resolution original frames. Never write an oversized WPACK.
+            var accepted:Data?
+            for side in [256,224,192,160] {
+                if let output=try resizedGIF(source,info:info,side:side),
+                   (try? PureMediaSpec.inspectGIF(output)) != nil{
+                    let test=try PureMediaSpec.gifSource(output)
+                    try verifyFrames(test)
+                    accepted=output;break
+                }
+            }
+            guard let accepted else{throw HostError.invalid("GIF 无法压缩到安全预算；请在外部缩小分辨率后导入")}
+            normalized=accepted;compressed=true
+        }
+        let src=try PureMediaSpec.gifSource(normalized)
+        guard let first=CGImageSourceCreateImageAtIndex(src,0,nil) else{throw HostError.invalid("GIF 首帧损坏")}
+        let poster=try encodePoster(first)
+        return .init(image:poster,gif:normalized,compressed:compressed)
+    }
+    static func verifyFrames(_ src:CGImageSource)throws{
+        for i in 0..<CGImageSourceGetCount(src){
+            let valid=autoreleasepool{
+                CGImageSourceCreateImageAtIndex(src,i,[kCGImageSourceShouldCacheImmediately:true] as CFDictionary) != nil &&
+                    CGImageSourceGetStatusAtIndex(src,i) == .statusComplete
+            }
+            guard valid else{throw HostError.invalid("GIF 第 \(i+1) 帧损坏")}
+        }
+    }
+    private static func resizedGIF(_ src:CGImageSource,info:PureMediaSpec.GIFInfo,side:Int)throws->Data?{
+        let ratio=min(1.0,Double(side)/Double(max(info.width,info.height)))
+        let w=max(1,Int((Double(info.width)*ratio).rounded())),h=max(1,Int((Double(info.height)*ratio).rounded()))
+        let out=NSMutableData()
+        guard let dest=CGImageDestinationCreateWithData(out as CFMutableData,UTType.gif.identifier as CFString,info.count,nil)
+        else{return nil}
+        CGImageDestinationSetProperties(dest,[kCGImagePropertyGIFDictionary:[kCGImagePropertyGIFLoopCount:0]] as CFDictionary)
+        for index in 0..<info.count{
+            let ok=autoreleasepool{
+                guard let img=CGImageSourceCreateImageAtIndex(src,index,[kCGImageSourceShouldCacheImmediately:true] as CFDictionary),
+                      img.width==info.width,img.height==info.height,
+                      let canvas=CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:0,
+                          space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)
+                else{return false}
+                canvas.interpolationQuality = .high
+                canvas.draw(img,in:CGRect(x:0,y:0,width:CGFloat(w),height:CGFloat(h)))
+                guard let frame=canvas.makeImage() else{return false}
+                let delay=PureMediaSpec.delay(src,index)
+                CGImageDestinationAddImage(dest,frame,[kCGImagePropertyGIFDictionary:[
+                    kCGImagePropertyGIFDelayTime:delay,kCGImagePropertyGIFUnclampedDelayTime:delay]] as CFDictionary)
+                return true
+            }
+            guard ok else{throw HostError.invalid("此 GIF 含无法安全转换的局部帧；请先在外部合成完整帧并缩小")}
+        }
+        guard CGImageDestinationFinalize(dest),out.length<=PureMediaSpec.maxGIFBytes else{return nil}
+        return out as Data
+    }
+    private static func encodePoster(_ first:CGImage)throws->Data {
+        // Most GIF first frames fit as PNG. A large detailed first frame
+        // is thumbnailed without removing transparency.
+        for side in [1024,512,256]{
+            let scale=min(1.0,Double(side)/Double(max(first.width,first.height)))
+            let w=max(1,Int(Double(first.width)*scale)),h=max(1,Int(Double(first.height)*scale))
+            guard let canvas=CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:0,
+                space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else{continue}
+            canvas.interpolationQuality = .high
+            canvas.draw(first,in:CGRect(x:0,y:0,width:CGFloat(w),height:CGFloat(h)))
+            guard let image=canvas.makeImage() else{continue}
+            let out=NSMutableData()
+            guard let dest=CGImageDestinationCreateWithData(out as CFMutableData,UTType.png.identifier as CFString,1,nil) else{continue}
+            CGImageDestinationAddImage(dest,image,nil)
+            if CGImageDestinationFinalize(dest),(try? SchemaValidator.image(out as Data)) != nil{return out as Data}
+        }
+        throw HostError.invalid("GIF 首帧未能安全转换为 PNG")
+    }
+}
+struct PureMediaInput:Sendable {
+    let image:Data
+    let gif:Data?
+    var compressed:Bool=false
+    func package(name:String,fit:PureMediaFit,action:NativePetAction?=nil,original:ComponentPackage?=nil)throws->ComponentPackage{
+        var p=original ?? PackageImport.blank(name:name)
+        p.name=name;p.summary="纯媒体展示 · 不读取业务数据"
+        p.parameters=[]
+        var t=p.template
+        let empty=BindingSpec(parameterID:nil,fallback:.string(""))
+        t.title=empty;t.metric=empty;t.subtitle=empty;t.footer=empty
+        t.accent = .init(parameterID:nil,fallback:.hexColor("#FFFFFF"))
+        t.background = .init(parameterID:nil,fallback:.hexColor("#202020"))
+        t.intensity = .init(parameterID:nil,fallback:.choice("medium"))
+        t.animated = .init(parameterID:nil,fallback:.flag(false))
+        t.composition=CompositionSpec(layout:.vertical,modules:[ModuleSpec(kind:.image,image:image,scale:.large)],media:.init(fit:fit,gif:gif,nativeAction:action?.rawValue))
+        p.template=t
+        try SchemaValidator.package(p)
+        return p
+    }
+}
+
 enum PackageImport {
     static let limit = HostLimits.packageBytes
 
@@ -159,7 +283,11 @@ enum PackageImport {
         }
         if let composition = template["composition"], !(composition is NSNull) {
             guard let object=composition as? [String:Any], let modules=object["modules"] as? [[String:Any]], (1...12).contains(modules.count) else {throw PackageImportError.badJSON}
-            try keys(object, ["layout","spacing","appearance","modules"], "template.composition")
+            try keys(object, ["layout","spacing","appearance","modules","media"], "template.composition")
+            if let media=object["media"], !(media is NSNull){
+                guard let dict=media as? [String:Any] else{throw PackageImportError.badJSON}
+                try keys(dict,["fit","gif","nativeAction"],"template.composition.media")
+            }
             if let raw=object["appearance"], !(raw is NSNull) {
                 guard let appearance=raw as? [String:Any] else {throw PackageImportError.badJSON}
                 try keys(appearance, ["gradient","cornerRadius"], "template.composition.appearance")
@@ -189,6 +317,10 @@ enum PackageImport {
             }
         }
         let package = try JSONDecoder().decode(ComponentPackage.self, from: data)
+        if let gif=package.template.composition?.media?.gif {
+            let source=try PureMediaSpec.gifSource(gif)
+            try PureMediaReadCommand.verifyFrames(source)
+        }
         guard package.schemaVersion == 1, package.version >= 1,
               !package.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               package.name.count <= 48, package.summary.count <= 160 else { throw PackageImportError.invalidPackage }

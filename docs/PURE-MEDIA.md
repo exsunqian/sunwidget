@@ -1,0 +1,13 @@
+# Pure media (candidate)
+Create: component library + → 纯媒体展示 → choose a local PNG/JPEG/GIF or vetted built-in action → choose fit/fill → create. Edit via existing component detail → 编辑媒体. Preview small/medium/large. No title/diagnostic/business text on the canvas; the project name is used only for selection.
+- Media composition includes one local image, optional bounded GIF, or allowlisted bundled nativeAction; no business data. Normalized GIF still is the first decoded frame. Retain alpha where source format supports it.
+- GIF portable maximum 1 MiB, dimensions ≤1024, 2–96 frames, ≤8 million aggregate canvas pixels. Input file can be up to 4 MiB / 96 frames / 32 million aggregate source pixels. If above portable limits, resize attempts 256/224/192/160 preserve frame count and clamped delays; malformed or unconvertible partial-frame files fail explicitly. Source is never published; serialized desktop plan strips GIF bytes. GIF loop in App uses source frame durations clamped to 0.05–10 s. Widget shows still, not a claimed arbitrary GIF animation.
+- Bundled native actions use existing installed/vetted bitmap fonts and native date glyph renderer: ordinary and clear existing style, refractive existing mask, static fallback on unsupported system rendering mode, Reduce Motion or low power.
+- Device acceptance not yet run: create PNG and GIF from Files, reopen after force quit, crop/fit on all families, edit and re-publish without duplicate, preserve previous components, test ordinary/clear/refractive and Reduce Motion, test actual built-in motion independently.
+- Arbitrary imported GIF → native color font is only a future experimental path: font registration is process scoped and WidgetKit may archive text separately. Cannot promise installed custom font is available to SpringBoard; perform isolated signed device POC before exposing. No private APIs or user-supplied fonts.
+- Local/source checks are not an iOS build. Run Scripts/check.sh on a supported SDK and then device acceptance. No Actions invocation.
+
+## #25 regression revalidation
+- Run complete Scripts/check.sh, not merely remaining commands; verify actual ImageIO generated 3-frame 64×64 and 96-frame 560×560 fixtures decode; validate compressed cap and poster-only serialized plan.
+- Repeat simulator Files import for valid/malformed PNG and valid/truncated GIF, App looping and re-edit after force quit, all size/fit variants, native dog/pig/penguin/rabbit. Verify app and extension both contain six repaired static PNGs; only extension owns the new-action TTF files.
+- Preserve dd1979f glass configuration and signing gates, prove public binaries clean, legacy components unchanged; native Home Screen playback must be checked on a real device.

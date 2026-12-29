@@ -119,13 +119,16 @@ def main():
             m=re.search(r'([A-F0-9]{24}) = \{ isa = PBXFileReference; [^\n]*?path = "Resources/NativePetMotion/'+re.escape(filename)+r'";',project)
             require(m is not None,'new resource registered')
             refs=re.findall(r'([A-F0-9]{24}) = \{ isa = PBXBuildFile; fileRef = '+m[1]+';',project)
-            require(len(refs)==1,'additional clip not copied twice')
+            expected=['WidgetHostMVPWidget']
+            if filename.endswith('.png') and item.get('staticPreviewTarget')=='hostAndWidget':
+                expected.append('WidgetHostMVP')
+            require(len(refs)==len(expected),'additional clip membership count')
             targets=[]
             for phase,members in re.findall(r'([A-F0-9]{24}) = \{ isa = PBXResourcesBuildPhase; [^\n]*?files = \(([^)]*)',project):
-                if refs[0] in members:
+                if any(ref in members for ref in refs):
                     targets.extend(name for phases,name in re.findall(r'isa = PBXNativeTarget;.*?buildPhases = \(([^)]*)\);.*?name = ([^;]+);',project) if phase in phases)
-            require(targets==['WidgetHostMVPWidget'],'new motion only in widget extension, old previews preserved')
-    print('PASS extension-only additional motion membership')
+            require(sorted(targets)==sorted(expected),'fonts remain extension-only; explicit static previews in both bundles')
+    print('PASS extension-only fonts and explicit static previews')
     actual={x.name for x in ASSETS.iterdir() if x.is_file()}
     require(actual==set(EXPECTED),'asset inventory')
     for name,stat in EXPECTED.items():

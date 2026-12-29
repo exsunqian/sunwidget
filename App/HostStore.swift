@@ -149,7 +149,11 @@ final class HostStore:ObservableObject {
     // private parameters, IP, or location. The preview monitor deduplicates
     // copies and the service applies its existing cache/backoff policy.
     func refreshWeatherPreviews()async{
-        await HostWeatherPreview.shared.refreshConfigured(Array((state.weatherStations ?? [:]).values).sorted{$0.code<$1.code})
+        let active=state.instances.compactMap{row -> WeatherStation? in
+            guard let p=state.package(row.packageID),p.template.kind != .composition else{return nil}
+            return state.weatherStations?[row.id]
+        }
+        await HostWeatherPreview.shared.refreshConfigured(active.sorted{$0.code<$1.code})
     }
     func appearance(for id:UUID)->ComponentAppearance{state.appearances?[id] ?? .init()}
     func revisions(for id:UUID)->[ComponentVersionRecord]{state.versions?[id] ?? []}

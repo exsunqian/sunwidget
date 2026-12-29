@@ -393,6 +393,19 @@ import Foundation
         isolated.pruneWorkSettings(for:wp.id)
         check("removing all work modules clears local overrides, not global",isolated.instanceWorkProfiles==nil && isolated.sharedWorkProfile==wg)
         let staged=try hs.stageAndRequest(instanceID:wid,now:wt),workplan=try WidgetCodec.decodePlan(staged.data)
+        var rain=try make(WidgetCompiler.example())
+        rain.weatherStation = .hangzhou
+        check("weather surface still reads selected city",rain.activeWeatherStation == .hangzhou)
+        var combined=workplan
+        combined.weatherStation = .hangzhou
+        let decoded=try WidgetCodec.decodePlan(WidgetCodec.encodePlan(combined))
+        check("saved city cannot divert module timeline",decoded.weatherStation == .hangzhou && decoded.activeWeatherStation == nil)
+        let beforeShift=try CivilDay(2026,12,21).midnight.addingTimeInterval(474*60)
+        check("work boundary survives stored city",decoded.composition.flatMap{CompositionClock.nextRefresh($0,after:beforeShift)}==beforeShift.addingTimeInterval(60))
+        var dated=try make(fixture())
+        dated.weatherStation = .hangzhou
+        let midnight=Calendar.current.dateInterval(of:.day,for:at)!.end
+        check("midnight survives stored city",dated.activeWeatherStation == nil && dated.composition.flatMap{CompositionClock.nextRefresh($0,after:midnight.addingTimeInterval(-60))}==midnight)
         let wgReading=workplan.composition?.workReadout
         check("actual stage uses instance work profile",wgReading?.days.first?.shifts.first?.start==475)
         check("gives active work estimate only to opted-in instance",wgReading?.reading(at:wt)?.amount != nil)

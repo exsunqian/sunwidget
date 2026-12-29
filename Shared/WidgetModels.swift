@@ -199,6 +199,9 @@ struct RenderPlan:Codable,Equatable,Identifiable {
     var appearance:ComponentAppearance?=nil
     var legacyPackageID:UUID?=nil
     var weatherStation:WeatherStation?=nil
+    // CompositionNativeView renders modules, never the legacy weather surface.
+    // Preserve the user's city for a later switch back, including in old plans.
+    var activeWeatherStation:WeatherStation? {kind == .composition ? nil : weatherStation}
     var id:UUID{publicationID}
     var animationAvailable:Bool {
         animationRequested && kind == .rainWindow && poster == nil && frames.count==16

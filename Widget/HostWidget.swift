@@ -126,7 +126,7 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
     func snapshot(for configuration:HostWidgetConfiguration,in context:Context) async->HostEntry{
         var e=entry(configuration,isPreview:context.isPreview)
         report(context.isPreview ? "preview":"snapshot",e)
-        if let station=e.plan?.weatherStation,!context.isPreview{e.weather=await WeatherService.shared.cached(station:station)}
+        if let station=e.plan?.activeWeatherStation,!context.isPreview{e.weather=await WeatherService.shared.cached(station:station)}
         return e
     }
     func timeline(for configuration:HostWidgetConfiguration,in context:Context) async->Timeline<HostEntry>{
@@ -136,7 +136,7 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
         if let next=recoveryDate(current,family:context.family,isPreview:context.isPreview){
             return Timeline(entries:[current],policy:.after(next))
         }
-        if let station=current.plan?.weatherStation {
+        if let station=current.plan?.activeWeatherStation {
             current.weather=await WeatherService.shared.read(station:station)
             let next=current.weather?.recommendedRefresh(at:current.date) ?? current.date.addingTimeInterval(15*60)
             return Timeline(entries:[current],policy:.after(next))

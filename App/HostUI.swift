@@ -133,7 +133,7 @@ struct HostCompositionSample:View {
                     .environment(\.desktopPetMotion,forceStill ? .still:(plan.appearance?.motion.motion ?? .automatic))
                     .environment(\.desktopVisualMotionAllowed,!forceStill)
                     .environment(\.desktopPetSelection,plan.appearance?.animal ?? .inherit)
-                    .environment(\.desktopWeather,weather.reading(for:plan.weatherStation))
+                    .environment(\.desktopWeather,weather.reading(for:plan.activeWeatherStation))
                     .frame(width:w,height:h)
                     .background(material == .ordinary ? ThemeColor.color(displayPlan.background):Color.clear)
                     .clipShape(RoundedRectangle(cornerRadius:24))
@@ -142,8 +142,8 @@ struct HostCompositionSample:View {
             .frame(maxWidth:w)
             .clipped()
             .allowsHitTesting(false)
-            .task(id:refreshWeather ? plan.weatherStation:nil){
-                if refreshWeather,let station=plan.weatherStation{await weather.refresh(station)}
+            .task(id:refreshWeather ? plan.activeWeatherStation:nil){
+                if refreshWeather,let station=plan.activeWeatherStation{await weather.refresh(station)}
             }
     }
 }

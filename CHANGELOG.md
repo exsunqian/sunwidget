@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased · Backup recovery and manual sync
+## Unreleased · Backup recovery and widget scheduling
 
 - Local private backups now check their structural limit before writing and verify the saved file before reporting success. An oversized legacy private project in the recovery window offers individual component restore with preview and confirmation. In this mode, global values and the shared schedule stay local to the destination.
 - Restoring shared values or work hours invalidates stale manual snapshots of dependent widgets, including widgets created after the backup. Unaffected manual retries retain their staged identity.
-- Regression coverage uses synthetic vault and relay fixtures. These checks do not measure physical WidgetKit timing or signed Keychain delivery.
+- A city retained after changing to a composition no longer displaces the work, calendar or pet timeline. Switching back to a weather surface keeps the selected city.
+- Regression coverage uses synthetic vault, relay and scheduling fixtures. These checks do not measure physical WidgetKit timing or signed Keychain delivery.
 
 ## 0.7.0 (Build 43) — library management and approved plush motions
 - Integrate the previously approved nine-pose ox salary sequence, rabbit countdown anticipation and seated after-work game. Preserve the eight-pose neutral rabbit hop and all older assets. No new drawings, sleep sequence or S04. Plush motion follows actual valid work state; missing schedules and unavailable data are not converted to invented earnings or working time. [State table and raster verification](docs/BUILD43-MOTION-ACCEPTANCE.md).

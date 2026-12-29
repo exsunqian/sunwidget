@@ -24,6 +24,8 @@ SunWidget 是一个本地优先的 iOS 原生小组件宿主。它使用 SwiftUI
 
 ### 动物素材（0.4.1 开发分支）
 
+[帝企鹅幼崽 · 接住一片雪](Artwork/Animals/EmperorChick/) 是独立的纯代码绘制实验，包含静态图、透明图、[GIF](Artwork/Animals/EmperorChick/media/Penguin.gif)、[高清 MP4](Artwork/Animals/EmperorChick/media/Penguin.mp4)、源码和后续绘制方案。尚未接入小组件。
+
 在工作台打开「模块库 → 动物素材」：14 种动物各有毛绒、像素和动漫三份原创图。可将不同画风分别加入同一组合，也可从一个已有图片模块内单独替换。它们是本地静态图，不是动画。查看[两页素材图鉴](docs/animals/README.md)或[绘制源码](Artwork/Animals/README.md)。
 
 ## 启动开发

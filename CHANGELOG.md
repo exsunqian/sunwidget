@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Procedural emperor penguin study
+
+- Add [the offline chick renderer](Artwork/Animals/EmperorChick/), source, reproduction steps, design notes and next experiments. Include four PNGs and a four-second GIF and MP4. Verified the four stills and all 100 rendered frames against the originals on macOS and decoded the exported video. The study stays outside app and widget targets.
+
 ## Unreleased · Backup recovery and widget scheduling
 
 [Baseline review](docs/BUILD43-CODE-REVIEW.md) · [Fix verification and synthetic replay](docs/BUILD43-FIX-TESTS.md)

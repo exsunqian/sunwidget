@@ -1,3 +1,8 @@
+## Unreleased — pure media rejection checks
+
+- Test malformed media through the actual file importer, persistent codec (read and write), and widget compiler rather than treating successful JSON serialization as acceptance. Cover an unknown native action separately from the mutually exclusive GIF-plus-action case; retain the valid-package round trip and verify the poster’s fill mode after publication encoding.
+- Verification scope: the previous candidate passed all four unsigned builds and App import/playback/reopen in [Grok #27](https://github.com/exsunqian/sunwidget/issues/27#issuecomment-8194843312). This correction needs an independent Apple SDK rerun. Signed desktop delivery, poster display and real-device motion remain unverified. No production code, signing or entitlement changes.
+
 ## Unreleased — pure media verification fixes
 - Repair GIF87a/89a canvas validation using bounded logical-screen and block parsing, not optional ImageIO top-level dimensions; reject truncation, malformed tables, invalid frame rectangles and unsupported formats.
 - GIF file import accepts up to 4 MiB, 96 frames, ≤1024 per side and ≤32 million source canvas pixels; originals outside the portable budget are locally normalized in bounded attempts (256→224→192→160), preserving frames and safe delays. Reject unconvertible content; portable GIF remains ≤1 MiB/8 million aggregate pixels. No increases to WPACK, snapshot or ordinary PNG/JPEG limits.

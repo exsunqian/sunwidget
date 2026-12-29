@@ -6,10 +6,10 @@ import UniformTypeIdentifiers
     static func expect(_ ok:@autoclosure ()throws->Bool,_ reason:String)throws {
         guard try ok() else{throw HostError.invalid(reason)}
     }
-    static func reject(_ body:()throws->Void)throws{
+    static func reject(_ label:String="invalid media",_ body:()throws->Void)throws{
         var accepted=true
         do{try body()}catch{accepted=false}
-        try expect(!accepted,"invalid media accepted")
+        try expect(!accepted,label+" unexpectedly accepted")
     }
     static func syntheticGIF(side:Int,frames:Int)throws->Data {
         let bytes=NSMutableData()
@@ -62,11 +62,28 @@ import UniformTypeIdentifiers
         for (w,h) in [(158.0,158.0),(338.0,158.0),(338.0,354.0)]{
             try expect(CompositionGeometry.fitsDesktop(restored.composition!,width:w,height:h),"family fit")
         }
-        try reject {var bad=p;bad.template.composition?.media?.gif=Data([1,2,3]);_=try PackageImport.encoded(bad)}
-        try reject {var bad=p;bad.template.composition?.media?.nativeAction="unknown";_=try PackageImport.encoded(bad)}
-        try reject {var bad=p;bad.template.composition?.modules.append(.init(kind:.earnedToday));_=try PackageImport.encoded(bad)}
-        try reject {var bad=p;bad.template.title.fallback = .string("意外标题");_=try PackageImport.encoded(bad)}
-        try reject {var bad=p;bad.template.composition?.media?.gif=Data(count:1_048_577);_=try PackageImport.encoded(bad)}
+        // encoded() is a size-bounded JSON writer, not the schema/import boundary.
+        // Produce bytes outside reject{}: failure to make a fixture must fail the test.
+        func checkInvalid(_ name:String,_ mutate:(inout ComponentPackage)->Void)throws{
+            var bad=p
+            mutate(&bad)
+            let bytes=try JSONEncoder().encode(bad)
+            try expect(bytes.count<=PackageImport.limit,"fixture exceeds transport limit: "+name)
+            try reject(name+" / file import"){_=try PackageImport.decode(bytes)}
+            try reject(name+" / persistent read"){_=try WidgetCodec.decodePackage(bytes)}
+            try reject(name+" / persistent write"){_=try WidgetCodec.encodePackage(bad)}
+            try reject(name+" / compile"){_=try WidgetCompiler.compile(package:bad,instance:i,globals:[:],component:[:],revision:1,publicationID:UUID(),createdAt:Date())}
+        }
+        try checkInvalid("invalid GIF"){$0.template.composition?.media?.gif=Data([1,2,3])}
+        try checkInvalid("unknown action"){
+            $0.template.composition?.media?.gif=nil
+            $0.template.composition?.media?.nativeAction="unknown"
+        }
+        try checkInvalid("GIF plus native action"){$0.template.composition?.media?.nativeAction=NativePetAction.rabbitGame.rawValue}
+        try checkInvalid("extra business module"){$0.template.composition?.modules.append(.init(kind:.earnedToday))}
+        try checkInvalid("nonempty title"){$0.template.title.fallback = .string("意外标题")}
+        try checkInvalid("oversized media"){$0.template.composition?.media?.gif=Data(count:1_048_577)}
+        try expect(restored.composition?.media?.fit == .fill,"desktop poster preserves fill")
         let native=try PureMediaInput(image:image,gif:nil).package(name:"动作测试",fit:.fit,action:.rabbitGame)
         try expect(try PackageImport.decode(PackageImport.encoded(native)).template.composition?.media?.action == .rabbitGame,"native whitelist")
         print("PASS pure media import, encode, publication, all families, native whitelist, rejection")

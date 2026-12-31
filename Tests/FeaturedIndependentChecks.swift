@@ -25,14 +25,13 @@ import Foundation
             check(render.weatherStation==nil && render.composition?.workReadout==nil,"does not write personal data or weather selection")
             switch role {
             case .pig,.penguin:
-                let species:NativePetSpecies=role == .pig ? .pig:.penguin
                 let module:ModuleKind=role == .pig ? .earnedToday:.offDutyCountdown
                 let m=render.composition?.modules ?? []
-                check(m.map(\.kind)==[module,.image],"correct work module")
-                check(NativePetSpecies.curatedImage(m.last?.image)==species,"approved plush source")
+                check(render.composition?.layout == .aiScene && m.map(\.kind)==[module],"correct work module and AI scene")
+                check(m.allSatisfy{$0.image==nil},"no legacy animal placeholder")
             case .otter:
-                check(NativePetSpecies.legacyPoster(p.poster) == .otter,"approved original otter poster")
-                check(render.title=="水獭天气日记" && render.metric=="未选择城市" && render.subtitle=="请先设置天气","no fake location/temperature")
+                check(render.kind == .aiWeather && p.poster==nil && AICompanionSceneEligibility.poster(render,explicit:false),"weather AI scene without legacy poster")
+                check(render.title=="GPT 龙娘 · 天气" && render.metric=="未选择城市" && render.subtitle=="请先设置天气","no fake location/temperature")
                 check(p.parameters.allSatisfy{!$0.allowsGlobal},"legacy sample cannot inherit global demo data")
                 check(NativePetSpecies.otter.legacyAction(title:render.title,metric:render.metric,subtitle:render.subtitle)==nil,"unconfigured weather uses still unknown")
             }

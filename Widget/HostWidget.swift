@@ -23,12 +23,13 @@ struct HostEntry:TimelineEntry{
     var ordinaryColor:String? = nil
     var petMotion:DesktopPetMotion = .automatic
     var animal:ComponentAnimalPreference = .inherit
+    var character:AICompanionCharacter?=nil
     var weather:WeatherReadout?=nil
     var materialPreference:ComponentMaterialPreference = .ordinary
     var plan:RenderPlan? {state?.plan ?? builtin}
     func at(_ newDate:Date)->Self{
         var copy=Self(date:newDate,id:id,componentID:componentID,state:state,builtin:builtin,message:message,canSync:canSync)
-        copy.ordinaryColor=ordinaryColor;copy.petMotion=petMotion;copy.animal=animal;copy.weather=weather;copy.materialPreference=materialPreference;copy.selectionReason=selectionReason;copy.deliveryReason=deliveryReason;return copy
+        copy.ordinaryColor=ordinaryColor;copy.petMotion=petMotion;copy.animal=animal;copy.character=character;copy.weather=weather;copy.materialPreference=materialPreference;copy.selectionReason=selectionReason;copy.deliveryReason=deliveryReason;return copy
     }
 }
 struct HostTimelineProvider:AppIntentTimelineProvider {
@@ -55,6 +56,7 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
         result.ordinaryColor=app != nil ? app?.background:config.resolvedDesktopColor
         result.petMotion=config.petMotion ?? app?.motion.motion ?? .automatic
         result.animal=config.animal.flatMap{$0 == .inherit ? nil:$0} ?? app?.animal ?? .inherit
+        result.character=config.character ?? (app?.hasExplicitAICharacter == true ? app?.character:nil)
         result.materialPreference=PersonalGlassPolicy.ordinaryPreference(explicit:config.materialChoice?.preference,component:app?.material,personalThreeKinds:PersonalGlassDeployment.isThreeKindBuild)
         return result
     }
@@ -141,48 +143,28 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
             let next=current.weather?.recommendedRefresh(at:current.date) ?? current.date.addingTimeInterval(15*60)
             return Timeline(entries:[current],policy:.after(next))
         }
-        if let c=current.plan?.composition,c.layout == .petScene,c.modules.count==2,
-           let animal=NativeCompanionCatalog.choice(image:c.modules[1].image,requested:current.animal.species).motionSpecies,
-           ((animal == .penguin && c.modules[0].kind == .offDutyCountdown) ||
-            (animal == .pig && c.modules[0].kind == .earnedToday) ||
-            (animal == .rabbit && [.offDutyCountdown,.earnedToday].contains(c.modules[0].kind)) ||
-            (animal == .ox && c.modules[0].kind == .earnedToday)) {
-            guard let readout=c.workReadout else{
-                if animal == .rabbit && current.petMotion == .automatic {
-                    let boundaries=NativePetStateTimeline.restBoundaries(after:current.date)
-                    // Idle rabbit is not a substitute schedule. Just wake at
-                    // sleep/wake boundaries, without polling or minting pay.
-                    return Timeline(entries:[current]+boundaries.map{current.at($0)},policy:.atEnd)
+        if let c=current.plan?.composition,let work=c.modules.first,
+           AICompanionSceneEligibility.work(c,explicit:current.character != nil || current.plan?.appearance?.hasExplicitAICharacter == true) {
+            if let readout=c.workReadout{
+                // Preserve the actual shift boundaries and salary refresh policy.
+                // Do not request one entry per 2D frame, or schedule pretend work.
+                let all=NativePetTimeline.upcoming(readout,after:current.date)
+                let boundaries=Array(all.prefix(12))
+                let schedule=NativePetStateTimeline.Schedule(boundaries:boundaries,
+                    refreshAfter:all.count>boundaries.count ? boundaries.last:nil)
+                if work.kind == .earnedToday,let refresh=CompositionClock.nextRefresh(c,after:current.date){
+                    let window=schedule.salaryWindow(refresh:refresh)
+                    return Timeline(entries:[current]+window.boundaries.map{current.at($0)},policy:.after(window.refreshAfter))
                 }
-                return Timeline(entries:[current],policy:.never)
-            }
-            let schedule=NativePetStateTimeline.schedule(readout,after:current.date,
-                rabbitCountdown:animal == .rabbit && c.modules[0].kind == .offDutyCountdown)
-            let boundaries=schedule.boundaries
-            if c.modules[0].kind == .earnedToday,let refresh=CompositionClock.nextRefresh(c,after:current.date){
-                let window=schedule.salaryWindow(refresh:refresh)
-                return Timeline(entries:[current]+window.boundaries.map{current.at($0)},policy:.after(window.refreshAfter))
-            }
-            if !boundaries.isEmpty{
-                let policy:TimelineReloadPolicy=schedule.refreshAfter.map{.after($0)} ?? .atEnd
-                return Timeline(entries:[current]+boundaries.map{current.at($0)},policy:policy)
+                if !boundaries.isEmpty{
+                    let policy:TimelineReloadPolicy=schedule.refreshAfter.map{.after($0)} ?? .atEnd
+                    return Timeline(entries:[current]+boundaries.map{current.at($0)},policy:policy)
+                }
             }
         }
         if let c=current.plan?.composition,let refresh=CompositionClock.nextRefresh(c,after:current.date){
             // A public request, not an entitlement to exact-time reloads.
             return Timeline(entries:[current],policy:.after(refresh))
-        }
-        if let plan=current.plan,let pet=NativePetSpecies.legacyPoster(plan.poster),pet != .otter,
-           NativeCompanionCatalog.legacyReplacement(poster:plan.poster,requested:current.animal.species)==nil {
-            let currentAction=pet.stateAction(title:plan.title,metric:plan.metric,subtitle:plan.subtitle,at:current.date,weather:nil)
-            let boundaries=NativePetStateTimeline.restBoundaries(after:current.date)
-            var previous=currentAction
-            let changes=boundaries.filter{next in
-                let action=pet.stateAction(title:plan.title,metric:plan.metric,subtitle:plan.subtitle,at:next,weather:nil)
-                defer{previous=action}
-                return action != previous
-            }
-            if !changes.isEmpty{return Timeline(entries:[current]+changes.map{current.at($0)},policy:.atEnd)}
         }
         return Timeline(entries:[current],policy:.never)
     }
@@ -212,7 +194,7 @@ struct HostEntryView:View {
             .environment(\.desktopMaterial,material)
             .environment(\.desktopCustomSurface,color != nil)
             .environment(\.desktopPetMotion,entry.petMotion)
-            .environment(\.desktopPetSelection,entry.animal)
+            .environment(\.desktopAICompanion,entry.character)
             .environment(\.desktopWeather,entry.weather)
             .environment(\.desktopArtworkFooterInset,usesNativeCanvas ? canvasFooter:0)
             .environment(\.desktopNativeCanvas,usesNativeCanvas)

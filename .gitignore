@@ -36,3 +36,6 @@ cache-index.json
 Published/
 Private/
 Backups/
+
+# Approved, owner-local AI companion art, fonts, manifests and installation staging
+/Resources/AICompanions/PrivatePacks/

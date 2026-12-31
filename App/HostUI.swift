@@ -95,8 +95,8 @@ private struct HostPageTitle: View {
     }
 }
 private func isWidePackage(_ p:ComponentPackage)->Bool {
-    if p.template.kind == .rainWindow {return true}
-    if let composition=p.template.composition {return composition.layout != .vertical && composition.layout != .petScene}
+    if p.template.kind == .rainWindow || p.template.kind == .aiWeather {return true}
+    if let composition=p.template.composition {return composition.layout != .vertical && composition.layout != .petScene && composition.layout != .aiScene}
     guard let data=p.poster,
           let src=CGImageSourceCreateWithData(data as CFData,[kCGImageSourceShouldCache:false] as CFDictionary),
           let props=CGImageSourceCopyPropertiesAtIndex(src,0,nil) as? [CFString:Any],
@@ -132,7 +132,8 @@ struct HostCompositionSample:View {
                     .environment(\.desktopCustomSurface,color != nil || (material == .ordinary && customSurface))
                     .environment(\.desktopPetMotion,forceStill ? .still:(plan.appearance?.motion.motion ?? .automatic))
                     .environment(\.desktopVisualMotionAllowed,!forceStill)
-                    .environment(\.desktopPetSelection,plan.appearance?.animal ?? .inherit)
+                    .environment(\.desktopAICompanion,plan.appearance?.hasExplicitAICharacter == true ? plan.appearance?.character:nil)
+                    .environment(\.desktopCompanionFramePreview,true)
                     .environment(\.desktopWeather,weather.reading(for:plan.activeWeatherStation))
                     .frame(width:w,height:h)
                     .background(material == .ordinary ? ThemeColor.color(displayPlan.background):Color.clear)
@@ -1293,7 +1294,7 @@ private struct LibraryEdition {
         }else if modules.contains(where:{$0.kind == .offDutyCountdown}){
             symbol="clock";headline="看看还有多久下班"
             detail="按班表区分工作、午休和下班，到点切换状态。"
-        }else if package.id == BuiltinCatalog.featuredPackageID(.otter) || row.flatMap({store.weatherStation(for:$0.id)}) != nil{
+        }else if package.template.kind == .aiWeather || package.id == BuiltinCatalog.featuredPackageID(.otter) || row.flatMap({store.weatherStation(for:$0.id)}) != nil{
             symbol="cloud.rain";headline="把当地天气放在桌面"
             detail="先选择地区，再查看当地的天气和降雨变化。"
         }else if package.template.kind == .rainWindow{
@@ -2056,7 +2057,7 @@ private enum CuratedPetTheme:String,CaseIterable,Identifiable,Hashable{
     var kind:ModuleKind{self == .savings ? .earnedToday:.offDutyCountdown}
     var label:String{self == .savings ? "存钱小屋":"下班回家"}
     var explanation:String{self == .savings ? "按实际工作日和班表累计收入":"按本机班表显示距离下班的时间"}
-    var animal:WorkshopAnimal{self == .savings ? .pig:.penguin}
+    var recipe:WorkshopRecipe{self == .savings ? .workEarnings:.workDeparture}
     var palette:CuratedPetPalette{self == .savings ? .peach:.mist}
     var icon:String{self == .savings ? "yensign.circle":"clock"}
 }
@@ -2073,30 +2074,29 @@ private enum CuratedPetPalette:String,CaseIterable,Identifiable,Hashable{
         }
     }
 }
-@MainActor
-private enum CuratedPetArt{
-    // Bound the real asset gallery to 128px thumbnails; load the complete
-    // selected image only through the validated package factory.
-    static let cache:NSCache<NSString,UIImage> = {
-        let c=NSCache<NSString,UIImage>();c.countLimit=42;c.totalCostLimit=4*1024*1024;return c
-    }()
-    static func image(_ animal:WorkshopAnimal,finish:AnimalFinish)->UIImage?{
-        let key=(finish.rawValue+"/"+animal.rawValue) as NSString
-        if let cached=cache.object(forKey:key){return cached}
-        guard let url=animal.url(finish),
-              let source=CGImageSourceCreateWithURL(url as CFURL,[kCGImageSourceShouldCache:false] as CFDictionary),
-              let cg=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:128,kCGImageSourceShouldCacheImmediately:true] as CFDictionary) else{return nil}
-        let image=UIImage(cgImage:cg);cache.setObject(image,forKey:key,cost:cg.bytesPerRow*cg.height);return image
+// Only the approved native catalog can supply role artwork. A not-yet-imported
+// role is represented by its name and status, never by a generated illustration.
+enum AICompanionAppCatalog {
+    static let characters:[AICompanionCharacter] = [.gptDragon,.claudeLady,.grok,.deepseekFish,.gemini,.glm,.qwen,.kimi,.minimax,.doubao]
+    static let scenes:[AICompanionScene] = [.work,.gaming,.rest,.sleep,.rain,.idle]
+    static func readiness(_ character:AICompanionCharacter)->String {
+        let count=scenes.filter{AICompanionAssetCatalog.status(character:character,scene:$0) == .ready}.count
+        return count == 0 ? "素材待导入":"\(count)/\(scenes.count) 场景已就绪"
     }
 }
+
 @MainActor
 private enum CuratedPetPreview{
-    /// Use actual current shared settings and the same compiler as import.
-    /// Without a configured work schedule or salary the widget states that
-    /// explicitly; never invent data merely to fill a decorative sample.
-    static func build(theme:CuratedPetTheme,name:String,animal:WorkshopAnimal,finish:AnimalFinish,palette:CuratedPetPalette,store:HostStore)throws->(ComponentPackage,RenderPlan){
+    /// Reuse validated real schedule/pay modules, without substituting an animal
+    /// or fabricated portrait while approved 2D character assets are pending.
+    static func build(theme:CuratedPetTheme,name:String,palette:CuratedPetPalette,store:HostStore)throws->(ComponentPackage,RenderPlan){
         let colors=palette.colors
-        let package=try PackageImport.curatedPet(name:name,animal:animal,finish:finish,kind:theme.kind,background:colors.background,accent:colors.accent)
+        var package=try theme.recipe.applying(to:PackageImport.blank(name:name))
+        package.template.composition?.layout = .aiScene
+        package.summary=theme.explanation+"；AI 伙伴使用已经验收的本机素材。"
+        WorkshopCodec.set(&package,\.background,.hexColor(colors.background))
+        WorkshopCodec.set(&package,\.accent,.hexColor(colors.accent))
+        try SchemaValidator.package(package)
         let instance=InstanceRecord(id:UUID(),packageID:package.id,name:package.name,overrides:[:],customDefinitions:[],revision:1)
         let plan=try WidgetCompiler.compile(package:package,instance:instance,globals:store.effectiveGlobals(for:package),component:[:],revision:1,publicationID:instance.id,createdAt:Date(timeIntervalSince1970:0),workProfile:store.sharedWorkProfile(),monthlyPay:nil,workDate:Date())
         guard let composition=plan.composition,CompositionGeometry.fitsDesktop(composition,width:158,height:158) else{
@@ -2120,11 +2120,8 @@ private struct CuratedThemeCard:View{
             }else{
                 RoundedRectangle(cornerRadius:20).fill(ThemeColor.color(theme.palette.colors.background))
                     .aspectRatio(1,contentMode:.fit)
-                    .overlay{
-                        if let image=CuratedPetArt.image(theme.animal,finish:.plush){
-                            Image(uiImage:image).resizable().scaledToFit().padding(18)
-                        }else{Text(failure ?? "正在读取本机素材").font(.caption).foregroundStyle(.secondary).padding(12)}
-                    }.accessibilityHidden(true)
+                    .overlay{Text(failure ?? "正在读取本机数据").font(.caption).foregroundStyle(.secondary).padding(12)}
+                    .accessibilityHidden(true)
             }
             HStack(spacing:5){
                 Text(theme.label).font(.headline).lineLimit(1)
@@ -2134,11 +2131,10 @@ private struct CuratedThemeCard:View{
             Text(theme.explanation).font(.caption).foregroundStyle(.secondary)
                 .lineLimit(2,reservesSpace:true).frame(maxWidth:.infinity,alignment:.topLeading)
         }
-        .padding(10)
-        .frame(maxWidth:.infinity,alignment:.topLeading)
+        .padding(10).frame(maxWidth:.infinity,alignment:.topLeading)
         .background(.background,in:RoundedRectangle(cornerRadius:22))
         .task(id:theme){
-            do{plan=try CuratedPetPreview.build(theme:theme,name:theme.label,animal:theme.animal,finish:.plush,palette:theme.palette,store:store).1;failure=nil}
+            do{plan=try CuratedPetPreview.build(theme:theme,name:theme.label,palette:theme.palette,store:store).1;failure=nil}
             catch{failure=error.localizedDescription}
         }
     }
@@ -2152,40 +2148,23 @@ private struct CuratedPetWizard:View{
     let originalAuthority:WorkshopSaveAuthority?
     let onCreated:(UUID)->Void
     @State private var name:String
-    @State private var animal:WorkshopAnimal?
-    @State private var finish:AnimalFinish = .plush
     @State private var palette:CuratedPetPalette?
     @State private var plan:RenderPlan?
     @State private var message:String?
-    private struct PreviewKey:Hashable{
-        let animal:WorkshopAnimal?
-        let finish:AnimalFinish
-        let palette:CuratedPetPalette?
-    }
     init(store:HostStore,theme:CuratedPetTheme,original:ComponentPackage?=nil,onCreated:@escaping(UUID)->Void){
         self.store=store;self.theme=theme;self.original=original;self.onCreated=onCreated
         self.originalAuthority=original.flatMap{p in store.instances.first(where:{$0.packageID==p.id}).flatMap{
             try? WorkshopSaveAuthority(package:p,instanceID:$0.id)
         }}
         _name=State(initialValue:original?.name ?? theme.label)
-        // An imported, advanced-edited theme may contain custom art or colors.
-        // Do not guess their origin. Only an explicit choice replaces them.
-        _animal=State(initialValue:original==nil ? theme.animal:nil)
         _palette=State(initialValue:original==nil ? theme.palette:nil)
     }
     private var trimmedName:String{name.trimmingCharacters(in:.whitespacesAndNewlines)}
-    private var key:PreviewKey{.init(animal:animal,finish:finish,palette:palette)}
     private func build(_ name:String)throws->(ComponentPackage,RenderPlan){
         if var package=original{
-            guard var composition=package.template.composition,composition.layout == .petScene,
-                  composition.modules.count==2,composition.modules[1].kind == .image else{throw HostError.invalid("该主题不再使用精品场景布局")}
+            // Never replace an existing package's images, work fields, or
+            // layout merely because the companion catalog is being migrated.
             package.name=name
-            if let animal{
-                composition.modules[1].image=try animal.imageData(finish)
-                package.summary=animal.label+" · "+finish.label+" · "+composition.modules[0].kind.label+"；角色为本机静态插画。"
-                package.template.title = .init(parameterID:nil,fallback:.string(animal.label+"伙伴"))
-                package.template.composition=composition
-            }
             if let palette{
                 let colors=palette.colors
                 WorkshopCodec.set(&package,\.background,.hexColor(colors.background))
@@ -2197,8 +2176,8 @@ private struct CuratedPetWizard:View{
             guard let compiled=plan.composition,CompositionGeometry.fitsDesktop(compiled,width:158,height:158) else{throw HostError.invalid("当前布局不能在代表性小号桌面显示")}
             return (package,plan)
         }
-        guard let animal,let palette else{throw HostError.invalid("请选择动物和颜色")}
-        return try CuratedPetPreview.build(theme:theme,name:name,animal:animal,finish:finish,palette:palette,store:store)
+        guard let palette else{throw HostError.invalid("请选择颜色")}
+        return try CuratedPetPreview.build(theme:theme,name:name,palette:palette,store:store)
     }
     private func create(){
         guard !store.isCommitting else{return}
@@ -2219,60 +2198,18 @@ private struct CuratedPetWizard:View{
         VStack(spacing:10){
             if let plan{
                 HostCompositionSample(plan:plan,logicalSize:hostSampleSize(wide:false))
-                    .frame(maxWidth:.infinity)
-                    .accessibilityLabel("小号桌面尺寸预览")
-            }else{
-                if message==nil{ProgressView().frame(width:158,height:158)}
-                else{ContentUnavailableView("预览不可用",systemImage:"exclamationmark.triangle").frame(minHeight:158)}
-            }
-            Text("小号桌面预览 · 按实际桌面比例")
-                .font(.caption2).foregroundStyle(.secondary)
-            Label("真实本机数据 · 排版预览（桌面适用时播放）",systemImage:"checkmark.shield")
+                    .frame(maxWidth:.infinity).accessibilityLabel("小号桌面尺寸预览")
+            }else if message==nil{ProgressView().frame(width:158,height:158)}
+            else{ContentUnavailableView("预览不可用",systemImage:"exclamationmark.triangle").frame(minHeight:158)}
+            Text("小号桌面预览 · 真实本机数据")
                 .font(.caption2).foregroundStyle(.secondary)
         }.frame(maxWidth:.infinity)
-    }
-    private var animalPicker:some View{
-        VStack(alignment:.leading,spacing:13){
-            Text("动物和画风").font(.headline)
-            if original != nil{Text(animal==nil ? "保留当前插画。选择下方动物后才会替换所有组件设置的素材。":"保存后替换组件共享插画，当前组件的独立设置与数据不变。").font(.caption).foregroundStyle(.secondary)}
-            Picker("画风",selection:$finish){
-                ForEach(AnimalFinish.allCases){Text($0.label).tag($0)}
-            }.pickerStyle(.segmented)
-            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:4),spacing:8){
-                ForEach(WorkshopAnimal.allCases){candidate in
-                    if let image=CuratedPetArt.image(candidate,finish:finish){
-                        Button{animal=candidate}label:{
-                            VStack(spacing:5){
-                                Image(uiImage:image).interpolation(finish == .pixel ? .none:.medium)
-                                    .resizable().scaledToFit().frame(height:56)
-                                Text(candidate.label).font(.caption2).lineLimit(1)
-                            }
-                            .frame(maxWidth:.infinity).padding(.vertical,8)
-                            .background(animal==candidate ? hostAccent.opacity(0.10):Color(uiColor:.secondarySystemGroupedBackground),
-                                        in:RoundedRectangle(cornerRadius:13))
-                            .overlay{RoundedRectangle(cornerRadius:13).strokeBorder(animal==candidate ? hostAccent:Color.clear,lineWidth:1.4)}
-                            .overlay(alignment:.topTrailing){
-                                if animal==candidate{Image(systemName:"checkmark.circle.fill").font(.caption2).foregroundStyle(hostAccent).padding(4)}
-                            }
-                        }.buttonStyle(.plain).accessibilityLabel(finish.label+" "+candidate.label)
-                            .accessibilityAddTraits(animal==candidate ? .isSelected:[])
-                    }
-                }
-            }
-        }.hostPanel()
     }
     private var palettePicker:some View{
         VStack(alignment:.leading,spacing:13){
             Text("普通背景配色").font(.headline)
-            Text(PersonalGlassDeployment.authorized ? "普通背景颜色在 App 的此组件外观中设置。修改颜色不会改变其他独立组件；原生玻璃入口不读普通底色。":"普通背景颜色在 App 的此组件外观中设置。修改颜色不会改变其他独立组件。")
+            Text("普通背景颜色只影响当前组件的普通入口；玻璃入口由系统控制。")
                 .font(.caption).foregroundStyle(.secondary)
-            Label("动物动画",systemImage:"pawprint.fill").font(.subheadline.weight(.medium))
-            Text("原小猪、企鹅、水獭使用已验证的原色逐姿态动画；精品工作主题的对应毛绒伙伴按班表自动播放：企鹅工作时踏步，下班、午休和休息日自然打游戏。其他画风保持原图；桌面编辑中可选静态或原示例的动作预览（不代表真实状态）。低电量/减少动态效果下优先完整静态。水獭启用真实天气后按中央气象台有效天气状态选择动作；未配置或无有效数据不假装下雨。")
-                .font(.caption).foregroundStyle(.secondary)
-            if PersonalGlassDeployment.authorized{
-                Text("本次个人验收提供普通、透明玻璃、折射玻璃三个真实系统入口；都可选择同一组件。普通底色只在普通入口生效。")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
             if original != nil{
                 Text("修改组件默认配色。已有组件或组件颜色覆盖保留原值；在参数页可恢复默认。")
                     .font(.caption).foregroundStyle(.secondary)
@@ -2294,14 +2231,18 @@ private struct CuratedPetWizard:View{
     var body:some View{
         ScrollView{
             VStack(alignment:.leading,spacing:17){
-                HostPageTitle(title:original==nil ? theme.label:"主题设置",subtitle:original==nil ? theme.explanation:"修改名称、动物插画与默认配色。")
+                HostPageTitle(title:original==nil ? theme.label:"主题设置",subtitle:original==nil ? theme.explanation:"修改名称与默认配色，保留现有数据和布局。")
                 preview
                 VStack(alignment:.leading,spacing:8){
                     Text("组件名称").font(.headline)
                     TextField("输入你的组件名称",text:$name).textFieldStyle(.roundedBorder)
                     Text("名称只用于组件库和组件选择，不替换画面上的数据文字。").font(.caption).foregroundStyle(.secondary)
                 }.hostPanel()
-                animalPicker
+                VStack(alignment:.leading,spacing:8){
+                    Text("AI 角色").font(.headline)
+                    Text("在组件的「外观与颜色」中选择角色；只有通过验收、实际导入的原作者 2D 资源才会显示。未导入时仍可使用计时、收入和其他数据功能。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }.hostPanel()
                 palettePicker
                 VStack(alignment:.leading,spacing:8){
                     Label("数据与班表",systemImage:theme.icon).font(.headline)
@@ -2312,8 +2253,7 @@ private struct CuratedPetWizard:View{
                 if let message{ErrorBanner(message:message,dismiss:{self.message=nil})}
             }.padding(18)
         }
-        .hostPageBackground()
-        .navigationTitle("设置主题").navigationBarTitleDisplayMode(.inline)
+        .hostPageBackground().navigationTitle("设置主题").navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge:.bottom){
             Button(action:create){Label(original==nil ? "创建并设置数据":"保存主题设置",systemImage:"checkmark").frame(maxWidth:.infinity)}
                 .buttonStyle(.glassProminent).controlSize(.large)
@@ -2321,8 +2261,7 @@ private struct CuratedPetWizard:View{
                 .padding(.horizontal,18).padding(.vertical,8).background(.regularMaterial)
         }
         .hostCommitInteraction(store.isCommitting)
-        .task(id:key){
-            // Publish only from the exact currently selected options.
+        .task(id:palette){
             do{plan=try build(original?.name ?? theme.label).1;message=nil}
             catch{plan=nil;message=error.localizedDescription}
         }
@@ -2346,7 +2285,7 @@ private struct AddPackageSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment:.leading,spacing:20) {
-                    HostPageTitle(title:"精品主题",subtitle:"选一位桌面伙伴，或从空白记录开始使用日常工具。")
+                    HostPageTitle(title:"精品主题",subtitle:"选择计时与收入主题，在组件外观中选择 AI 角色，或添加其他日常工具。")
                     LazyVGrid(columns:[GridItem(.flexible(),spacing:12),GridItem(.flexible(),spacing:12)],alignment:.center,spacing:12){
                         ForEach(CuratedPetTheme.allCases){theme in
                             NavigationLink{
@@ -2356,8 +2295,21 @@ private struct AddPackageSheet: View {
                             }.buttonStyle(.plain)
                         }
                     }
-                    Label("14 种动物 · 3 种画风 · 本机渲染",systemImage:"pawprint")
-                        .font(.caption).foregroundStyle(.secondary)
+                    VStack(alignment:.leading,spacing:8){
+                        Text("AI 角色库").font(.title3.weight(.semibold))
+                        Text("原作者 2D 素材需通过验收后导入。此处不显示虚构角色或旧动物替代图。")
+                            .font(.caption).foregroundStyle(.secondary)
+                        LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:8){
+                            ForEach(AICompanionAppCatalog.characters,id:\.id){character in
+                                VStack(alignment:.leading,spacing:3){
+                                    Text(character.title).font(.subheadline.weight(.medium))
+                                    Text(AICompanionAppCatalog.readiness(character)).font(.caption2).foregroundStyle(.secondary)
+                                }.frame(maxWidth:.infinity,alignment:.leading).padding(10)
+                                    .background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:12))
+                                    .accessibilityElement(children:.combine)
+                            }
+                        }
+                    }.hostPanel()
                     VStack(alignment:.leading,spacing:8){
                         Text("日常工具").font(.title3.weight(.semibold))
                         Text("从空白记录开始，添加后即可使用。").font(.caption).foregroundStyle(.secondary)
@@ -2457,7 +2409,7 @@ private struct ImportReviewSheet: View {
                         LabeledContent("包格式",value:"WPACK / JSON \(package.schemaVersion)")
                         LabeledContent("版本",value:String(package.version))
                         LabeledContent("参数定义",value:"\(package.parameters.count) 项")
-                        LabeledContent("渲染类型",value:package.template.kind == .composition ? "模块组合" : (package.template.kind == .metric ? "图文卡片" : "原生雨窗"))
+                        LabeledContent("渲染类型",value:package.template.kind == .composition ? "模块组合" : (package.template.kind == .aiWeather ? "AI 天气场景" : (package.template.kind == .metric ? "图文卡片" : "原生雨窗")))
                         let images=(package.template.composition?.modules.compactMap(\.image) ?? []) + (package.poster.map{[$0]} ?? [])
                         LabeledContent("单帧素材",value:images.isEmpty ? "无":"\(images.count) 张 · \(images.reduce(0){$0+$1.count}) B")
                     }.hostPanel()
@@ -3409,12 +3361,12 @@ private struct InstanceDetailPage:View{
                         if let message{ErrorBanner(message:message,dismiss:{self.message=nil})}
                         if let practical=PracticalTheme.match(p){PracticalControlPanel(store:store,theme:practical,instanceID:instanceID)}
                         VStack(alignment:.leading,spacing:10){
-                            Button{appearanceOpen=true}label:{SettingRow(icon:"paintpalette",title:"外观与颜色",detail:"添加材质引导、普通背景、动物、动画")}.buttonStyle(AppEditorPressStyle())
-                            if p.template.composition?.layout == .petScene{
+                            Button{appearanceOpen=true}label:{SettingRow(icon:"paintpalette",title:"外观与颜色",detail:"添加材质引导、普通背景、AI 角色、动画")}.buttonStyle(AppEditorPressStyle())
+                            if p.template.composition?.layout == .petScene || p.template.composition?.layout == .aiScene{
                                 Divider()
-                                Button{themeOpen=true}label:{SettingRow(icon:"pawprint.fill",title:"主题设置",detail:"更换动物、画风及配色")}.buttonStyle(AppEditorPressStyle())
+                                Button{themeOpen=true}label:{SettingRow(icon:"paintpalette",title:"主题设置",detail:"名称及默认配色")}.buttonStyle(AppEditorPressStyle())
                             }
-                            if p.template.kind == .rainWindow || NativePetSpecies.legacyPoster(p.poster) == .otter || store.weatherStation(for:instanceID) != nil{
+                            if p.template.kind == .rainWindow || p.template.kind == .aiWeather || NativePetSpecies.legacyPoster(p.poster) == .otter || store.weatherStation(for:instanceID) != nil{
                                 Divider()
                                 Button{weatherOpen=true}label:{SettingRow(icon:"cloud.sun.rain",title:"真实天气",detail:store.weatherStation(for:instanceID)?.city ?? "手动选择中央气象台城市")}.buttonStyle(AppEditorPressStyle())
                             }
@@ -3755,7 +3707,7 @@ private struct ComponentAppearanceSheet:View{
     @State private var previewMaterial:DesktopMaterial = .ordinary
     @State private var previewSize:AppEditorPreviewSize
     @State private var sheetDetent:PresentationDetent = .large
-    private enum OpenSelector {case animal,motion}
+    private enum OpenSelector {case character,motion}
     @State private var selector:OpenSelector?
     init(store:HostStore,instanceID:UUID,onSaved:(()->Void)?=nil){
         self.store=store;self.instanceID=instanceID;self.onSaved=onSaved
@@ -3764,11 +3716,6 @@ private struct ComponentAppearanceSheet:View{
         _previewSize=State(initialValue:package.map(isWidePackage)==true ? .medium:.small)
     }
     private var package:ComponentPackage?{store.instances.first(where:{$0.id==instanceID}).flatMap{store.package(for:$0.packageID)}}
-    private var originalFinish:AnimalFinish?{
-        guard let package else{return nil}
-        if let art=package.template.composition?.modules.compactMap({NativeCompanionCatalog.identify($0.image)}).first{return art.finish}
-        return NativePetSpecies.legacyPoster(package.poster) == nil ? nil:.plush
-    }
     private var draftPreviewPlan:RenderPlan?{
         guard var p=store.renderPlan(for:instanceID,applyingSavedBackground:false) else{return nil}
         var draft=value
@@ -3785,7 +3732,7 @@ private struct ComponentAppearanceSheet:View{
         if !PersonalGlassDeployment.isThreeKindBuild,value.material == .system{
             return "普通底色按 App 明暗外观示意 · iOS 主屏着色由系统控制"
         }
-        return "App 草稿 · 动画以桌面支持为准"
+        return "App 草稿 · "+value.character.title+" · "+AICompanionAppCatalog.readiness(value.character)
     }
     private func show(_ next:OpenSelector){
         AppMotion.feedback(reduced)
@@ -3799,38 +3746,32 @@ private struct ComponentAppearanceSheet:View{
             }.frame(minHeight:44).contentShape(Rectangle())
         }.buttonStyle(AppEditorPressStyle())
             .accessibilityLabel(title+"、"+current)
-            .accessibilityIdentifier(type == .animal ? "appearance.animals":"appearance.motions")
+            .accessibilityIdentifier(type == .character ? "appearance.characters":"appearance.motions")
             .accessibilityHint("展开选择，下方选项即时更新上方草稿预览")
     }
-    private func pickAnimal(_ option:ComponentAnimalPreference){
-        guard value.animal != option else{return}
-        value.animal=option;AppMotion.feedback(reduced)
+    private func pickCharacter(_ option:AICompanionCharacter){
+        guard value.character != option || !value.hasExplicitAICharacter else{return}
+        value.character=option;AppMotion.feedback(reduced)
     }
     private func pickMotion(_ option:ComponentMotionPreference){
         guard value.motion != option else{return}
         value.motion=option;AppMotion.feedback(reduced)
     }
-    @ViewBuilder private func animalTile(_ option:ComponentAnimalPreference)->some View{
-        let active=value.animal==option
-        Button{pickAnimal(option)}label:{
-            VStack(spacing:4){
-                if let finish=originalFinish,let species=option.species,
-                   let animal=WorkshopAnimal(rawValue:species.rawValue.capitalized),let image=CuratedPetArt.image(animal,finish:finish){
-                    Image(uiImage:image).interpolation(finish == .pixel ? .none:.medium)
-                        .resizable().scaledToFit().frame(height:45)
-                }else{
-                    Image(systemName:option == .inherit ? "arrow.uturn.backward.circle":"pawprint")
-                        .font(.title2).foregroundStyle(.secondary).frame(height:45)
-                }
-                Text(option.title).font(.caption2.weight(active ? .semibold:.regular)).lineLimit(2)
-                    .foregroundStyle(.primary).multilineTextAlignment(.center)
-            }.frame(maxWidth:.infinity,minHeight:68).padding(.vertical,4)
+    @ViewBuilder private func characterTile(_ option:AICompanionCharacter)->some View{
+        let active=value.character==option
+        Button{pickCharacter(option)}label:{
+            VStack(spacing:5){
+                Text(option.title).font(.subheadline.weight(active ? .semibold:.regular))
+                    .foregroundStyle(.primary).multilineTextAlignment(.center).lineLimit(2)
+                Text(AICompanionAppCatalog.readiness(option)).font(.caption2)
+                    .foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }.frame(maxWidth:.infinity,minHeight:64).padding(.vertical,4)
                 .background(active ? hostAccent.opacity(0.11):Color(uiColor:.tertiarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:13))
                 .overlay{RoundedRectangle(cornerRadius:13).strokeBorder(active ? hostAccent.opacity(0.8):Color.clear,lineWidth:1.3)}
                 .overlay(alignment:.topTrailing){if active{Image(systemName:"checkmark.circle.fill").font(.caption2).foregroundStyle(hostAccent).padding(4)}}
                 .contentShape(Rectangle())
         }.buttonStyle(AppEditorPressStyle()).animation(AppMotion.selection(reduced),value:active)
-            .accessibilityLabel(option.title).accessibilityIdentifier("appearance.animal."+option.rawValue)
+            .accessibilityLabel(option.title+"、"+AICompanionAppCatalog.readiness(option)).accessibilityIdentifier("appearance.character."+option.id)
             .accessibilityAddTraits(active ? .isSelected:[])
     }
     @ViewBuilder private func motionTile(_ option:ComponentMotionPreference)->some View{
@@ -3919,21 +3860,26 @@ private struct ComponentAppearanceSheet:View{
                             Text(PersonalGlassDeployment.isThreeKindBuild ? "普通入口保存后自动收到该颜色；两种玻璃忽略普通底色。":"仅用于全彩普通背景。系统清透/着色由 iOS 控制。").font(.caption).foregroundStyle(.secondary)
                         }
                         Section("伙伴外观"){
-                            selectorRow("动物",current:value.animal.title,type:.animal)
-                            if selector == .animal{
-                                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:4),spacing:7){
-                                    ForEach(ComponentAnimalPreference.allCases){animalTile($0)}
+                            selectorRow("AI 角色",current:value.character.title,type:.character)
+                            if selector == .character{
+                                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:2),spacing:7){
+                                    ForEach(AICompanionAppCatalog.characters,id:\.id){characterTile($0)}
                                 }.padding(.vertical,4).transition(reduced ? .identity:.opacity)
-                                Text(originalFinish.map{"沿用原组件的"+$0.label+"画风，只替换已识别的内置伙伴。"} ?? "当前组件没有已识别的内置伙伴素材；选择不会覆盖自定义图像。")
+                                Text("角色选择会保存；未导入的场景不会借用旧动物或其他角色素材。现有自定义图像与数据保留。")
                                     .font(.caption).foregroundStyle(.secondary)
+                                ForEach(AICompanionAppCatalog.scenes,id:\.self){scene in
+                                    HStack{Text(scene.title).font(.caption);Spacer()
+                                        Text(AICompanionAssetCatalog.status(character:value.character,scene:scene).title)
+                                            .font(.caption).foregroundStyle(.secondary)}
+                                }
                             }
                             selectorRow("动画",current:value.motion.title,type:.motion)
                             if selector == .motion{
                                 LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:7),count:2),spacing:7){
-                                    ForEach(ComponentMotionPreference.allCases){motionTile($0)}
+                                    ForEach([ComponentMotionPreference.automatic,.still,.workPreview,.gamingPreview]){motionTile($0)}
                                 }.padding(.vertical,4).transition(reduced ? .identity:.opacity)
                             }
-                            Text("仅毛绒风的已验收场景播放对应动作；其他风格及未适配场景保持静态。通用注意/探察和动作预览不代表实际业务状态。").font(.caption).foregroundStyle(.secondary)
+                            Text("仅播放所选 AI 角色已验收的真实对应场景。素材待导入时不播放其他角色或旧动物动作；工资、班表及天气数据不受影响。").font(.caption).foregroundStyle(.secondary)
                         }
                         if let issue{Section{Label(issue,systemImage:"exclamationmark.triangle").foregroundStyle(.orange).accessibilityIdentifier("appearance.error")}}
                     }.scrollDismissesKeyboard(.interactively)

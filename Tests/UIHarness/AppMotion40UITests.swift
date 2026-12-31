@@ -49,31 +49,31 @@ final class AppMotion40UITests:XCTestCase {
     }
     func testActualNavigationAndTabContinuity() throws {
         app.launch()
-        focus("小猪存钱罐",1);snapshot("small-pig")
-        let square=exact("小猪存钱罐").frame
-        open("小猪存钱罐",card:true);focus("小猪存钱罐",1)
-        drag(true);focus("小企鹅回家",2);snapshot("small-penguin")
-        open("小企鹅回家",card:false);focus("小企鹅回家",2)
-        drag(true);focus("水獭天气日记",3);snapshot("wide-otter")
-        let wide=exact("水獭天气日记").frame
+        focus("GPT 龙娘 · 今日工资",1);snapshot("small-pig")
+        let square=exact("GPT 龙娘 · 今日工资").frame
+        open("GPT 龙娘 · 今日工资",card:true);focus("GPT 龙娘 · 今日工资",1)
+        drag(true);focus("GPT 龙娘 · 下班倒计时",2);snapshot("small-penguin")
+        open("GPT 龙娘 · 下班倒计时",card:false);focus("GPT 龙娘 · 下班倒计时",2)
+        drag(true);focus("GPT 龙娘 · 天气",3);snapshot("wide-otter")
+        let wide=exact("GPT 龙娘 · 天气").frame
         XCTAssertEqual(square.height,wide.height,accuracy:2)
         XCTAssertEqual(wide.width/square.width,338.0/158.0,accuracy:0.035)
-        open("水獭天气日记",card:true);focus("水獭天气日记",3)
+        open("GPT 龙娘 · 天气",card:true);focus("GPT 龙娘 · 天气",3)
         let settings=tab("设置"),parameters=tab("参数"),library=tab("组件")
         XCTAssertTrue(settings.waitForExistence(timeout:5));settings.tap();snapshot("tab-settings")
         XCTAssertTrue(parameters.waitForExistence(timeout:5));parameters.tap();snapshot("tab-parameters")
         XCTAssertTrue(library.waitForExistence(timeout:5));library.tap()
-        focus("水獭天气日记",3);snapshot("tab-return-same-object")
+        focus("GPT 龙娘 · 天气",3);snapshot("tab-return-same-object")
         XCTAssertFalse(app.segmentedControls["library.sections"].exists)
         XCTAssertFalse(app.staticTexts["待桌面接收"].exists)
         XCTAssertFalse(app.staticTexts["共享参数设置"].exists)
     }
 
     func testActualGridArtworkNavigation() throws {
-        app.launch();focus("小猪存钱罐",1)
+        app.launch();focus("GPT 龙娘 · 今日工资",1)
         let mode=app.buttons["library.viewMode"]
         XCTAssertTrue(mode.waitForExistence(timeout:8));mode.tap()
-        for name in ["小猪存钱罐","小企鹅回家","水獭天气日记"] {
+        for name in ["GPT 龙娘 · 今日工资","GPT 龙娘 · 下班倒计时","GPT 龙娘 · 天气"] {
             let card=exact(name)
             for _ in 0..<5 where !card.isHittable {app.swipeUp()}
             XCTAssertTrue(card.waitForExistence(timeout:8) && card.isHittable)
@@ -89,6 +89,6 @@ final class AppMotion40UITests:XCTestCase {
         XCTAssertTrue(mode.waitForExistence(timeout:8));mode.tap()
         // Grid now preserves the last actually opened component rather than
         // forcing the first card when switching back to the deck.
-        focus("水獭天气日记",3)
+        focus("GPT 龙娘 · 天气",3)
     }
 }

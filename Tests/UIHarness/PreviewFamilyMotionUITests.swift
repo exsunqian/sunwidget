@@ -4,7 +4,7 @@ import XCTest
 /// component identity, package declarations or the desktop widget family.
 final class PreviewFamilyMotionUITests:XCTestCase {
     private let app=XCUIApplication(bundleIdentifier:"com.example.sunwidget.uiqa.20261226")
-    private let pig="小猪存钱罐"
+    private let pig="GPT 龙娘 · 今日工资"
     override func setUp(){super.setUp();continueAfterFailure=false}
     private func card(_ name:String)->XCUIElement {
         app.buttons.matching(NSPredicate(format:"label == %@",name)).firstMatch

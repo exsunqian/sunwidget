@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Owner-local 2D AI companion foundation
+
+- Replace the stock animal selector with ten AI-role identifiers, work/gaming and other separately approved scene packs, while retaining workday calculations, desktop identity, legacy saved settings and materials. Add local pack validation and import without bundling unapproved character art. See [AI companion local assets](docs/AI-COMPANION-2D.md). Native iOS build/device and final animation acceptance remain separate.
+
 ## Unreleased · Personal formal three-material deployment
 
 - Added a local opt-in formal build path for ordinary, native transparent and native refractive widget kinds, preserving all prior signed identities and the original ordinary kind. Build/ABI/readback validation fails closed. The public default Debug and Release still compile out the private descriptor bridge. See [local build and acceptance](docs/PERSONAL-FORMAL-GLASS.md).

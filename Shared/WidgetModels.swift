@@ -89,7 +89,7 @@ struct BindingSpec:Codable,Equatable,Sendable {
     var fallback:ParameterValue
 }
 enum SceneKind:String,Codable,CaseIterable,Identifiable,Sendable {
-    case rainWindow,metric,composition
+    case rainWindow,metric,composition,aiWeather
     var id:String{rawValue}
 }
 struct RenderTemplate:Codable,Equatable,Sendable {
@@ -288,21 +288,235 @@ enum ComponentAnimalPreference:String,Codable,CaseIterable,Identifiable,Sendable
     var species:NativePetSpecies?{NativePetSpecies(rawValue:rawValue)}
 }
 enum ComponentMotionPreference:String,Codable,CaseIterable,Identifiable,Sendable {
-    case automatic,still,preview,attentionPreview
+    // The two legacy preview values remain decodable, but are not new role scenes.
+    case automatic,still,preview,attentionPreview,workPreview,gamingPreview
     var id:String{rawValue}
-    var title:String{switch self{case .automatic:return "自动";case .still:return "静态";case .preview:return "动作预览";case .attentionPreview:return "通用·注意/探察预览"}}
+    var title:String{
+        switch self{
+        case .automatic:return "自动"
+        case .still:return "静态"
+        case .workPreview:return "上班动作预览"
+        case .gamingPreview:return "下班打游戏预览"
+        case .preview,.attentionPreview:return "旧动作预览（兼容）"
+        }
+    }
     var motion:DesktopPetMotion{DesktopPetMotion(rawValue:rawValue) ?? .automatic}
+}
+
+enum AICompanionCharacter:String,Codable,CaseIterable,Identifiable,Sendable {
+    case gptDragon,claudeLady,grok,deepseekFish,gemini,glm,qwen,kimi,minimax,doubao
+    var id:String{rawValue}
+    var title:String{
+        switch self {
+        case .gptDragon:return "GPT 龙娘"
+        case .claudeLady:return "Claude 大小姐"
+        case .grok:return "Grok"
+        case .deepseekFish:return "DeepSeek 金鱼"
+        case .gemini:return "Gemini"
+        case .glm:return "GLM"
+        case .qwen:return "千问"
+        case .kimi:return "Kimi"
+        case .minimax:return "MiniMax"
+        case .doubao:return "豆包"
+        }
+    }
+}
+
+enum AICompanionScene:String,Codable,CaseIterable,Identifiable,Sendable {
+    case work,gaming,rest,sleep,rain,idle
+    var id:String{rawValue}
+    var title:String{
+        switch self{
+        case .work:return "上班"
+        case .gaming:return "下班打游戏"
+        case .rest:return "休息"
+        case .sleep:return "睡觉"
+        case .rain:return "雨天"
+        case .idle:return "日常待机"
+        }
+    }
+    /// The actual work schedule, never an illustration/old animal name or widget text.
+    /// Unknown configuration does not invent work or leisure activity.
+    static func automatic(phase:WorkPhase?,weather:WeatherScene?=nil)->Self {
+        switch phase {
+        case .working:return .work
+        case .afterWork,.dayOff:return .gaming
+        case .onBreak:return .rest
+        case .beforeWork:return .idle
+        case .unknown,.none:return weather == .rain ? .rain:.idle
+        }
+    }
+    static func selected(phase:WorkPhase?,weather:WeatherScene?=nil,motion:DesktopPetMotion)->Self {
+        switch motion{
+        case .workPreview:return .work
+        case .gamingPreview:return .gaming
+        case .attentionPreview:return .idle
+        case .automatic,.still,.preview:return automatic(phase:phase,weather:weather)
+        }
+    }
 }
 struct ComponentAppearance:Codable,Equatable,Sendable {
     var background:String?=nil
     var material:ComponentMaterialPreference = .ordinary
+    // Retain the legacy key/values for saved plans, backups and existing desktop configurations.
+    // New artwork never uses this to substitute an animal.
     var animal:ComponentAnimalPreference = .inherit
     var motion:ComponentMotionPreference = .automatic
+    private var selectedCharacter:AICompanionCharacter?=nil
+    var character:AICompanionCharacter {
+        get{selectedCharacter ?? .gptDragon}
+        set{selectedCharacter=newValue}
+    }
+    var hasExplicitAICharacter:Bool{selectedCharacter != nil}
+    init(background:String?=nil,material:ComponentMaterialPreference = .ordinary,
+         animal:ComponentAnimalPreference = .inherit,motion:ComponentMotionPreference = .automatic,
+         character:AICompanionCharacter?=nil) {
+        self.background=background;self.material=material;self.animal=animal;self.motion=motion
+        self.selectedCharacter=character
+    }
+    private enum CodingKeys:String,CodingKey{case background,material,animal,motion,character}
+    init(from decoder:Decoder)throws{
+        let c=try decoder.container(keyedBy:CodingKeys.self)
+        background=try c.decodeIfPresent(String.self,forKey:.background)
+        material=try c.decodeIfPresent(ComponentMaterialPreference.self,forKey:.material) ?? .ordinary
+        animal=try c.decodeIfPresent(ComponentAnimalPreference.self,forKey:.animal) ?? .inherit
+        motion=try c.decodeIfPresent(ComponentMotionPreference.self,forKey:.motion) ?? .automatic
+        // Old animal settings become the initial GPT companion for recognized legacy scenes.
+        // Do not mutate or remove user image bytes or force unrelated custom artwork to change.
+        selectedCharacter=try c.decodeIfPresent(AICompanionCharacter.self,forKey:.character)
+    }
+    func encode(to encoder:Encoder)throws{
+        var c=encoder.container(keyedBy:CodingKeys.self)
+        try c.encodeIfPresent(background,forKey:.background);try c.encode(material,forKey:.material)
+        try c.encode(animal,forKey:.animal);try c.encode(motion,forKey:.motion)
+        try c.encodeIfPresent(selectedCharacter,forKey:.character)
+    }
     func validate()throws{
-        if let background,DesktopMaterial.rgb(background) != background{throw HostError.invalid("组件背景颜色")}
+        if let background,DesktopMaterial.rgb(background) != background{throw HostError.invalid("组件背景色")}
     }
 }
 
+/// One rule for host and widget: legacy stock illustrations migrate, but
+/// custom user-supplied art does not get replaced unless the user explicitly
+/// chooses a character. Newly authored AI scenes need no image placeholder.
+enum AICompanionSceneEligibility {
+    static func work(_ c:ResolvedComposition,explicit:Bool)->Bool {
+        if c.layout == .aiScene{return c.modules.count==1 && c.modules[0].kind.isWork}
+        guard c.layout == .petScene,c.modules.count==2,c.modules[0].kind.isWork,c.modules[1].kind == .image else{return false}
+        return explicit || NativeCompanionCatalog.identify(c.modules[1].image) != nil
+    }
+    static func poster(_ p:RenderPlan,explicit:Bool)->Bool{
+        p.kind != .composition && (p.kind == .aiWeather || explicit || NativePetSpecies.legacyPoster(p.poster) != nil || BuiltinCatalog.isFeaturedPackage(p.packageID))
+    }
+}
+
+enum AICompanionAssetStatus:Equatable,Sendable {
+    case unavailable,ready
+    var title:String{self == .ready ? "已导入真实2D素材":"素材待导入"}
+}
+
+/// The render plan only carries a character ID, never external paths or media.
+/// A private pack is installed in a folder copied into both app and widget bundles.
+/// No downloaded artwork or fabricated animation is part of this public source change.
+struct AICompanionAssetManifest:Codable,Equatable,Sendable {
+    struct File:Codable,Equatable,Sendable {let name:String;let sha256:String}
+    struct WidgetFont:Codable,Equatable,Sendable {let file:File;let postScriptName:String}
+    let schemaVersion:Int
+    let character:AICompanionCharacter
+    let scene:AICompanionScene
+    let sourceURL:String
+    let author:String
+    let license:String
+    let authorization:String
+    let fps:Int
+    let poster:File
+    let frames:[File]
+    let widgetFont:WidgetFont?
+}
+struct AICompanionClip:Sendable {
+    let manifest:AICompanionAssetManifest
+    let folder:URL
+    var hasAnimation:Bool{Set(manifest.frames.map(\.sha256)).count>=2}
+    func read(_ file:AICompanionAssetManifest.File,maxBytes:Int=HostLimits.imageBytes)->Data? {
+        guard WidgetCodec.validSHA(file.sha256),file.name == URL(fileURLWithPath:file.name).lastPathComponent,
+              file.name != ".",file.name != "..",!file.name.contains("/") && !file.name.contains("\\") else{return nil}
+        let u=folder.appendingPathComponent(file.name,isDirectory:false)
+        guard let values=try? u.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]),
+              values.isRegularFile==true,values.isSymbolicLink != true,let n=values.fileSize,(1...maxBytes).contains(n),
+              let data=try? Data(contentsOf:u,options:.mappedIfSafe),data.count==n,WidgetCodec.sha256(data)==file.sha256 else{return nil}
+        return data
+    }
+    func frame(at elapsed:TimeInterval)->AICompanionAssetManifest.File? {
+        guard !manifest.frames.isEmpty,(1...24).contains(manifest.fps),elapsed.isFinite,elapsed>=0 else{return nil}
+        let span=Double(manifest.frames.count)/Double(manifest.fps)
+        let t=elapsed.truncatingRemainder(dividingBy:span)
+        return manifest.frames[min(manifest.frames.count-1,Int(t*Double(manifest.fps)))]
+    }
+    var widgetFontURL:URL?{
+        guard let f=manifest.widgetFont else{return nil}
+        return folder.appendingPathComponent(f.file.name,isDirectory:false)
+    }
+}
+enum AICompanionAssetCatalog {
+    private static let lock=NSLock()
+    private static var cache:[String:AICompanionClip]=[:]
+    static func expectedFontName(character:AICompanionCharacter,scene:AICompanionScene)->String {
+        "AICompanion"+character.rawValue+scene.rawValue+"-Regular"
+    }
+    static func clip(character:AICompanionCharacter,scene:AICompanionScene,
+                     root:URL?=nil,bundle:Bundle = .main)->AICompanionClip? {
+        guard let base=root ?? bundle.resourceURL?.appendingPathComponent("AICompanions",isDirectory:true) else{return nil}
+        let folder=base.appendingPathComponent("PrivatePacks",isDirectory:true)
+            .appendingPathComponent(character.rawValue,isDirectory:true).appendingPathComponent(scene.rawValue,isDirectory:true)
+        let key=folder.path
+        if root==nil{lock.lock();let old=cache[key];lock.unlock();if let old{return old}}
+        let manifestURL=folder.appendingPathComponent("manifest.json",isDirectory:false)
+        guard let rv=try? manifestURL.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey]),
+              rv.isRegularFile==true,rv.isSymbolicLink != true,let n=rv.fileSize,(1...65_536).contains(n),
+              let bytes=try? Data(contentsOf:manifestURL),bytes.count==n,
+              let m=try? JSONDecoder().decode(AICompanionAssetManifest.self,from:bytes),
+              m.schemaVersion==1,m.character==character,m.scene==scene,
+              (1...24).contains(m.fps),(2...180).contains(m.frames.count),
+              m.authorization=="owner-local-approved",!m.author.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+              m.author.count<=200,!m.license.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,m.license.count<=500,
+              !["unknown","unverified","pending"].contains(m.license.lowercased()),
+              let url=URL(string:m.sourceURL),url.scheme=="https",url.host?.isEmpty==false,m.sourceURL.count<=1500,
+              m.poster.name=="poster.png",
+              Set(m.frames.map(\.name)).count==m.frames.count,
+              Set(m.frames.map(\.sha256)).count>=2 else{return nil}
+        let clip=AICompanionClip(manifest:m,folder:folder)
+        var total=0,canvas:[Int]?=nil
+        // The complete approved sequence is integrity checked once, not just a poster.
+        for (i,file) in m.frames.enumerated() {
+            guard file.name==String(format:"frame-%04d.png",i) else{return nil}
+        }
+        for file in [m.poster]+m.frames {
+            guard let data=clip.read(file),data.starts(with:[137,80,78,71,13,10,26,10]),
+                  (try? SchemaValidator.image(data)) != nil,
+                  let imageSource=CGImageSourceCreateWithData(data as CFData,nil),
+                  let props=CGImageSourceCopyPropertiesAtIndex(imageSource,0,nil) as? [CFString:Any],
+                  let width=(props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+                  let height=(props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue else{return nil}
+            let shape=[width,height]
+            if let canvas,canvas != shape{return nil};canvas=shape
+            total+=data.count;if total>32*1_048_576{return nil}
+        }
+        if let font=m.widgetFont {
+            guard font.file.name=="widget.ttf",
+                  font.postScriptName==expectedFontName(character:character,scene:scene),
+                  clip.read(font.file,maxBytes:8*1_048_576) != nil else{return nil}
+        }
+        if root==nil{lock.lock();cache[key]=clip;lock.unlock()}
+        return clip
+    }
+    static func status(character:AICompanionCharacter,scene:AICompanionScene)->AICompanionAssetStatus {
+        clip(character:character,scene:scene)==nil ? .unavailable:.ready
+    }
+    static func posterData(character:AICompanionCharacter,scene:AICompanionScene)->Data? {
+        guard let clip=clip(character:character,scene:scene) else{return nil}
+        return clip.read(clip.manifest.poster)
+    }
+}
 
 /// The closed stock illustration catalog used by both the host and extension.
 /// Recognize exact approved bytes, never the component title or an imported
@@ -553,14 +767,21 @@ enum VisualMotionPermission {
 }
 
 enum DesktopPetMotion:String,CaseIterable,Sendable {
-    /// Known legacy scenes follow their existing text; actual curated work
-    /// scenes honor work schedule. Incompatible scenes remain stationary.
-    case automatic,preview,still,attentionPreview
-    var isExplicitPreview:Bool {self == .preview || self == .attentionPreview}
-    var previewLabel:String {self == .attentionPreview ? "通用注意/探察 · 非场景":"动作预览 · 非实时状态"}
+    case automatic,preview,still,attentionPreview,workPreview,gamingPreview
+    var isExplicitPreview:Bool {self != .automatic && self != .still}
+    var previewLabel:String {
+        switch self {
+        case .workPreview:return "上班预览 · 非实时状态"
+        case .gamingPreview:return "打游戏预览 · 非实时状态"
+        case .attentionPreview:return "旧注意动作预览 · 非实时状态"
+        default:return "动作预览 · 非实时状态"
+        }
+    }
+    // Kept for legacy compatibility tests. The new scene renderer never asks
+    // the animal motion library to stand in for an AI character.
     func selectedAction(species:NativePetSpecies?,scene:NativePetAction?,automatic:NativePetAction?) -> NativePetAction? {
         switch self {
-        case .still:return nil
+        case .still,.workPreview,.gamingPreview:return nil
         case .automatic:return automatic
         case .preview:return scene ?? automatic
         case .attentionPreview:return species?.explicitAttentionPreview
@@ -582,10 +803,10 @@ extension RenderPlan {
 // A flat, ordered, bounded layout IR. Each module has a stable UUID and no
 // executable code, file path, URL, remote asset, or recursive child tree.
 enum CompositionLayout:String,Codable,CaseIterable,Identifiable,Sendable {
-    case vertical,horizontal,grid,petScene
+    case vertical,horizontal,grid,petScene,aiScene
     var id:String{rawValue}
     var label:String{
-        switch self{case .vertical:return "纵向";case .horizontal:return "横向（自动换行）";case .grid:return "双列";case .petScene:return "伙伴场景"}
+        switch self{case .vertical:return "纵向";case .horizontal:return "横向（自动换行）";case .grid:return "双列";case .petScene:return "旧伙伴场景";case .aiScene:return "AI 角色场景"}
     }
 }
 enum ModuleScale:String,Codable,CaseIterable,Identifiable,Sendable {
@@ -834,8 +1055,10 @@ enum CompositionValidator {
               (1...12).contains(count),Set(ids).count==count else{throw HostError.invalid("组合模块数量、重复ID、间距或圆角")}
     }
     private static func checkPair(_ layout:CompositionLayout,_ kinds:[ModuleKind])throws{
-        guard layout != .petScene || (kinds.count==2 && kinds[0].isWork && kinds[1] == .image) else{
-            throw HostError.invalid("伙伴场景需要按顺序放置一个班表数据模块和一张本地角色图。需要自由排版时请先切换布局。")
+        if layout == .aiScene {
+            guard kinds.count==1,kinds[0].isWork else{throw HostError.invalid("AI角色场景仅包含一个真实班表数据模块")}
+        }else if layout == .petScene{
+            guard kinds.count==2,kinds[0].isWork,kinds[1] == .image else{throw HostError.invalid("旧伙伴场景需要一个班表模块和一个本地图像")}
         }
     }
     static func spec(_ c:CompositionSpec,definitions:[String:ParameterDefinition])throws{
@@ -953,6 +1176,10 @@ struct CompositionGeometry:Equatable {
             return c.modules.count==2 && c.modules[0].kind.isWork && c.modules[1].kind == .image
                 && PetSceneGeometry.fit(width:width,height:height,nativeMotion:true) != nil
         }
+        if c.layout == .aiScene{
+            return c.modules.count==1 && c.modules[0].kind.isWork
+                && PetSceneGeometry.fit(width:width,height:height,nativeMotion:true) != nil
+        }
         return fit(c,width:max(1,width-2*desktopInset),height:max(1,height-2*desktopInset)) != nil
     }
     static func fit(_ c:ResolvedComposition,width:Double,height:Double)->CompositionGeometry?{
@@ -961,6 +1188,10 @@ struct CompositionGeometry:Equatable {
         let spacing=c.spacing
         let columns:Int
         switch c.layout{
+        case .aiScene:
+            guard c.modules.count==1,c.modules[0].kind.isWork,
+                  let scene=PetSceneGeometry.fit(width:width,height:height) else{return nil}
+            return .init(rows:[[0]],cellWidth:scene.data.width,rowHeights:[scene.data.height])
         case .petScene:
             // Geometry here conveys fit to workbench callers; the renderer uses the
             // same data/art slots directly (they need not be the same width).
@@ -1142,7 +1373,7 @@ enum SchemaValidator {
                 throw HostError.invalid("组合RenderPlan禁止海报、雨帧或循环动画")
             }
             try CompositionValidator.resolved(c)
-        }else if p.kind == .metric {
+        }else if p.kind == .metric || p.kind == .aiWeather {
             guard p.frames.isEmpty,p.composition==nil else{throw HostError.invalid("图文卡不接受雨帧或组合")}
         } else {
             guard p.composition==nil else{throw HostError.invalid("雨窗不接受组合")}
@@ -1325,7 +1556,7 @@ enum WidgetCodec {
         guard !data.isEmpty,data.count<=HostLimits.publicationBytes else{throw HostError.invalid("RenderPlan传输范围")}
         try inspectJSON(data)
         let p=try keys(JSONSerialization.jsonObject(with:data),["schemaVersion","instanceID","packageID","packageVersion","publicationID","revision","createdAt","instanceName","packageName","title","metric","subtitle","footer","accent","background","kind","intensity","animationRequested","frames","poster","composition","appearance","legacyPackageID","weatherStation"])
-        if let appearance=nonNull(p["appearance"]){_=try keys(appearance,["background","material","animal","motion"])}
+        if let appearance=nonNull(p["appearance"]){_=try keys(appearance,["background","material","animal","motion","character"])}
         if let station=nonNull(p["weatherStation"]){_=try keys(station,["code","province","city"])}
         guard let frames=p["frames"] as? [Any] else{throw HostError.invalid("帧数组")}
         for f in frames{
@@ -1367,7 +1598,7 @@ enum WidgetCompiler {
         }
         let t=p.template
         guard let mode=binding(t.intensity).text,["light","medium","heavy"].contains(mode) else{throw HostError.invalid("雨量仅支持light/medium/heavy")}
-        let animation=t.kind != .composition && binding(t.animated).bool==true
+        let animation=t.kind != .composition && t.kind != .aiWeather && binding(t.animated).bool==true
         let count=t.kind == .rainWindow ? ((animation && p.poster==nil) ? 16:1):0
         let plan=RenderPlan(schemaVersion:1,instanceID:i.id,packageID:p.id,packageVersion:p.version,publicationID:publicationID,
                             revision:revision,createdAt:createdAt,instanceName:i.name,packageName:p.name,
@@ -1456,12 +1687,16 @@ struct BuiltinExample:Sendable {
 enum FeaturedComponent:String,CaseIterable,Identifiable{
     case pig,penguin,otter
     var id:Self{self}
-    var title:String{switch self{case .pig:return "小猪存钱罐";case .penguin:return "小企鹅回家";case .otter:return "水獭天气日记"}}
-    var description:String{switch self{case .pig:return "真实工作日收入";case .penguin:return "真实下班倒计时";case .otter:return "中央气象台天气"}}
-    var thumbnail:String{switch self{case .pig:return "PetStillPig";case .penguin:return "PetStillPenguinRest";case .otter:return "PetStillOtterUnknown"}}
+    var title:String{switch self{
+        case .pig:return "GPT 龙娘 · 今日工资"
+        case .penguin:return "GPT 龙娘 · 下班倒计时"
+        case .otter:return "GPT 龙娘 · 天气"
+    }}
+    var description:String{switch self{case .pig:return "真实工资累计";case .penguin:return "真实下班倒计时";case .otter:return "自选城市天气"}}
+    // Only a compatibility lookup name, never used as new AI-role artwork.
+    var thumbnail:String{""}
     var color:String{switch self{case .pig:return "#F5E4EA";case .penguin:return "#E1EBF5";case .otter:return "#294054"}}
 }
-
 enum BuiltinCatalog {
     // Fixed explicit UUIDs, not encoding data, hashes or secrets.
     private static let identities:[(String,UUID,UUID)] = [
@@ -1513,14 +1748,8 @@ enum BuiltinCatalog {
         var p:ComponentPackage
         switch item{
         case .pig,.penguin:
-            let animal=item == .pig ? "Pig":"Penguin",label=item == .pig ? "猪":"企鹅"
             let kind:ModuleKind=item == .pig ? .earnedToday:.offDutyCountdown
             let accent=item == .pig ? "#753F51":"#344A76"
-            let asset=resourceDirectory?.appendingPathComponent("AnimalAssets/Plush/"+animal+".png") ?? bundle.url(forResource:animal,withExtension:"png",subdirectory:"AnimalAssets/Plush")
-            guard let asset else{throw HostError.unavailable("内置伙伴素材暂不可用")}
-            let png=try AtomicFiles.read(asset,maxBytes:HostLimits.imageBytes)
-            guard png.starts(with:[137,80,78,71,13,10,26,10]) else{throw HostError.invalid("内置伙伴素材格式")}
-            try SchemaValidator.image(png)
             let paper=ParameterDefinition(id:"pet.paper",key:"paper",label:"场景底色",type:.color,defaultValue:.hexColor(item.color),allowsGlobal:false,constraint:.init())
             let ink=ParameterDefinition(id:"pet.ink",key:"ink",label:"场景强调色",type:.color,defaultValue:.hexColor(accent),allowsGlobal:false,constraint:.init())
             let empty=BindingSpec(parameterID:nil,fallback:.string(""))
@@ -1528,20 +1757,19 @@ enum BuiltinCatalog {
             // a declaration, and independent copies still have fresh package IDs.
             let prefix=item == .pig ? "B7200000-0000-4000-8000-0000000002":"B7200000-0000-4000-8000-0000000003"
             let work=ModuleSpec(id:UUID(uuidString:prefix+"01")!,kind:kind,scale:.large)
-            let image=ModuleSpec(id:UUID(uuidString:prefix+"02")!,kind:.image,image:png,scale:.large)
-            let template=RenderTemplate(kind:.composition,title:.init(parameterID:nil,fallback:.string(label+"伙伴")),
+            let template=RenderTemplate(kind:.composition,title:.init(parameterID:nil,fallback:.string("GPT 龙娘")),
                 metric:empty,subtitle:empty,footer:empty,accent:.init(parameterID:ink.id,fallback:ink.defaultValue),
                 background:.init(parameterID:paper.id,fallback:paper.defaultValue),intensity:.init(parameterID:nil,fallback:.choice("medium")),
                 animated:.init(parameterID:nil,fallback:.flag(false)),
-                composition:.init(layout:.petScene,spacing:6,appearance:.init(cornerRadius:20),modules:[work,image]))
-            p = .init(schemaVersion:1,id:pid,version:1,name:item.title,summary:label+" · 毛绒 · "+kind.label+"；角色为本机静态插画。",parameters:[paper,ink],template:template)
+                composition:.init(layout:.aiScene,spacing:6,appearance:.init(cornerRadius:20),modules:[work]))
+            p = .init(schemaVersion:1,id:pid,version:1,name:item.title,summary:"真实"+kind.label+" · AI角色素材仅从本机批准的2D资源加载。",parameters:[paper,ink],template:template)
         case .otter:
             guard let source=try examples(resourceDirectory:resourceDirectory,bundle:bundle).first(where:{$0.package.id==pid})
             else{throw HostError.unavailable("本机水獭素材暂不可用")}
-            p=source.package;p.id=pid;p.version=1;p.name=item.title
-            p.summary="中央气象台天气 · 先在此组件手动选择城市，不预设位置或气温。"
+            p=source.package;p.id=pid;p.version=1;p.name=item.title;p.poster=nil;p.template.kind = .aiWeather
+            p.summary="自选城市天气；AI角色素材仅从本机批准的2D资源加载。"
             let values:[String:ParameterValue]=[
-                "scene.title":.string("水獭天气日记"),"scene.metric":.string("未选择城市"),
+                "scene.title":.string("GPT 龙娘 · 天气"),"scene.metric":.string("未选择城市"),
                 "scene.subtitle":.string("请先设置天气"),"scene.footer":.string("天气未配置 · 不联网")
             ]
             for j in p.parameters.indices{

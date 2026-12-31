@@ -19,6 +19,24 @@ import Foundation
         try ok("first-run never sets business data",seeded.privateMonthlyPay==nil && seeded.instanceWorkProfiles==nil && seeded.weatherStations==nil && seeded.sharedWorkProfile==nil)
         try ok("all three are queued for auto publication",seeded.bridgeOutbox==Set(defaults.map{$0.instance.id}))
         try ok("repeated launch no duplicates or overwrite",try disk.load()==seeded)
+        // Real previous stock layout and exact old title at reserved identity.
+        var previousStock=seeded
+        let legacyPig=try Data(contentsOf:assets.appendingPathComponent("AnimalAssets/Plush/Pig.png"))
+        previousStock.packages[0].name="小猪存钱罐";previousStock.instances[0].name="小猪存钱罐"
+        previousStock.packages[0].template.title.fallback = .string("猪伙伴")
+        previousStock.packages[0].template.composition?.layout = .petScene
+        previousStock.packages[0].template.composition?.modules.append(.init(kind:.image,image:legacyPig,scale:.large))
+        previousStock.packages[1].name="我自定义的下班组件";previousStock.instances[1].name="我自定义的下班组件"
+        previousStock.appearances=[defaults[0].instance.id:.init(background:"#345678",animal:.penguin)]
+        previousStock.privateMonthlyPay=[defaults[0].instance.id:"1234.56"]
+        previousStock.bridgeOutbox=[]
+        let stockBefore=previousStock
+        try ok("migrates exact previous stock names",try previousStock.migrateAICompanionLabels())
+        try ok("preserves reserved identity and renamed actual record",previousStock.packages[0].id==stockBefore.packages[0].id && previousStock.instances[0].id==stockBefore.instances[0].id && previousStock.packages[0].name==defaults[0].package.name && previousStock.instances[0].name==defaults[0].package.name)
+        try ok("legacy stock image remains recoverable and private values unchanged",previousStock.packages[0].template.composition?.modules.last?.image==legacyPig && previousStock.appearances==stockBefore.appearances && previousStock.privateMonthlyPay==stockBefore.privateMonthlyPay)
+        try ok("only intended row republished and historical declaration saved",previousStock.bridgeOutbox==[defaults[0].instance.id] && previousStock.versions?[defaults[0].package.id]?.first?.package==stockBefore.packages[0])
+        try ok("custom name and record untouched",previousStock.packages[1]==stockBefore.packages[1] && previousStock.instances[1]==stockBefore.instances[1])
+        try ok("migration idempotent",try !previousStock.migrateAICompanionLabels())
         let catalog=BuiltinCatalog.selectableRecords([])
         try ok("three direct choices, no old sample labels",catalog.count==3 && catalog.allSatisfy{$0.packageName==$0.instanceName && !$0.packageName.contains("示例")})
         let legacy=try BuiltinCatalog.examples(resourceDirectory:assets)
@@ -47,7 +65,7 @@ import Foundation
         try ok("old records exact",old.instances.allSatisfy{s.instance($0.id)==$0})
         try ok("existing personal data preserved and not copied",s.privateMonthlyPay==old.privateMonthlyPay && s.instanceWorkProfiles==old.instanceWorkProfiles && s.appearances==old.appearances && s.weatherStations==old.weatherStations)
         try ok("old selected ID and component name stay exact",s.selected==copyRow.id && s.package(copy.id)?.name==copy.name)
-        try ok("built-in conflicting name distinguished without altering existing user name",s.package(defaults[0].package.id)?.name=="小猪存钱罐 · 内置")
+        try ok("built-in conflicting name distinguished without altering existing user name",s.package(defaults[0].package.id)?.name==defaults[0].package.name+" · 内置")
         try ok("migration idempotent",try upgrade.load()==s)
         let named=BuiltinCatalog.selectableRecords([.init(packageID:defaults[0].package.id,packageName:"我改过的内置猪",instanceID:defaults[0].instance.id,instanceName:"我改过的内置猪")])
         try ok("actual edited names preferred over static fallback",named.count==3 && named.first?.packageName=="我改过的内置猪")
@@ -63,8 +81,7 @@ import Foundation
             try ok("no fabricated pay or weather in the new default",plan.composition?.workReadout==nil && plan.weatherStation==nil)
             if index==2{try ok("replacement default otter not fake observation",plan.metric=="未选择城市" && plan.subtitle=="请先设置天气")}
             else{
-                let species:NativePetSpecies=index==0 ? .pig:.penguin
-                try ok("approved actual work module and plush render",plan.composition?.modules.first?.kind==(index==0 ? .earnedToday:.offDutyCountdown) && NativePetSpecies.curatedImage(plan.composition?.modules.last?.image)==species)
+                try ok("actual work module and AI scene without placeholder",plan.composition?.layout == .aiScene && plan.composition?.modules.map(\.kind)==[index==0 ? .earnedToday:.offDutyCountdown] && plan.composition?.modules.first?.image==nil)
             }
         }
         let pig=defaults[0],otter=defaults[2],pid=pig.package.id,iid=pig.instance.id

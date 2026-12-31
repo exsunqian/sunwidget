@@ -339,7 +339,7 @@ enum WorkshopAssembly {
         var p=original
         if p.template.kind == .composition {
             guard var c=p.template.composition else{throw HostError.invalid("组合缺少布局")}
-            guard c.layout != .petScene else{throw HostError.invalid("伙伴场景保留一个班表模块和一只动物；如需添加其他模块，请先在高级编辑切换纵向或双列布局。")}
+            guard c.layout != .petScene && c.layout != .aiScene else{throw HostError.invalid("精选伙伴场景的工作数据布局固定，AI 角色由外观管理；如需添加其他模块，请先在高级编辑切换纵向或双列布局。")}
             guard c.modules.count<12 else{throw HostError.invalid("最多12个模块；先删除不需要的模块")}
             if c.modules.count==1,c.modules.first?.id==PackageImport.emptyStarterID,c.modules.first?.kind == .space{
                 c.modules=[module]
@@ -422,7 +422,7 @@ enum WorkshopRecipe: String, CaseIterable, Identifiable {
         case .focus:return "手填 · 今日两件事"
         case .event:return "填写目标日期 · 系统计时"
         case .card:return "手填 · 本地联系方式"
-        case .photo:return "内置示例图 · 点图像模块更换本机PNG/JPEG"
+        case .photo:return "从本地文件明确选择 PNG/JPEG，不自动使用示例图"
         case .weather:return "手填 · 不调用天气服务"
         case .workDeparture:return "按自己的班表计算；休息日不会假装还要上班"
         case .workEarnings:return "用本机设置的月薪和本月实际工作日估算，不读取银行记录"

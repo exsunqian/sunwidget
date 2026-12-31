@@ -124,6 +124,12 @@ extension ComponentAnimalPreference:AppEnum{
     static let caseDisplayRepresentations:[Self:DisplayRepresentation]=[
         .inherit:"沿用组件",.rat:"小鼠",.ox:"小牛",.tiger:"老虎",.rabbit:"小兔",.dragon:"小龙",.snake:"小蛇",.horse:"小马",.goat:"小羊",.monkey:"小猴",.rooster:"公鸡",.dog:"小狗",.pig:"小猪",.penguin:"企鹅",.otter:"水獭"]
 }
+extension AICompanionCharacter:AppEnum {
+    static let typeDisplayRepresentation:TypeDisplayRepresentation="AI 角色"
+    static let caseDisplayRepresentations:[Self:DisplayRepresentation]=[
+        .gptDragon:"GPT 龙娘",.claudeLady:"Claude 大小姐",.grok:"Grok",.deepseekFish:"DeepSeek 金鱼",
+        .gemini:"Gemini",.glm:"GLM",.qwen:"千问",.kimi:"Kimi",.minimax:"MiniMax",.doubao:"豆包"]
+}
 enum DesktopMaterialChoice:String,AppEnum{
     case inherit,ordinary,system
     static let typeDisplayRepresentation:TypeDisplayRepresentation="材质"
@@ -142,8 +148,10 @@ enum DesktopColorPreset:String,AppEnum {
     var hex:String?{switch self{case .theme:return nil;case .cream:return "#FFF2DD";case .peach:return "#F5DFE6";case .mist:return "#DBEAF8";case .forest:return "#2A5042";case .midnight:return "#223344"}}
 }
 extension DesktopPetMotion:AppEnum {
-    static var typeDisplayRepresentation:TypeDisplayRepresentation = "动物动画"
-    static var caseDisplayRepresentations:[Self:DisplayRepresentation] = [.automatic:"自动（适用时播放）",.preview:"动作预览（原示例）",.attentionPreview:"通用注意/探察（已适配时）",.still:"静态"]
+    static var typeDisplayRepresentation:TypeDisplayRepresentation = "角色场景动作"
+    static var caseDisplayRepresentations:[Self:DisplayRepresentation] = [
+        .automatic:"自动（按真实班表）",.still:"静态",.workPreview:"上班预览",
+        .gamingPreview:"下班打游戏预览",.preview:"旧动作预览（兼容）",.attentionPreview:"旧注意动作（兼容）"]
 }
 struct HostWidgetConfiguration:WidgetConfigurationIntent {
     static let title:LocalizedStringResource="选择组件"
@@ -153,7 +161,9 @@ struct HostWidgetConfiguration:WidgetConfigurationIntent {
     static let description=IntentDescription("选择一个独立组件。独立透明与折射玻璃仍需验证；普通颜色在App设置。")
     #endif
     @Parameter(title:"组件") var selectedComponent:SingleComponentEntity?
-    @Parameter(title:"动物") var animal:ComponentAnimalPreference?
+    // Retain the old parameter for already placed widgets; hide it from new selections.
+    @Parameter(title:"旧伙伴（兼容）") var animal:ComponentAnimalPreference?
+    @Parameter(title:"AI 角色") var character:AICompanionCharacter?
     @Parameter(title:"材质") var materialChoice:DesktopMaterialChoice?
     // Preserve existing parameter names and types for 0.1.0 widgets.
     @Parameter(title:"组件") var component:HostComponentEntity?
@@ -166,7 +176,7 @@ struct HostWidgetConfiguration:WidgetConfigurationIntent {
     var resolvedDesktopColor:String?{DesktopMaterial.rgb(ordinaryHex) ?? ordinaryPreset?.hex}
     static var parameterSummary:some ParameterSummary {
         Summary("显示 \(\.$selectedComponent)") {
-            \.$animal
+            \.$character
             \.$petMotion
             #if !(DEBUG && (SUNWIDGET_GLASS_CANDIDATE || SUNWIDGET_GLASS_FORMAL))
             \.$materialChoice

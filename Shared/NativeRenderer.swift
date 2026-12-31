@@ -563,6 +563,9 @@ struct WorkshopAlignmentSample:View{
 }
 
 private struct NativeModuleView:View {
+    @Environment(\.desktopPetMotion) private var motion
+    var character:AICompanionCharacter = .gptDragon
+    var mode:RenderMode = .appPreview
     let module:ResolvedModule
     let date:Date
     let foreground:Color
@@ -650,7 +653,9 @@ private struct NativeModuleView:View {
                     .frame(maxWidth:.infinity,alignment:cellAlignment.swiftUI)
             }
         case .image:
-            if let image=module.image.flatMap({PosterCache.thumbnail($0)}){
+            if NativeCompanionCatalog.identify(module.image) != nil{
+                AICompanionSceneView(character:character,scene:AICompanionScene.selected(phase:workReadout?.reading(at:date)?.phase,motion:motion),mode:mode,width:width,height:height,ink:foreground,date:date)
+            }else if let image=module.image.flatMap({PosterCache.thumbnail($0)}){
                 Image(uiImage:image).resizable().widgetAccentedRenderingMode(.desaturated).scaledToFit()
                     .clipShape(RoundedRectangle(cornerRadius:min(9,height/5))).accessibilityLabel("本地图像")
             }else{label("图像不可用")}
@@ -765,6 +770,112 @@ private struct DesktopWeatherKey:EnvironmentKey{static let defaultValue:WeatherR
 extension EnvironmentValues{
     var desktopWeather:WeatherReadout?{get{self[DesktopWeatherKey.self]}set{self[DesktopWeatherKey.self]=newValue}}
 }
+private struct DesktopAICompanionKey:EnvironmentKey{static let defaultValue:AICompanionCharacter?=nil}
+private struct DesktopCompanionFramePreviewKey:EnvironmentKey{static let defaultValue=false}
+extension EnvironmentValues {
+    var desktopAICompanion:AICompanionCharacter?{get{self[DesktopAICompanionKey.self]}set{self[DesktopAICompanionKey.self]=newValue}}
+    var desktopCompanionFramePreview:Bool{get{self[DesktopCompanionFramePreviewKey.self]}set{self[DesktopCompanionFramePreviewKey.self]=newValue}}
+}
+
+// Bundled owner-approved original 2D frame sequences. The same clip ID
+// resolves in the host and extension. No legacy animal, generic artwork,
+// other role, or other scene may be used as a substitute.
+private enum AICompanionImages {
+    private static let cache:NSCache<NSString,UIImage>={
+        let c=NSCache<NSString,UIImage>();c.countLimit=16;c.totalCostLimit=18*1_048_576;return c
+    }()
+    static func image(clip:AICompanionClip,file:AICompanionAssetManifest.File)->UIImage? {
+        let key=file.sha256 as NSString
+        if let old=cache.object(forKey:key){return old}
+        guard let data=clip.read(file),let image=UIImage(data:data),let cg=image.cgImage else{return nil}
+        cache.setObject(image,forKey:key,cost:cg.bytesPerRow*cg.height)
+        return image
+    }
+}
+private enum AICompanionNativeFonts {
+    private static let lock=NSLock()
+    private static var checked:[String:Bool]=[:]
+    static func ready(_ clip:AICompanionClip)->Bool{
+        guard let f=clip.manifest.widgetFont,let url=clip.widgetFontURL else{return false}
+        lock.lock();defer{lock.unlock()}
+        let key=f.file.sha256
+        if let old=checked[key]{return old}
+        // Exactly the same proven, native date-text carrier as the old
+        // renderer, with locally vetted original 2D frames in a color font.
+        // Never register an external arbitrary font or animate an unrelated glyph.
+        _=CTFontManagerRegisterFontsForURL(url as CFURL,.process,nil)
+        let face=CTFontCreateWithName(f.postScriptName as CFString,18,nil)
+        let valid=(CTFontCopyPostScriptName(face) as String)==f.postScriptName &&
+            CTFontGetSymbolicTraits(face).contains(.traitColorGlyphs)
+        checked[key]=valid;return valid
+    }
+}
+private struct AICompanionSceneView:View {
+    let character:AICompanionCharacter,scene:AICompanionScene,mode:RenderMode
+    @Environment(\.desktopCompanionFramePreview) private var hostFramePreview
+    let width:CGFloat,height:CGFloat,ink:Color,date:Date
+    @Environment(\.desktopMaterial) private var material
+    @Environment(\.desktopPetMotion) private var motion
+    @Environment(\.desktopVisualMotionAllowed) private var allowed
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    private var clip:AICompanionClip?{AICompanionAssetCatalog.clip(character:character,scene:scene)}
+    private var playbackAllowed:Bool{
+        VisualMotionPermission.permits(allowed:allowed,available:motion != .still,
+            reduced:reduced,lowPower:ProcessInfo.processInfo.isLowPowerModeEnabled,appPreview:mode == .appPreview || hostFramePreview)
+    }
+    @ViewBuilder private func art(_ image:UIImage)->some View{
+        Image(uiImage:image).renderingMode(.original).resizable()
+            .widgetAccentedRenderingMode(.fullColor).scaledToFit()
+            .frame(width:width,height:height)
+    }
+    private var missing:some View{
+        VStack(spacing:3){
+            Text(character.title).font(.system(size:11,weight:.semibold)).lineLimit(1)
+            Text(scene.title+" · 素材待导入").font(.system(size:9,weight:.regular))
+                .lineLimit(2).multilineTextAlignment(.center)
+        }.foregroundStyle(ink.opacity(0.76))
+        .padding(4).frame(width:width,height:height)
+    }
+    var body:some View {
+        ZStack {
+            if let clip,let poster=AICompanionImages.image(clip:clip,file:clip.manifest.poster){
+                if (mode == .appPreview || hostFramePreview) && playbackAllowed && clip.hasAnimation{
+                    // Preview only, never a background timer in WidgetKit.
+                    TimelineView(.animation(minimumInterval:1/Double(clip.manifest.fps))){context in
+                        let elapsed=max(0,context.date.timeIntervalSince1970)
+                        if let frame=clip.frame(at:elapsed),let im=AICompanionImages.image(clip:clip,file:frame){
+                            art(im)
+                        }else{art(poster)}
+                    }
+                }else if mode == .widget && playbackAllowed && renderingMode == .fullColor,
+                         let font=clip.manifest.widgetFont,AICompanionNativeFonts.ready(clip){
+                    let side=max(1,min(240,min(width,height)))
+                    if material == .refractive {
+                        NativePoseGlyph(fontName:font.postScriptName,start:nativePetAnchor(date),size:side,pigment:.purple,accented:false)
+                            .mask{Color.white}
+                            .frame(width:width,height:height)
+                    }else{
+                        NativePoseGlyph(fontName:font.postScriptName,start:nativePetAnchor(date),size:side,pigment:.primary,accented:true)
+                            .frame(width:width,height:height)
+                    }
+                }else{
+                    // Best honest fallback is the authored poster for this same
+                    // role+scene. A frame sequence is not a guaranteed desktop
+                    // animation until a compatible native glyph is supplied and
+                    // independently device-tested.
+                    art(poster)
+                }
+            }else{
+                missing
+            }
+        }
+        .frame(width:width,height:height).clipped()
+        .accessibilityElement(children:.ignore)
+        .accessibilityLabel(Text(verbatim:character.title+" · "+scene.title+" · "+(clip==nil ? "素材待导入":"已导入2D素材")))
+    }
+}
+
 private struct DesktopPetSelectionKey:EnvironmentKey{
     static let defaultValue:ComponentAnimalPreference = .inherit
 }
@@ -781,6 +892,7 @@ private struct CompositionNativeView:View {
     @Environment(\.desktopCustomSurface) private var customSurface
     @Environment(\.desktopPetMotion) private var petMotion
     @Environment(\.desktopPetSelection) private var petSelection
+    @Environment(\.desktopAICompanion) private var aiCompanion
     @Environment(\.desktopNativeCanvas) private var nativeCanvas
     @Environment(\.desktopArtworkFooterInset) private var footerInset
     private var fullColor:Bool{mode == .appPreview || renderingMode == .fullColor}
@@ -812,26 +924,31 @@ private struct CompositionNativeView:View {
             let inset:CGFloat=mode == .appPreview ? 10:CGFloat(CompositionGeometry.desktopInset)
             let w=max(1,g.size.width-2*inset)
             let h=max(1,g.size.height-2*inset)
-            if composition.layout == .petScene,composition.modules.count==2,
+            if (composition.layout == .petScene || composition.layout == .aiScene),
+               let first=composition.modules.first,first.kind.isWork,
+               (composition.layout == .aiScene ? composition.modules.count==1:composition.modules.count==2),
                let scene=PetSceneGeometry.fit(width:Double(g.size.width),
                     height:Double(max(1,g.size.height-(nativeCanvas ? footerInset:0))),
                     nativeMotion:nativeCanvas){
-                let data=scene.data,art=scene.illustration,work=composition.modules[0],picture=composition.modules[1]
-                let chosen=petSelection.species ?? plan.appearance?.animal.species
-                let artChoice=NativeCompanionCatalog.choice(image:picture.image,requested:chosen)
-                let replacement=NativeCompanionImages.load(artChoice.replacement)
-                let hour=CivilDay.calendar.component(.hour,from:renderedAt)
+                let data=scene.data,art=scene.illustration,work=first
                 let reading=composition.workReadout?.reading(at:renderedAt)
-                // Never fall back to old art but animate a different animal.
-                // Only exact plush imagery supports the original native motions.
-                let known=artChoice.replacement == nil || replacement != nil ? artChoice.motionSpecies:nil
-                let action=known?.stateAction(kind:work.kind,phase:reading?.phase,at:renderedAt,scheduledEnd:reading?.stops)
-                let motionAction=mode == .widget ? petMotion.selectedAction(species:known,scene:known?.explicitScenePreview(kind:work.kind,at:renderedAt,phase:reading?.phase),automatic:action):nil
+                let explicit=aiCompanion != nil || plan.appearance?.hasExplicitAICharacter == true
+                let useAI=AICompanionSceneEligibility.work(composition,explicit:explicit)
+                let role=aiCompanion ?? plan.appearance?.character ?? .gptDragon
+                let state=AICompanionScene.selected(phase:reading?.phase,motion:petMotion)
                 ZStack(alignment:.topLeading){
-                    PetSceneIllustration(module:picture,kind:work.kind,ink:ink(work),night:hour<6 || hour>=19,
-                                         animalLabel:plan.title.isEmpty ? "伙伴插画":plan.title,width:art.width,height:art.height,
-                                         motionAction:motionAction,motionCanvas:g.size,motionAnchor:nativePetAnchor(renderedAt),replacementImage:replacement)
-                        .offset(x:art.x,y:art.y)
+                    if useAI {
+                        AICompanionSceneView(character:role,scene:state,mode:mode,width:art.width,height:art.height,
+                            ink:ink(work),date:renderedAt)
+                            .offset(x:art.x,y:art.y)
+                    }else if let picture=composition.modules.last {
+                        // Unrecognized user illustration remains intact and
+                        // stationary, not silently replaced with another role.
+                        if let bytes=picture.image,let ui=PosterCache.thumbnail(bytes){
+                            Image(uiImage:ui).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFit()
+                                .frame(width:art.width,height:art.height).offset(x:art.x,y:art.y)
+                        }
+                    }
                     WorkdayTile(kind:work.kind,date:renderedAt,readout:composition.workReadout,foreground:foreground,
                                 accent:ink(work),width:data.width,height:data.height,scale:1,petStyle:true,
                                 compactSalary:!scene.wide && g.size.width<=230)
@@ -839,7 +956,10 @@ private struct CompositionNativeView:View {
                         .shadow(color:material == .ordinary ? .clear:.white.opacity(0.70),radius:1)
                         .shadow(color:material == .ordinary ? .clear:.black.opacity(0.42),radius:1)
                         .clipped().offset(x:data.x,y:data.y)
-                    if mode == .widget && petMotion.isExplicitPreview && (motionAction != nil || petMotion == .attentionPreview) { Text(motionAction == nil ? "此动作暂未适配":petMotion.previewLabel).font(.system(size:7)).lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(foreground.opacity(0.68)).position(x:art.x+art.width/2,y:art.y+6) }
+                    if useAI && petMotion.isExplicitPreview {
+                        Text(petMotion.previewLabel).font(.system(size:7)).lineLimit(1).minimumScaleFactor(0.65)
+                            .foregroundStyle(foreground.opacity(0.68)).position(x:art.x+art.width/2,y:art.y+6)
+                    }
                 }.frame(width:g.size.width,height:g.size.height,alignment:.topLeading)
             }else if let metrics=CompositionGeometry.fit(composition,width:Double(w),height:Double(h)){
                 VStack(spacing:CGFloat(composition.spacing)){
@@ -847,7 +967,7 @@ private struct CompositionNativeView:View {
                         let height=CGFloat(metrics.rowHeights[row])
                         HStack(spacing:CGFloat(composition.spacing)){
                             ForEach(metrics.rows[row].map{composition.modules[$0]}){m in
-                                NativeModuleView(module:m,date:renderedAt,foreground:foreground,
+                                NativeModuleView(character:aiCompanion ?? plan.appearance?.character ?? .gptDragon,mode:mode,module:m,date:renderedAt,foreground:foreground,
                                                  accent:ink(m),width:CGFloat(metrics.cellWidth),height:height,workReadout:composition.workReadout)
                                     .frame(width:CGFloat(metrics.cellWidth),height:height)
                                     .clipped()
@@ -883,6 +1003,7 @@ struct NativeRenderView:View {
     @Environment(\.desktopVisualMotionAllowed) private var visualMotionAllowed
     @Environment(\.desktopWeather) private var liveWeather
     @Environment(\.desktopPetSelection) private var petSelection
+    @Environment(\.desktopAICompanion) private var aiCompanion
     private var visibleTitle:String{plan.weatherStation?.city ?? plan.title}
     private var visibleMetric:String{plan.weatherStation == nil ? plan.metric:(liveWeather?.temperatureText(at:renderedAt ?? Date()) ?? "暂无实况")}
     private var visibleSubtitle:String{plan.weatherStation == nil ? plan.subtitle:(liveWeather?.conditionText(at:renderedAt ?? Date()) ?? "暂无有效天气")}
@@ -1093,6 +1214,31 @@ struct NativeRenderView:View {
                     alignment:.topLeading).offset(x:inset,y:textTop)
         }.frame(width:width,height:height,alignment:.topLeading).clipped()
     }
+    private func aiCompanionPosterScene(width:CGFloat,height:CGFloat)->some View{
+        let wide=width>height*1.35
+        let tiny=min(width,height)<170
+        let inset:CGFloat=tiny ? 8:13
+        let footer=max(0,nativeCanvas ? footerInset:0)
+        let textWidth=max(1,wide ? width*0.45-inset:width-2*inset)
+        let header=wide ? 0:min(height*0.43,max(49,tiny ? 56:83))
+        let x=wide ? width*0.46:0
+        let artW=max(1,width-x),artH=max(1,height-header-footer)
+        let role=aiCompanion ?? plan.appearance?.character ?? .gptDragon
+        let when=renderedAt ?? Date()
+        // Legacy editable title/subtitle are not evidence of work status.
+        // Only a valid weather readout supplies a rain scene; otherwise idle.
+        let scene=AICompanionScene.selected(phase:nil,weather:liveWeather?.scene(at:when),motion:petMotion)
+        return ZStack(alignment:.topLeading){
+            if material == .ordinary{ThemeColor.color(plan.background)}else{Color.clear}
+            AICompanionSceneView(character:role,scene:scene,mode:mode,width:artW,height:artH,ink:foreground,date:when)
+                .offset(x:x,y:header)
+            posterText(foreground,accent,metricSize:wide ? 29:22,small:tiny,detail:wide)
+                .shadow(color:material == .ordinary ? .clear:.white.opacity(0.55),radius:1)
+                .shadow(color:material == .ordinary ? .clear:.black.opacity(0.35),radius:1)
+                .frame(width:textWidth,height:wide ? max(1,height-footer-2*inset):max(1,header-inset),
+                       alignment:.topLeading).offset(x:inset,y:inset)
+        }.frame(width:width,height:height,alignment:.topLeading).clipped()
+    }
     private func posterScene(_ image:UIImage,width:CGFloat,height:CGFloat)->some View{
         let wide=width>height*1.35
         let panoramic=image.size.width>image.size.height*1.4
@@ -1171,6 +1317,9 @@ struct NativeRenderView:View {
                 }else{
                     CompositionNativeView(plan:plan,composition:composition,renderedAt:renderedAt ?? Date(),mode:mode)
                 }
+            }else if AICompanionSceneEligibility.poster(plan,explicit:aiCompanion != nil || plan.appearance?.hasExplicitAICharacter == true) {
+                aiCompanionPosterScene(width:max(1,g.size.width),height:max(1,g.size.height))
+                    .clipShape(RoundedRectangle(cornerRadius:mode == .appPreview ? 20:8))
             }else if let bytes=plan.poster,let image=PosterCache.thumbnail(bytes),
                mode == .appPreview || renderingMode == .fullColor || hasAlternativeSurface {
                 if mode == .widget,nativeCanvas,let legacyPet {

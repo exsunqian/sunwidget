@@ -171,11 +171,11 @@ struct ImportChecks {
             switch item{
             case .pig,.penguin:
                 let kind:ModuleKind=item == .pig ? .earnedToday:.offDutyCountdown
-                try check(plan.composition?.layout == .petScene && plan.composition?.modules.first?.kind==kind
-                   && NativePetSpecies.curatedImage(plan.composition?.modules.last?.image)==(item == .pig ? .pig:.penguin),"featured uses real work module and approved pet "+item.title)
+                try check(plan.composition?.layout == .aiScene && plan.composition?.modules.map(\.kind)==[kind]
+                   && plan.composition?.modules.first?.image==nil,"featured uses real work module without animal art "+item.title)
                 try check(plan.composition?.workReadout==nil,"no invented schedule or wage "+item.title)
             case .otter:
-                try check(plan.kind == .metric && NativePetSpecies.legacyPoster(plan.poster) == .otter,"featured uses original weather artwork")
+                try check(plan.kind == .aiWeather && plan.poster==nil && AICompanionSceneEligibility.poster(plan,explicit:false),"featured AI weather without legacy artwork")
                 try check(plan.metric=="未选择城市" && plan.subtitle=="请先设置天气" && !plan.title.contains("示例城市") && !plan.metric.contains("6°"),"weather data is unconfigured, never old sample")
                 try check(NativePetSpecies.otter.legacyAction(title:plan.title,metric:plan.metric,subtitle:plan.subtitle)==nil,"no synthetic rain before city authorization")
             }

@@ -3,6 +3,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 python3 Scripts/check-animal-assets.py
 python3 Scripts/check-native-pet-motion.py
+if python3 -c 'from PIL import Image' >/dev/null 2>&1; then
+    python3 -B Tests/AICompanionPackChecks.py
+else
+    echo "AI companion installer checks NOT RUN: install Pillow in the Python environment."
+fi
 /bin/sh Scripts/check-personal-glass.sh
 python3 -B Tests/FormalGlassIndependentChecks.py
 xcrun swift Scripts/check-native-pet-shaping.swift Resources/NativePetMotion
@@ -11,6 +16,8 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift Shared/WidgetCache.swift Tests/DomainChecks.swift -o "$WORK/domain"
 "$WORK/domain" "$WORK/domain-run"
+xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift Shared/WidgetCache.swift Tests/AICompanionChecks.swift -o "$WORK/ai-companions"
+"$WORK/ai-companions"
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift Shared/WidgetCache.swift App/ProjectBackup.swift Tests/ProjectBackupChecks.swift -o "$WORK/backup"
 "$WORK/backup"
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift Shared/WidgetCache.swift Tests/GlobalParameterChecks.swift -o "$WORK/globals"

@@ -41,9 +41,9 @@ final class AppMotionEditorUITests:XCTestCase {
         XCTAssertTrue(grab("editor.preview.artwork").waitForExistence(timeout:5))
     }
     private func openPig(){
-        let edit=named("编辑小猪存钱罐")
+        let edit=named("编辑GPT 龙娘 · 今日工资")
         XCTAssertTrue(edit.waitForExistence(timeout:10));edit.tap()
-        XCTAssertTrue(app.navigationBars["小猪存钱罐"].waitForExistence(timeout:8))
+        XCTAssertTrue(app.navigationBars["GPT 龙娘 · 今日工资"].waitForExistence(timeout:8))
     }
     private func openAppearance(){
         tap(contains("外观与颜色"));expand("外观与颜色")
@@ -65,21 +65,21 @@ final class AppMotionEditorUITests:XCTestCase {
         for _ in 0..<4 where !field.isHittable{scroll(true)}
         XCTAssertEqual(field.value as? String,hex)
     }
-    private func choosePartner(_ animal:String,motion:String){
-        let a=app.buttons["appearance.animals"]
+    private func choosePartner(_ character:String,motion:String){
+        let a=app.buttons["appearance.characters"]
         tap(a)
-        tap(app.buttons["appearance.animal."+animal])
-        XCTAssertTrue(app.buttons["appearance.animal."+animal].isSelected)
+        tap(app.buttons["appearance.character."+character])
+        XCTAssertTrue(app.buttons["appearance.character."+character].isSelected)
         XCTAssertTrue(grab("editor.preview.artwork").exists)
         let m=app.buttons["appearance.motions"]
         tap(m)
-        for key in ["automatic","still","preview","attentionPreview"]{
+        for key in ["automatic","still","workPreview","gamingPreview"]{
             XCTAssertTrue(app.buttons["appearance.motion."+key].exists,"Missing motion option "+key)
         }
         tap(app.buttons["appearance.motion."+motion])
         XCTAssertTrue(app.buttons["appearance.motion."+motion].isSelected)
         XCTAssertTrue(grab("editor.preview.artwork").exists)
-        shot("editor-partner-"+animal+"-"+motion)
+        shot("editor-partner-"+character+"-"+motion)
     }
     func testAppearanceDraftCancelThenSave(){
         // The clean fixture contains only the three featured components.
@@ -88,33 +88,33 @@ final class AppMotionEditorUITests:XCTestCase {
         let flags=app.switches["自定义背景"]
         XCTAssertTrue(flags.waitForExistence(timeout:5));let oldColorOn=flags.value as? String
         chooseColor("#DBEAF8")
-        choosePartner("penguin",motion:"still")
+        choosePartner("claudeLady",motion:"still")
         app.navigationBars.buttons["取消"].tap()
-        XCTAssertTrue(app.navigationBars["小猪存钱罐"].waitForExistence(timeout:8))
+        XCTAssertTrue(app.navigationBars["GPT 龙娘 · 今日工资"].waitForExistence(timeout:8))
         openAppearance()
         XCTAssertEqual(app.switches["自定义背景"].value as? String,oldColorOn)
-        let a=app.buttons["appearance.animals"],m=app.buttons["appearance.motions"]
+        let a=app.buttons["appearance.characters"],m=app.buttons["appearance.motions"]
         for _ in 0..<6 where !a.isHittable{scroll(true)}
-        XCTAssertTrue(a.label.contains("沿用组件"));XCTAssertTrue(m.label.contains("自动"))
+        XCTAssertTrue(a.label.contains("GPT 龙娘"));XCTAssertTrue(m.label.contains("自动"))
         shot("editor-cancel-restored")
         app.navigationBars.buttons["取消"].tap()
         openAppearance()
-        chooseColor("#2A5042");choosePartner("penguin",motion:"still")
+        chooseColor("#2A5042");choosePartner("claudeLady",motion:"still")
         XCTAssertTrue(app.buttons["appearance.save"].exists)
         app.buttons["appearance.save"].tap()
-        XCTAssertTrue(app.navigationBars["小猪存钱罐"].waitForExistence(timeout:8))
+        XCTAssertTrue(app.navigationBars["GPT 龙娘 · 今日工资"].waitForExistence(timeout:8))
         shot("editor-local-save")
         openAppearance()
         let field=app.textFields["#RRGGBB"]
         for _ in 0..<6 where !field.isHittable{scroll(true)}
         XCTAssertEqual(field.value as? String,"#2A5042")
         for _ in 0..<6 where !a.isHittable{scroll(true)}
-        XCTAssertTrue(a.label.contains("企鹅"));XCTAssertTrue(m.label.contains("静态"))
+        XCTAssertTrue(a.label.contains("Claude 大小姐"));XCTAssertTrue(m.label.contains("静态"))
         shot("editor-reopened-persisted")
         app.navigationBars.buttons["取消"].tap()
         app.navigationBars.buttons.element(boundBy:0).tap()
-        XCTAssertTrue(named("编辑小猪存钱罐").waitForExistence(timeout:8))
-        XCTAssertTrue(named("小猪存钱罐").exists)
+        XCTAssertTrue(named("编辑GPT 龙娘 · 今日工资").waitForExistence(timeout:8))
+        XCTAssertTrue(named("GPT 龙娘 · 今日工资").exists)
     }
 
     // Use a separate clean featured component, not the user's wage,
@@ -123,8 +123,8 @@ final class AppMotionEditorUITests:XCTestCase {
         let mode=app.buttons["library.viewMode"]
         XCTAssertTrue(mode.waitForExistence(timeout:10))
         if mode.label=="网格视图"{mode.tap()}
-        visibleTap(named("小企鹅回家"))
-        XCTAssertTrue(app.navigationBars["小企鹅回家"].waitForExistence(timeout:8))
+        visibleTap(named("GPT 龙娘 · 下班倒计时"))
+        XCTAssertTrue(app.navigationBars["GPT 龙娘 · 下班倒计时"].waitForExistence(timeout:8))
     }
     private func visibleTap(_ element:XCUIElement){
         for _ in 0..<12 where !(element.exists && element.isHittable){
@@ -177,7 +177,7 @@ final class AppMotionEditorUITests:XCTestCase {
         XCTAssertGreaterThan(after,before+0.02,"The actual preview must render the draft scene color; a selected swatch alone is insufficient")
         shot("parameter-paper-live-unsaved")
         app.navigationBars.buttons["取消"].tap()
-        XCTAssertTrue(app.navigationBars["小企鹅回家"].waitForExistence(timeout:8))
+        XCTAssertTrue(app.navigationBars["GPT 龙娘 · 下班倒计时"].waitForExistence(timeout:8))
         openScenePaper()
         XCTAssertEqual(field.value as? String,"#E1EBF5") // fixture's default, not the cancelled draft
         let reverted=try samplePixelShare(artwork.screenshot().image,red:41,green:64,blue:84)
@@ -185,7 +185,7 @@ final class AppMotionEditorUITests:XCTestCase {
         shot("parameter-paper-cancel-reverted")
         visibleTap(named("深海 #294054"))
         visibleTap(app.buttons["parameter.save"])
-        XCTAssertTrue(app.navigationBars["小企鹅回家"].waitForExistence(timeout:8))
+        XCTAssertTrue(app.navigationBars["GPT 龙娘 · 下班倒计时"].waitForExistence(timeout:8))
         shot("parameter-paper-saved-locally")
         openScenePaper()
         XCTAssertEqual(field.value as? String,"#294054")
@@ -222,6 +222,6 @@ final class AppMotionEditorUITests:XCTestCase {
         visibleTap(mode.buttons["可视组装"])
         XCTAssertTrue(art.exists);XCTAssertFalse(save.isEnabled)
         visibleTap(app.navigationBars.buttons["关闭"])
-        XCTAssertTrue(app.navigationBars["小企鹅回家"].waitForExistence(timeout:8))
+        XCTAssertTrue(app.navigationBars["GPT 龙娘 · 下班倒计时"].waitForExistence(timeout:8))
     }
 }

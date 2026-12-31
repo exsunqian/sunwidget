@@ -836,6 +836,53 @@ struct HostState:Codable,Equatable,Sendable {
         if updated.selected==nil{updated.selected=updated.instances.first?.id}
         try updated.validate();self=updated;return true
     }
+    /// Migrate only exact, untouched stock titles on the three reserved identities.
+    /// Old templates, private inputs, explicit overrides, material, user names
+    /// and original image bytes stay recoverable. Re-publish renamed defaults
+    /// via the ordinary validated revision and bridge path.
+    @discardableResult mutating func migrateAICompanionLabels()throws->Bool{
+        guard featuredCatalogVersion==1 else{return false}
+        var updated=self
+        var changed=false
+        for item in FeaturedComponent.allCases {
+            let pid=BuiltinCatalog.featuredPackageID(item),iid=BuiltinCatalog.featuredInstanceID(item)
+            let oldName:String
+            switch item{
+            case .pig:oldName="小猪存钱罐"
+            case .penguin:oldName="小企鹅回家"
+            case .otter:oldName="水獭天气日记"
+            }
+            guard let p=updated.packages.firstIndex(where:{$0.id==pid && $0.version==1 && $0.name==oldName}),
+                  let i=updated.instances.firstIndex(where:{$0.id==iid && $0.packageID==pid && $0.name==oldName && $0.revision<999_999}) else{continue}
+            let original=updated.packages[p]
+            if item == .otter{
+                guard NativePetSpecies.legacyPoster(original.poster) == .otter else{continue}
+            }else{
+                let species:NativePetSpecies=item == .pig ? .pig:.penguin
+                guard original.template.composition?.layout == .petScene,
+                      NativePetSpecies.curatedImage(original.template.composition?.modules.last?.image)==species else{continue}
+            }
+            let next=updated.availableName(item.title,except:pid)
+            updated.packages[p].name=next;updated.packages[p].version=2
+            updated.instances[i].name=next
+            // Change an exact untouched stock heading as well, never a user override.
+            let stockHeading=item == .pig ? "猪伙伴":item == .penguin ? "企鹅伙伴":oldName
+            if original.template.title.fallback == .string(stockHeading){
+                updated.packages[p].template.title.fallback = .string(item == .otter ? item.title:"GPT 龙娘")
+                if let id=original.template.title.parameterID,
+                   let j=updated.packages[p].parameters.firstIndex(where:{$0.id==id && $0.defaultValue == .string(oldName)}){
+                    updated.packages[p].parameters[j].defaultValue = .string(item.title)
+                }
+            }
+            changed=true
+        }
+        guard changed else{return false}
+        try updated.validateRenderableChanges(from:self)
+        try updated.recordVersions(from:self)
+        updated.markBridgeChanges(from:self)
+        self=updated
+        return true
+    }
     mutating func resetFeatured(_ defaults:BuiltinExample)throws{
         guard featuredCatalogVersion==1,BuiltinCatalog.isFeaturedPackage(defaults.package.id),
               let j=packages.firstIndex(where:{$0.id==defaults.package.id}),
@@ -1111,7 +1158,8 @@ struct HostDiskStore:Sendable {
         try state.validate()
         let split=try state.migrateSingleComponents()
         let featured=try state.migrateEditableFeatured(featuredDefaults)
-        if migrated || split || featured {try save(state)}
+        let companionLabels=try state.migrateAICompanionLabels()
+        if migrated || split || featured || companionLabels {try save(state)}
         return .init(state:state,requiresReduction:false)
     }
     struct Prepared {

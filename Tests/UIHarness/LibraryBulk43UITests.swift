@@ -28,14 +28,14 @@ final class LibraryBulk43UITests:XCTestCase{
         waitLabel("bulk.count","已选 0 个")
         // A shallow diagonal from a custom through the row of protected built-ins:
         // selection cannot include the end decoration or the skipped far custom.
-        let protected=card("水獭天气日记")
+        let protected=card("GPT 龙娘 · 天气")
         point(a).press(forDuration:0.05,thenDragTo:point(protected),withVelocity:.slow,thenHoldForDuration:0.06)
         XCTAssertEqual(protected.value as? String,"内置精选，不可选择")
         XCTAssertEqual(c.value as? String,"未选")
         XCTAssertEqual(a.value as? String,"已选")
         app.buttons["bulk.selectAll"].tap();waitLabel("bulk.count","已选 9 个")
         app.buttons["bulk.selectAll"].tap();waitLabel("bulk.count","已选 0 个")
-        card("小猪存钱罐").tap();waitLabel("bulk.count","已选 0 个")
+        card("GPT 龙娘 · 今日工资").tap();waitLabel("bulk.count","已选 0 个")
         card("QA-02").tap();waitLabel("bulk.count","已选 1 个")
         app.buttons["bulk.cancel"].tap()
         XCTAssertTrue(app.buttons["library.manage"].waitForExistence(timeout:6))

@@ -292,8 +292,6 @@ enum WorkshopDraftWrite:HostFileCommand {
         if let cached=cache.object(forKey:key as NSString){return cached}
         let data:Data?
         switch key{
-        case "art:Piggy","art:Penguin","art:Otter":
-            data=(try? PackageImport.loadSample(String(key.dropFirst(4))))?.poster
         case "texture:paper","texture:ink","texture:bloom","texture:linen","texture:ledger":
             data=WorkshopCodec.surface(String(key.dropFirst(8)))
         default:return nil
@@ -346,6 +344,9 @@ enum WorkshopDraftWrite:HostFileCommand {
     @State private var recipeSelection:WorkshopRecipe?
     @State private var pendingRecipe:WorkshopRecipe?
     @State private var samplePhoto:Data?
+    private enum PendingPhotoAction:Equatable {case appendImage,recipe}
+    @State private var pendingPhotoAction:PendingPhotoAction?
+    @State private var choosingLocalPhoto=false
     enum Slot:String,CaseIterable,Identifiable {
         case title="标题",metric="主数值",subtitle="副标题",footer="附注"
         var id:String{rawValue}
@@ -445,7 +446,21 @@ enum WorkshopDraftWrite:HostFileCommand {
                 Button("取消",role:.cancel){approvedSnapshot=nil}
             }message:{Text(cleanupMessage ?? "保存后仍保留当前组件及其独立设置。组件已经设置的参数优先使用。")}
             .sheet(isPresented:$library){assets.presentationDetents([.medium,.large]).presentationDragIndicator(.visible).presentationContentInteraction(.scrolls)}
-            .sheet(isPresented:$moduleLibrary,onDismiss:{if let pendingRecipe{recipeSelection=pendingRecipe;self.pendingRecipe=nil}}){moduleCatalog.presentationDetents([.medium,.large]).presentationDragIndicator(.visible).presentationContentInteraction(.scrolls)}
+            .sheet(isPresented:$moduleLibrary,onDismiss:{
+                if pendingPhotoAction != nil{choosingLocalPhoto=true}
+                else if let pendingRecipe{recipeSelection=pendingRecipe;self.pendingRecipe=nil}
+            }){moduleCatalog.presentationDetents([.medium,.large]).presentationDragIndicator(.visible).presentationContentInteraction(.scrolls)}
+            .fileImporter(isPresented:$choosingLocalPhoto,allowedContentTypes:[.png,.jpeg]){result in
+                let request=pendingPhotoAction;pendingPhotoAction=nil
+                do{
+                    let bytes=try WorkshopLocalPhoto.load(result.get())
+                    if request == .appendImage{
+                        _ = change{p in p=try WorkshopAssembly.appending(.init(kind:.image,image:bytes,scale:.large),to:p)}
+                    }else if request == .recipe{
+                        samplePhoto=bytes;recipeSelection = .photo
+                    }
+                }catch{action="未应用修改："+error.localizedDescription}
+            }
             .sheet(item:$moduleEdit){m in
                 WorkshopModuleEditor(module:m,parameters:package?.parameters ?? []){updated in
                     let applied=change{p in
@@ -458,10 +473,10 @@ enum WorkshopDraftWrite:HostFileCommand {
             }
             .confirmationDialog("使用完整模板？",isPresented:Binding(get:{recipeSelection != nil},set:{if !$0{recipeSelection=nil}}),titleVisibility:.visible){
                 if let recipe=recipeSelection {
-                    Button("替换当前布局"){applyRecipe(recipe);recipeSelection=nil}
+                    Button("替换当前布局"){applyRecipe(recipe);recipeSelection=nil;samplePhoto=nil}
                 }
-                Button("取消",role:.cancel){recipeSelection=nil}
-            }message:{Text("这会替换布局与图形。当前组件及其原有参数设置会保留，但新布局可能不再引用原绑定。可以撤销。模板先使用示例值，之后可手填或绑定现有参数。照片模板是内置示例图，点图像模块即可更换本地图片。")}
+                Button("取消",role:.cancel){recipeSelection=nil;samplePhoto=nil}
+            }message:{Text("这会替换布局与图形。当前组件及其原有参数设置会保留，但新布局可能不再引用原绑定。可以撤销。模板先使用示例值，之后可手填或绑定现有参数。照片模板只使用刚才明确选择的本地图片。")}
             .sheet(item:$field){s in fieldEditor(s)}
             .alert("修改组件名称",isPresented:$editName){
                 TextField("名称",text:$newName)
@@ -528,7 +543,7 @@ enum WorkshopDraftWrite:HostFileCommand {
     private func compositionEditor(_ p:ComponentPackage,_ composition:CompositionSpec)->some View{
         VStack(alignment:.leading,spacing:14){
             HStack{Text("内容模块").font(.headline);Text("\(composition.modules.first?.id == PackageImport.emptyStarterID && composition.modules.count == 1 ? 0 : composition.modules.count)/12").font(.caption).foregroundStyle(.secondary);Spacer();Button{libraryTab=0;openModules()}label:{Label("模块库",systemImage:"square.grid.2x2")}.buttonStyle(.glass)}
-            Text(composition.layout == .petScene ? "精品动物场景锁定两个模块的排版。可更换内容；如需自由调整模块，请先切换下方通用布局。" : "按顺序布局，非自由浮层。点模块编辑；用箭头排序。").font(.caption).foregroundStyle(.secondary)
+            Text(composition.layout == .aiScene ? "AI 伙伴场景仅保留一个真实班表或收入模块；角色资源由外观管理。若需添加其他模块，请先切换下方通用布局。" : composition.layout == .petScene ? "旧精选场景锁定两个模块的排版。若需自由调整模块，请先切换下方通用布局。" : "按顺序布局，非自由浮层。点模块编辑；用箭头排序。").font(.caption).foregroundStyle(.secondary)
             if composition.modules.count==1,composition.modules.first?.id==PackageImport.emptyStarterID{
                 ContentUnavailableView("空白画布",systemImage:"square.dashed",description:Text("从模块库选择需要的内容，或选用完整模板。")).frame(maxHeight:150)
             }else{
@@ -542,9 +557,9 @@ enum WorkshopDraftWrite:HostFileCommand {
                                 Spacer(minLength:1);Image(systemName:"chevron.right").font(.caption2).foregroundStyle(.secondary)
                             }.frame(minHeight:44).contentShape(Rectangle())
                         }.buttonStyle(AppEditorPressStyle()).accessibilityIdentifier("workshop.edit."+m.kind.rawValue+"."+String(i))
-                        Button{reorder(m.id,-1)}label:{Image(systemName:"chevron.up").frame(width:44,height:44)}.disabled(i==0 || composition.layout == .petScene).accessibilityLabel("上移第\(i+1)项")
-                        Button{reorder(m.id,1)}label:{Image(systemName:"chevron.down").frame(width:44,height:44)}.disabled(i==composition.modules.count-1 || composition.layout == .petScene).accessibilityLabel("下移第\(i+1)项")
-                        Button(role:.destructive){_ = change{p in p.template.composition?.modules.removeAll{$0.id==m.id}}}label:{Image(systemName:"trash").frame(width:44,height:44)}.disabled(composition.modules.count<=1 || composition.layout == .petScene).accessibilityLabel("删除第\(i+1)项")
+                        Button{reorder(m.id,-1)}label:{Image(systemName:"chevron.up").frame(width:44,height:44)}.disabled(i==0 || composition.layout == .petScene || composition.layout == .aiScene).accessibilityLabel("上移第\(i+1)项")
+                        Button{reorder(m.id,1)}label:{Image(systemName:"chevron.down").frame(width:44,height:44)}.disabled(i==composition.modules.count-1 || composition.layout == .petScene || composition.layout == .aiScene).accessibilityLabel("下移第\(i+1)项")
+                        Button(role:.destructive){_ = change{p in p.template.composition?.modules.removeAll{$0.id==m.id}}}label:{Image(systemName:"trash").frame(width:44,height:44)}.disabled(composition.modules.count<=1 || composition.layout == .petScene || composition.layout == .aiScene).accessibilityLabel("删除第\(i+1)项")
                     }.buttonStyle(.plain).padding(.horizontal,8)
                     if i<composition.modules.count-1 {Divider().padding(.leading,42)}
                 }
@@ -552,7 +567,8 @@ enum WorkshopDraftWrite:HostFileCommand {
             }
             Text("排列与外观").font(.headline)
             Picker("排列",selection:Binding(get:{composition.layout},set:{v in _ = change{$0.template.composition?.layout=v}})){
-                if composition.layout == .petScene {Text("精品场景").tag(CompositionLayout.petScene)}
+                if composition.layout == .petScene {Text("旧精选").tag(CompositionLayout.petScene)}
+                if composition.layout == .aiScene {Text("AI 场景").tag(CompositionLayout.aiScene)}
                 ForEach([CompositionLayout.vertical,.horizontal,.grid],id:\.rawValue){Text($0.label).tag($0)}
             }.pickerStyle(.segmented)
             Stepper("间距 \(Int(composition.spacing))",value:Binding(get:{composition.spacing},set:{v in _ = change{$0.template.composition?.spacing=v}}),in:2...16,step:1).font(.subheadline)
@@ -581,7 +597,7 @@ enum WorkshopDraftWrite:HostFileCommand {
         _ = change{p in guard var c=p.template.composition,let i=c.modules.firstIndex(where:{$0.id==id}),c.modules.indices.contains(i+offset) else{return};c.modules.swapAt(i,i+offset);p.template.composition=c}
     }
     private func openModules(){
-        if samplePhoto==nil{samplePhoto=(try? PackageImport.loadSample("Penguin"))?.poster}
+        samplePhoto=nil
         catalogQuery="";moduleLibrary=true
     }
     private func applyRecipe(_ recipe:WorkshopRecipe){
@@ -589,9 +605,9 @@ enum WorkshopDraftWrite:HostFileCommand {
         _ = change{p in p=try recipe.applying(to:p,photo:image)}
     }
     private func insertModule(_ kind:ModuleKind){
+        if kind == .image{pendingPhotoAction = .appendImage;moduleLibrary=false;return}
         let applied=change{p in
-            var module=ModuleSpec.example(kind:kind)
-            if kind == .image,let samplePhoto{module.image=samplePhoto}
+            let module=ModuleSpec.example(kind:kind)
             p=try WorkshopAssembly.appending(module,to:p)
         }
         if applied{moduleLibrary=false}
@@ -609,7 +625,7 @@ enum WorkshopDraftWrite:HostFileCommand {
         NavigationStack{
             VStack(spacing:0){selectorPreview;Divider()
             List{
-                Picker("资源类别",selection:$libraryTab){Text("基础模块").tag(0);Text("完整模板").tag(1);Text("动物素材").tag(2)}.pickerStyle(.segmented)
+                Picker("资源类别",selection:$libraryTab){Text("基础模块").tag(0);Text("完整模板").tag(1);Text("AI 角色").tag(2)}.pickerStyle(.segmented)
                 if action.hasPrefix("未应用修改"){Section{Label(action,systemImage:"exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)}}
                 if libraryTab == 0{
                     if package?.template.kind != .composition{Section{Text("插入模块会转为组合布局，保留兼容的文字及本地图片。雨窗动效不能与组合布局叠加，可撤销。").font(.footnote).foregroundStyle(.secondary)}}
@@ -619,14 +635,14 @@ enum WorkshopDraftWrite:HostFileCommand {
                             ForEach(matches,id:\.rawValue){kind in
                                 asset(moduleIcon(kind),kind.label,moduleDescription(kind)){insertModule(kind)}
                                     .accessibilityIdentifier("workshop.add."+kind.rawValue)
-                                    .disabled((package?.template.composition?.modules.count ?? 0)>=12 || problem != nil)
+                                    .disabled((package?.template.composition?.modules.count ?? 0)>=12 || package?.template.composition?.layout == .aiScene || package?.template.composition?.layout == .petScene || problem != nil)
                             }
                         } }
                     }
                     if !ModuleKind.allCases.contains(where:{kind in matchesCatalog([kind.label,moduleDescription(kind),kind.rawValue]) || moduleKindsMatchingSection(kind)}){emptySearch}
                 }else if libraryTab == 2{
-                    AnimalShelfView(query:catalogQuery,converting:package?.template.kind != .composition,
-                                    full:(package?.template.composition?.modules.count ?? 0)>=12){ bytes in
+                    AICompanionShelfView(query:catalogQuery,converting:package?.template.kind != .composition,
+                                    full:(package?.template.composition?.modules.count ?? 0)>=12,locked:package?.template.composition?.layout == .aiScene || package?.template.composition?.layout == .petScene){ bytes in
                         let ok=change{p in p=try WorkshopAssembly.appending(.init(kind:.image,image:bytes,scale:.large),to:p)}
                         if ok{moduleLibrary=false}
                         return ok ? nil : action
@@ -636,10 +652,14 @@ enum WorkshopDraftWrite:HostFileCommand {
                         let matches=WorkshopRecipe.allCases.filter{$0.group==section && matchesCatalog([$0.group,$0.label,$0.detail,$0.rawValue])}
                         if !matches.isEmpty { Section(section){
                             ForEach(matches){recipe in
-                                Button{pendingRecipe=recipe;moduleLibrary=false}label:{
+                                Button{
+                                    if recipe == .photo{pendingPhotoAction = .recipe}
+                                    else{pendingRecipe=recipe}
+                                    moduleLibrary=false
+                                }label:{
                                     HStack(spacing:12){moduleThumbnail(recipe);VStack(alignment:.leading,spacing:3){Text(recipe.label).font(.subheadline.weight(.medium));Text(recipe.detail).font(.caption).foregroundStyle(.secondary)};Spacer();Image(systemName:"plus.circle").foregroundStyle(.teal)}
                                 }.buttonStyle(.plain).accessibilityIdentifier("workshop.recipe."+recipe.rawValue)
-                                .disabled(problem != nil || (recipe == .photo && samplePhoto == nil))
+                                .disabled(problem != nil)
                             }
                         } }
                     }
@@ -715,18 +735,13 @@ enum WorkshopDraftWrite:HostFileCommand {
                     HStack { ForEach(["小雨","中雨","大雨"],id:\.self){ t in Button(t){rain(t=="小雨" ? "light":t=="大雨" ? "heavy":"medium")}.buttonStyle(.glass).controlSize(.small) } }
                     asset("rectangle","静态指标卡","去掉场景图，保留文字和主题"){ _ = change{$0.poster=nil;$0.template.kind = .metric;$0.template.composition=nil;WorkshopCodec.set(&$0,\.animated,.flag(false))} }
                 }
-                Section("可组装动物素材"){
+                Section("可组装 AI 角色素材"){
                     NavigationLink{
-                        AnimalShelfPage(converting:package?.template.kind != .composition,full:(package?.template.composition?.modules.count ?? 0)>=12){bytes in
+                        AICompanionShelfPage(converting:package?.template.kind != .composition,full:(package?.template.composition?.modules.count ?? 0)>=12,locked:package?.template.composition?.layout == .aiScene || package?.template.composition?.layout == .petScene){bytes in
                             let ok=change{p in p=try WorkshopAssembly.appending(.init(kind:.image,image:bytes,scale:.large),to:p)}
                             if ok{library=false};return ok ? nil : action
                         }
-                    }label:{Label("动物素材库",systemImage:"pawprint.fill")}
-                }
-                Section("原有整幅场景插画 · 静态"){
-                    ForEach([["Piggy","存钱小猪","banknote"],["Penguin","回家企鹅","snowflake"],["Otter","水獭日记","cloud.rain"]],id:\.first){item in
-                        asset(item[2],item[1],"替换场景图，不覆盖标题和参数",thumbnail:"art:"+item[0]){let p=try PackageImport.loadSample(item[0]);guard let data=p.poster else{throw HostError.invalid("内置包没有图片")};_ = change{$0.poster=data;$0.template.kind = .metric;$0.template.composition=nil}}
-                    }
+                    }label:{Label("AI 角色素材库",systemImage:"person.crop.rectangle")}
                 }
                 Section("背景纹理 · 离线生成"){
                     ForEach([["paper","纤维纸","doc.plaintext"],["bloom","雾紫渐变","sun.haze"],["ink","墨蓝波纹","water.waves"],["linen","青瓷细织","line.3.horizontal"],["ledger","方眼手账","square.grid.3x3"]],id:\.first){item in
@@ -951,113 +966,100 @@ private func moduleDescription(_ kind:ModuleKind)->String{
     case .countdown:return "设定目标日期 · 系统倒计时"
     }
 }
-/// Grid tiles show the actual downsampled asset. Missing art is never replaced
-/// with another style or an SF Symbol. The originals are loaded only on selection.
-@MainActor private enum AnimalThumbnails{
-    static let cache:NSCache<NSString,UIImage> = {let cache=NSCache<NSString,UIImage>();cache.countLimit=42;cache.totalCostLimit=4*1_048_576;return cache}()
-    static func image(_ animal:WorkshopAnimal,_ style:AnimalFinish)->UIImage?{
-        let key=(style.rawValue+"/"+animal.rawValue) as NSString
+/// Only show catalog roles and scenes. The old animal art remains readable
+/// for backward compatibility but is never used as an AI-character fallback.
+@MainActor private enum AICompanionThumbnails{
+    static let cache:NSCache<NSString,UIImage> = {let cache=NSCache<NSString,UIImage>();cache.countLimit=24;cache.totalCostLimit=4*1_048_576;return cache}()
+    static func image(_ character:AICompanionCharacter,_ scene:AICompanionScene)->UIImage?{
+        guard AICompanionAssetCatalog.status(character:character,scene:scene) == .ready else{return nil}
+        let key=(character.id+"/"+scene.rawValue) as NSString
         if let image=cache.object(forKey:key){return image}
-        guard let url=animal.url(style),let source=CGImageSourceCreateWithURL(url as CFURL,[kCGImageSourceShouldCache:false] as CFDictionary),
-              let cg=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:128,kCGImageSourceShouldCacheImmediately:true] as CFDictionary) else{return nil}
+        guard let bytes=AICompanionAssetCatalog.posterData(character:character,scene:scene),
+              let source=CGImageSourceCreateWithData(bytes as CFData,[kCGImageSourceShouldCache:false] as CFDictionary),
+              let cg=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:128,kCGImageSourceShouldCacheImmediately:true] as CFDictionary) else{return nil}
         let image=UIImage(cgImage:cg);cache.setObject(image,forKey:key,cost:cg.bytesPerRow*cg.height);return image
     }
 }
 
-private struct AnimalShelfPage:View{
+private struct AICompanionShelfPage:View{
     @State private var query=""
     var replacing=false
     let converting:Bool
     let full:Bool
+    var locked=false
     let select:(Data)->String?
     var body:some View{
-        List{AnimalShelfView(query:query,replacing:replacing,converting:converting,full:full,select:select)}
-            .navigationTitle("动物素材").navigationBarTitleDisplayMode(.inline)
-            .searchable(text:$query,prompt:"搜索动物，如：水獭")
+        List{AICompanionShelfView(query:query,replacing:replacing,converting:converting,full:full,locked:locked,select:select)}
+            .navigationTitle("AI 角色素材").navigationBarTitleDisplayMode(.inline)
+            .searchable(text:$query,prompt:"搜索角色，如：GPT、Claude")
     }
 }
-private struct AnimalShelfView:View{
+private struct AICompanionShelfView:View{
     let query:String
     var replacing=false
     let converting:Bool
     let full:Bool
+    var locked=false
     let select:(Data)->String?
-    @State private var style=AnimalFinish.plush
-    @State private var filter:WorkshopAnimal?
-    @State private var pending:WorkshopAnimal?
+    @State private var scene=AICompanionScene.idle
+    @State private var pending:AICompanionCharacter?
     @State private var errorText:String?
 
-    private var visible:[WorkshopAnimal]{
+    private var visible:[AICompanionCharacter]{
         let q=query.trimmingCharacters(in:.whitespacesAndNewlines)
-        return WorkshopAnimal.allCases.filter{animal in
-            (filter == nil || animal==filter) && (q.isEmpty || [animal.label,animal.rawValue,animal.family].contains{$0.localizedCaseInsensitiveContains(q)})
-                && animal.url(style) != nil
+        return AICompanionAppCatalog.characters.filter{character in
+            q.isEmpty || [character.title,character.id].contains{$0.localizedCaseInsensitiveContains(q)}
         }
     }
-    private func apply(_ animal:WorkshopAnimal){
-        do{errorText=select(try animal.imageData(style))}catch{errorText=error.localizedDescription}
+    private func apply(_ character:AICompanionCharacter){
+        guard AICompanionAssetCatalog.status(character:character,scene:scene) == .ready,
+              let bytes=AICompanionAssetCatalog.posterData(character:character,scene:scene) else{
+            errorText="该角色的此场景素材尚未导入或未通过校验。";return
+        }
+        do{try SchemaValidator.image(bytes);errorText=select(bytes)}catch{errorText=error.localizedDescription}
     }
     var body:some View{
         Section{
-            Picker("画风",selection:$style){ForEach(AnimalFinish.allCases){style in Text(style.label).tag(style)}}.pickerStyle(.segmented)
-            Picker("筛选动物",selection:$filter){Text("全部动物").tag(Optional<WorkshopAnimal>.none)
-                ForEach(WorkshopAnimal.allCases){a in Text(a.label).tag(Optional(a))}
-            }.pickerStyle(.menu)
-            .confirmationDialog("转为可组装布局？",isPresented:Binding(get:{pending != nil},set:{if !$0{pending=nil}}),titleVisibility:.visible,presenting:pending){a in
-                Button("转换并添加"+a.label){apply(a);pending=nil}
-                Button("取消",role:.cancel){pending=nil}
-            }message:{_ in Text("会保留可用文字、原海报和参数。雨窗动效不会保留在组合里。转换后会先预览，可以撤销，保存前不改原件。")}
+            Picker("场景",selection:$scene){ForEach(AICompanionAppCatalog.scenes,id:\.self){s in Text(s.title).tag(s)}}
+                .pickerStyle(.menu)
+                .onChange(of:scene){_,_ in pending=nil;errorText=nil}
+                .confirmationDialog("转为可组装布局？",isPresented:Binding(get:{pending != nil},set:{if !$0{pending=nil}}),titleVisibility:.visible,presenting:pending){c in
+                    Button("转换并添加"+c.title){apply(c);pending=nil}
+                    Button("取消",role:.cancel){pending=nil}
+                }message:{_ in Text("会保留可用文字、原海报和参数。雨窗动效不会保留在组合里。转换后会先预览，可以撤销，保存前不改原件。")}
             if let errorText{Label(errorText,systemImage:"exclamationmark.triangle").foregroundStyle(.orange).font(.footnote)}
             if full{Text("组件已满 12 个模块。返回后可编辑现有图片以替换素材，或先移除一个模块。").font(.footnote).foregroundStyle(.secondary)}
+            if locked{Text("当前精选场景的模块数量固定。可在外观中选择 AI 角色，或先切换通用布局再添加独立图像。").font(.footnote).foregroundStyle(.secondary)}
         }footer:{
-            Text(replacing ? "选择后只替换当前图像，点「应用」生效。":"选中的透明 PNG 将作为单独图片加入布局。不同动物可分别选择画风；不使用网络。")
+            Text(replacing ? "只有已验收的真实 2D 画面能替换当前图像，点「应用」生效。":"只有已验收的真实 2D 静帧能作为独立图像模块添加。未导入场景不使用其他角色或旧动物占位；动画由组件的 AI 角色外观管理。")
         }
         if visible.isEmpty{
-            Section{Text("没有匹配的本机素材。换一种画风或清除筛选试试。").font(.footnote).foregroundStyle(.secondary)}
+            Section{Text("没有匹配的角色，请清除搜索试试。").font(.footnote).foregroundStyle(.secondary)}
         }else{
-            ForEach(["十二生肖","极地与河岸"],id:\.self){family in
-                let animals=visible.filter{$0.family==family}
-                if !animals.isEmpty{
-                    Section(family){
-                        LazyVGrid(columns:[GridItem(.adaptive(minimum:80),spacing:10)],spacing:12){
-                            ForEach(animals){a in
-                                if let image=AnimalThumbnails.image(a,style){
-                                    Button{
-                                        if converting{pending=a}else{apply(a)}
-                                    }label:{
-                                        AnimalShelfTile(image:image,label:a.label,style:style)
-                                    }.buttonStyle(AppEditorPressStyle()).disabled(full)
-                                    .accessibilityLabel(style.label+" · "+a.label)
-                                    .accessibilityHint(replacing ? "只替换当前图像":"作为图像模块添加")
-                                    .accessibilityIdentifier("workshop.animal."+style.rawValue+"."+a.rawValue)
-                                }
-                            }
-                        }.padding(.vertical,4)
+            Section("角色 · "+scene.title){
+                ForEach(visible,id:\.id){character in
+                    let status=AICompanionAssetCatalog.status(character:character,scene:scene)
+                    if status == .ready,let image=AICompanionThumbnails.image(character,scene){
+                        Button{if converting{pending=character}else{apply(character)}}label:{
+                            HStack(spacing:12){
+                                Image(uiImage:image).resizable().scaledToFit().frame(width:62,height:62)
+                                VStack(alignment:.leading,spacing:4){Text(character.title).font(.subheadline.weight(.medium));Text(status.title).font(.caption).foregroundStyle(.secondary)}
+                                Spacer();Image(systemName:"plus.circle").foregroundStyle(.teal)
+                            }.frame(minHeight:66).contentShape(Rectangle())
+                        }.buttonStyle(AppEditorPressStyle()).disabled(full || locked)
+                            .accessibilityLabel(character.title+"、"+scene.title+"、"+status.title)
+                            .accessibilityHint(replacing ? "只替换当前图像":"作为图像模块添加")
+                            .accessibilityIdentifier("workshop.character."+scene.rawValue+"."+character.id)
+                    }else{
+                        HStack{
+                            VStack(alignment:.leading,spacing:4){Text(character.title).font(.subheadline.weight(.medium));Text(status == .ready ? "素材暂不可用" : status.title).font(.caption).foregroundStyle(.secondary)}
+                            Spacer();Text("不可添加").font(.caption).foregroundStyle(.secondary)
+                        }.padding(.vertical,5).accessibilityElement(children:.combine)
+                            .accessibilityIdentifier("workshop.character.pending."+scene.rawValue+"."+character.id)
                     }
                 }
             }
         }
-
-    }
-}
-
-/// A concrete tile keeps the nested grid's view-builder inference bounded.
-private struct AnimalShelfTile:View{
-    let image:UIImage
-    let label:String
-    let style:AnimalFinish
-
-    private var thumbnail:Image{
-        let interpolation:Image.Interpolation = style == .pixel ? .none : .medium
-        return Image(uiImage:image).interpolation(interpolation).resizable()
-    }
-
-    var body:some View{
-        VStack(spacing:5){
-            thumbnail.scaledToFit().frame(maxWidth:.infinity).frame(height:65)
-            Text(label).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
-        }.padding(.vertical,8).padding(.horizontal,3)
-            .background(Color(uiColor:.tertiarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:14))
     }
 }
 
@@ -1107,7 +1109,7 @@ private struct WorkshopModuleEditor:View{
     // nil is success; an error keeps the sheet and draft intact.
     let save:(ModuleSpec)->String?
     @State private var pickImage=false
-    @State private var pickAnimal=false
+    @State private var pickCharacter=false
     @State private var seriesDraft:String?
     @State private var errorText:String?
     private func suitableParameter(_ d:ParameterDefinition,_ path:WritableKeyPath<ModuleSpec,BindingSpec?>,_ type:ParameterType)->Bool{
@@ -1191,7 +1193,7 @@ private struct WorkshopModuleEditor:View{
         case .image:
             Section("本地图片"){
                 if let bytes=module.image,let image=UIImage(data:bytes){Image(uiImage:image).resizable().scaledToFit().frame(maxHeight:164).frame(maxWidth:.infinity)}
-                Button{pickAnimal=true}label:{Label("从动物素材库替换",systemImage:"pawprint.fill")}.buttonStyle(.glass)
+                Button{pickCharacter=true}label:{Label("从 AI 角色素材库替换",systemImage:"person.crop.rectangle")}.buttonStyle(.glass)
                 Button{pickImage=true}label:{Label("选择 PNG/JPEG 图片",systemImage:"photo.badge.plus")}.buttonStyle(.glass)
                 Text("仅导入选中的单张图片，将缩短到600px及1MiB以内并去除元数据；大图可能转成JPEG。").font(.caption).foregroundStyle(.secondary)
             }
@@ -1279,11 +1281,11 @@ private struct WorkshopModuleEditor:View{
                     }catch{errorText=error.localizedDescription}
                 }}
             }
-            .sheet(isPresented:$pickAnimal){
+            .sheet(isPresented:$pickCharacter){
                 NavigationStack{
-                    AnimalShelfPage(replacing:true,converting:false,full:false){bytes in
-                        module.image=bytes;pickAnimal=false;errorText=nil;return nil
-                    }.toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){pickAnimal=false}}}
+                    AICompanionShelfPage(replacing:true,converting:false,full:false){bytes in
+                        module.image=bytes;pickCharacter=false;errorText=nil;return nil
+                    }.toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){pickCharacter=false}}}
                 }
             }
             .fileImporter(isPresented:$pickImage,allowedContentTypes:[.png,.jpeg]){result in

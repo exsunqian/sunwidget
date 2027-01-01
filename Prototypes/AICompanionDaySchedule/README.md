@@ -1,0 +1,9 @@
+# AI companion daily schedule
+
+Python reference (executed Windows tests) and matching Swift candidate in Shared/AICompanionDaySchedule.swift, added to both Xcode target source lists. Swift compiler and native playback testing unavailable on this Windows machine; no signed build or device result claimed.
+
+WorkReadout authoritative actual shifts including overtime, holiday and makeup. Nil row unknown; empty known rest. Local Asia/Shanghai. 23:30 bedtime, 08:30 rest wake, proposed workday wake 30min ahead actual start. Stable SHA256 by component+role+day+phase+30min slot; first coverage tour then weighted rotation, phone quota 25%, bounded soft cooldown. Actual work overrides sleep. Real lunch/nap gap separate from overtime waiting, final 30min countdown only, dinner delayed after overtime. Separate salary domain only with explicit real positive accrual event in an active segment (not actual receipt or cumulative pay); no salary in life domain.
+
+One-time stable keys claimed only once playback starts: 01 first shift prep, 12 final shift offwork (unless bedtime), 18 yawn near bedtime, 19 only live sleep boundary, then exact source 20. Opening at night goes directly to 20. Caller persists keys per component and prunes expired keys. No stars/fade for sleep. A 30-min slot controls contextual selection, not clip duration or OS update frequency.
+
+Python unit: python -B test_policy.py. examples.py writes five cases (7,200 minute rows and grouped intervals): winter, summer, official holiday, makeup Sunday, synthetic overtime. Salary at 10:00 is fictional test event, not actual pay. One-shot example minute is trigger, 19 lasts 3.33s then 20. Swift standalone parity/coverage test in Tests/AICompanionDayScheduleChecks.swift, incorporated into local Scripts/check.sh for future Apple SDK run.

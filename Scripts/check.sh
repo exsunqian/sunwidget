@@ -18,6 +18,8 @@ xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared
 "$WORK/domain" "$WORK/domain-run"
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift Shared/WidgetCache.swift Tests/AICompanionChecks.swift -o "$WORK/ai-companions"
 "$WORK/ai-companions"
+xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/AICompanionDaySchedule.swift Tests/AICompanionDayScheduleChecks.swift -o "$WORK/ai-day-schedule"
+"$WORK/ai-day-schedule"
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift Shared/WidgetCache.swift App/ProjectBackup.swift Tests/ProjectBackupChecks.swift -o "$WORK/backup"
 "$WORK/backup"
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift Shared/WidgetCache.swift Tests/GlobalParameterChecks.swift -o "$WORK/globals"
@@ -64,7 +66,7 @@ if sim="$(xcrun --sdk iphonesimulator --show-sdk-path 2>/dev/null)" && test -d "
         if [[ "${ver%%.*}" -ge 26 ]]; then
             xcrun --sdk iphonesimulator swiftc "${flags[@]}" -module-name SunWidgetRendererCheck \
                 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift \
-                Shared/HostPersistence.swift Shared/NativeRenderer.swift App/HostWeatherPreview.swift App/PackageImport.swift
+                Shared/HostPersistence.swift Shared/AICompanionDaySchedule.swift Shared/GPTDaySceneAssets.swift Shared/NativeRenderer.swift App/HostWeatherPreview.swift App/PackageImport.swift
         fi
         echo "Full native App/Widget typecheck NOT RUN: iOS 27+ SDK required, installed SDK $ver."
         exit 0

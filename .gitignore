@@ -39,3 +39,9 @@ Backups/
 
 # Approved, owner-local AI companion art, fonts, manifests and installation staging
 /Resources/AICompanions/PrivatePacks/
+
+# GPT day-scene owner-local packs, target-separated to keep Widget lightweight
+/App/Resources/GPTDayScenesPrivate/*
+!/App/Resources/GPTDayScenesPrivate/README.txt
+/Widget/Resources/GPTDayScenesPrivate/*
+!/Widget/Resources/GPTDayScenesPrivate/README.txt

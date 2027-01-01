@@ -1,0 +1,2158 @@
+{
+  "winter": {
+    "date": "2027-01-04",
+    "shifts": [
+      [
+        510,
+        690
+      ],
+      [
+        810,
+        1020
+      ]
+    ],
+    "coverage": [
+      "01",
+      "02",
+      "03",
+      "04",
+      "05",
+      "06",
+      "07",
+      "08",
+      "09",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "15",
+      "16",
+      "17",
+      "18",
+      "19",
+      "20"
+    ],
+    "intervals": [
+      {
+        "start": "00:00",
+        "end": "08:00",
+        "choice": [
+          "sleep",
+          "20",
+          "continuous"
+        ],
+        "name": "Deep sleep",
+        "note": null
+      },
+      {
+        "start": "08:00",
+        "end": "08:15",
+        "choice": [
+          "prework",
+          "02",
+          "ambient"
+        ],
+        "name": "Morning stretch",
+        "note": null
+      },
+      {
+        "start": "08:15",
+        "end": "08:16",
+        "choice": [
+          "prework",
+          "01",
+          "once"
+        ],
+        "name": "Prepare desk",
+        "note": "one-shot starts only if observed; 19->20 in 3.33s"
+      },
+      {
+        "start": "08:16",
+        "end": "08:30",
+        "choice": [
+          "prework",
+          "02",
+          "ambient"
+        ],
+        "name": "Morning stretch",
+        "note": null
+      },
+      {
+        "start": "08:30",
+        "end": "09:00",
+        "choice": [
+          "work",
+          "03",
+          "ambient"
+        ],
+        "name": "Typing",
+        "note": null
+      },
+      {
+        "start": "09:00",
+        "end": "09:30",
+        "choice": [
+          "work",
+          "04",
+          "ambient"
+        ],
+        "name": "Read documents",
+        "note": null
+      },
+      {
+        "start": "09:30",
+        "end": "10:00",
+        "choice": [
+          "work",
+          "06",
+          "ambient"
+        ],
+        "name": "Drink water",
+        "note": null
+      },
+      {
+        "start": "10:00",
+        "end": "10:30",
+        "choice": [
+          "work",
+          "07",
+          "ambient"
+        ],
+        "name": "Shoulder stretch",
+        "note": null
+      },
+      {
+        "start": "10:30",
+        "end": "11:00",
+        "choice": [
+          "work",
+          "05",
+          "ambient"
+        ],
+        "name": "Sneak phone",
+        "note": null
+      },
+      {
+        "start": "11:00",
+        "end": "11:30",
+        "choice": [
+          "work",
+          "03",
+          "ambient"
+        ],
+        "name": "Typing",
+        "note": null
+      },
+      {
+        "start": "11:30",
+        "end": "12:00",
+        "choice": [
+          "lunch",
+          "08",
+          "ambient"
+        ],
+        "name": "Lunch meal",
+        "note": null
+      },
+      {
+        "start": "12:00",
+        "end": "13:30",
+        "choice": [
+          "nap",
+          "09",
+          "ambient"
+        ],
+        "name": "Lunch nap",
+        "note": null
+      },
+      {
+        "start": "13:30",
+        "end": "14:00",
+        "choice": [
+          "work",
+          "03",
+          "ambient"
+        ],
+        "name": "Typing",
+        "note": null
+      },
+      {
+        "start": "14:00",
+        "end": "14:30",
+        "choice": [
+          "work",
+          "04",
+          "ambient"
+        ],
+        "name": "Read documents",
+        "note": null
+      },
+      {
+        "start": "14:30",
+        "end": "15:00",
+        "choice": [
+          "work",
+          "07",
+          "ambient"
+        ],
+        "name": "Shoulder stretch",
+        "note": null
+      },
+      {
+        "start": "15:00",
+        "end": "15:30",
+        "choice": [
+          "work",
+          "03",
+          "ambient"
+        ],
+        "name": "Typing",
+        "note": null
+      },
+      {
+        "start": "15:30",
+        "end": "16:00",
+        "choice": [
+          "work",
+          "04",
+          "ambient"
+        ],
+        "name": "Read documents",
+        "note": null
+      },
+      {
+        "start": "16:00",
+        "end": "16:30",
+        "choice": [
+          "work",
+          "05",
+          "ambient"
+        ],
+        "name": "Sneak phone",
+        "note": null
+      },
+      {
+        "start": "16:30",
+        "end": "17:00",
+        "choice": [
+          "countdown",
+          "11",
+          "ambient"
+        ],
+        "name": "Watch clock",
+        "note": null
+      },
+      {
+        "start": "17:00",
+        "end": "17:01",
+        "choice": [
+          "afterwork",
+          "12",
+          "once"
+        ],
+        "name": "Celebrate off work",
+        "note": "one-shot starts only if observed; 19->20 in 3.33s"
+      },
+      {
+        "start": "17:01",
+        "end": "17:30",
+        "choice": [
+          "afterwork",
+          "17",
+          "ambient"
+        ],
+        "name": "Exercise",
+        "note": null
+      },
+      {
+        "start": "17:30",
+        "end": "18:00",
+        "choice": [
+          "dinner",
+          "15",
+          "ambient"
+        ],
+        "name": "Dinner",
+        "note": null
+      },
+      {
+        "start": "18:00",
+        "end": "18:30",
+        "choice": [
+          "dinner",
+          "13",
+          "ambient"
+        ],
+        "name": "Couch gaming",
+        "note": null
+      },
+      {
+        "start": "18:30",
+        "end": "19:00",
+        "choice": [
+          "dinner",
+          "14",
+          "ambient"
+        ],
+        "name": "Watch TV",
+        "note": null
+      },
+      {
+        "start": "19:00",
+        "end": "19:30",
+        "choice": [
+          "dinner",
+          "15",
+          "ambient"
+        ],
+        "name": "Dinner",
+        "note": null
+      },
+      {
+        "start": "19:30",
+        "end": "20:00",
+        "choice": [
+          "afterwork",
+          "16",
+          "ambient"
+        ],
+        "name": "Read",
+        "note": null
+      },
+      {
+        "start": "20:00",
+        "end": "20:30",
+        "choice": [
+          "afterwork",
+          "14",
+          "ambient"
+        ],
+        "name": "Watch TV",
+        "note": null
+      },
+      {
+        "start": "20:30",
+        "end": "21:00",
+        "choice": [
+          "afterwork",
+          "13",
+          "ambient"
+        ],
+        "name": "Couch gaming",
+        "note": null
+      },
+      {
+        "start": "21:00",
+        "end": "21:30",
+        "choice": [
+          "afterwork",
+          "16",
+          "ambient"
+        ],
+        "name": "Read",
+        "note": null
+      },
+      {
+        "start": "21:30",
+        "end": "22:00",
+        "choice": [
+          "afterwork",
+          "17",
+          "ambient"
+        ],
+        "name": "Exercise",
+        "note": null
+      },
+      {
+        "start": "22:00",
+        "end": "22:30",
+        "choice": [
+          "afterwork",
+          "13",
+          "ambient"
+        ],
+        "name": "Couch gaming",
+        "note": null
+      },
+      {
+        "start": "22:30",
+        "end": "23:00",
+        "choice": [
+          "winddown",
+          "16",
+          "ambient"
+        ],
+        "name": "Read",
+        "note": null
+      },
+      {
+        "start": "23:00",
+        "end": "23:25",
+        "choice": [
+          "winddown",
+          "14",
+          "ambient"
+        ],
+        "name": "Watch TV",
+        "note": null
+      },
+      {
+        "start": "23:25",
+        "end": "23:26",
+        "choice": [
+          "winddown",
+          "18",
+          "once"
+        ],
+        "name": "Yawn",
+        "note": "one-shot starts only if observed; 19->20 in 3.33s"
+      },
+      {
+        "start": "23:26",
+        "end": "23:30",
+        "choice": [
+          "winddown",
+          "14",
+          "ambient"
+        ],
+        "name": "Watch TV",
+        "note": null
+      },
+      {
+        "start": "23:30",
+        "end": "23:31",
+        "choice": [
+          "sleep",
+          "19",
+          "once"
+        ],
+        "name": "Fall asleep",
+        "note": "one-shot starts only if observed; 19->20 in 3.33s"
+      },
+      {
+        "start": "23:31",
+        "end": "24:00",
+        "choice": [
+          "sleep",
+          "20",
+          "continuous"
+        ],
+        "name": "Deep sleep",
+        "note": null
+      }
+    ],
+    "separate_salary_fixture": "10:00 action 10 only if actual configured accrual event"
+  },
+  "summer": {
+    "date": "2027-06-08",
+    "shifts": [
+      [
+        510,
+        690
+      ],
+      [
+        840,
+        1050
+      ]
+    ],
+    "coverage": [
+      "01",
+      "02",
+      "03",
+      "04",
+      "05",
+      "06",
+      "07",
+      "08",
+      "09",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "15",
+      "16",
+      "17",
+      "18",
+      "19",
+      "20"
+    ],
+    "intervals": [
+      {
+        "start": "00:00",
+        "end": "08:00",
+        "choice": [
+          "sleep",
+          "20",
+          "continuous"
+        ],
+        "name": "Deep sleep",
+        "note": null
+      },
+      {
+        "start": "08:00",
+        "end": "08:15",
+        "choice": [
+          "prework",
+          "02",
+          "ambient"
+        ],
+        "name": "Morning stretch",
+        "note": null
+      },
+      {
+        "start": "08:15",
+        "end": "08:16",
+        "choice": [
+          "prework",
+          "01",
+          "once"
+        ],
+        "name": "Prepare desk",
+        "note": "one-shot starts only if observed; 19->20 in 3.33s"
+      },
+      {
+        "start": "08:16",
+        "end": "08:30",
+        "choice": [
+          "prework",
+          "02",
+          "ambient"
+        ],
+        "name": "Morning stretch",
+        "note": null
+      },
+      {
+        "start": "08:30",
+        "end": "09:00",
+        "choice": [
+          "work",
+          "03",
+          "ambient"
+        ],
+        "name": "Typing",
+        "note": null
+      },
+      {
+        "start": "09:00",
+        "end": "09:30",
+        "choice": [
+          "work",
+          "04",
+          "ambient"
+        ],
+        "name": "Read documents",
+        "note": null
+      },
+      {
+        "start": "09:30",
+        "end": "10:00",
+        "choice": [
+          "work",
+          "07",
+          "ambient"
+        ],
+        "name": "Shoulder stretch",
+        "note": null
+      },
+      {
+        "start": "10:00",
+        "end": "10:30",
+        "choice": [
+          "work",
+          "06",
+          "ambient"
+        ],
+        "name": "Drink water",
+        "note": null
+      },
+      {
+        "start": "10:30",
+        "end": "11:00",
+        "choice": [
+          "work",
+          "05",
+          "ambient"
+        ],
+        "name": "Sneak phone",
+        "note": null
+      },
+      {
+        "start": "11:00",
+        "end": "11:30",
+        "choice": [
+          "work",
+          "03",
+          "ambient"
+        ],
+        "name": "Typing",
+        "note": null
+      },
+      {
+        "start": "11:30",
+        "end": "12:00",
+        "choice": [
+          "lunch",
+          "08",
+          "ambient"
+        ],
+        "name": "Lunch meal",
+        "note": null
+      },
+      {
+        "start": "12:00",
+        "end": "14:00",
+        "choice": [
+          "nap",
+          "09",
+          "ambient"
+        ],
+        "name": "Lunch nap",
+        "note": null
+      },
+      {
+        "start": "14:00",
+        "end": "14:30",
+        "choice": [
+          "work",
+          "03",
+          "ambient"
+        ],
+        "name": "Typing",
+        "note": null
+      },
+      {
+        "start": "14:30",
+        "end": "15:00",
+        "choice": [
+          "work",
+          "04",
+          "ambient"
+        ],
+        "name": "Read documents",
+        "note": null
+      },
+      {
+        "start": "15:00",
+        "end": "15:30",
+        "choice": [
+          "work",
+          "06",
+          "ambient"
+        ],
+        "name": "Drink water",
+        "note": null
+      },
+      {
+        "start": "15:30",
+        "end": "16:00",
+        "choice": [
+          "work",
+          "07",
+          "ambient"
+        ],
+        "name": "Shoulder stretch",
+        "note": null
+      },
+      {
+        "start": "16:00",
+        "end": "16:30",
+        "choice": [
+          "work",
+          "05",
+          "ambient"
+        ],
+        "name": "Sneak phone",
+        "note": null
+      },
+      {
+        "start": "16:30",
+        "end": "17:00",
+        "choice": [
+          "work",
+          "03",
+          "ambient"
+        ],
+        "name": "Typing",
+        "note": null
+      },
+      {
+        "start": "17:00",
+        "end": "17:30",
+        "choice": [
+          "countdown",
+          "11",
+          "ambient"
+        ],
+        "name": "Watch clock",
+        "note": null
+      },
+      {
+        "start": "17:30",
+        "end": "17:31",
+        "choice": [
+          "afterwork",
+          "12",
+          "once"
+        ],
+        "name": "Celebrate off work",
+        "note": "one-shot starts only if observed; 19->20 in 3.33s"
+      },
+      {
+        "start": "17:31",
+        "end": "18:00",
+        "choice": [
+          "dinner",
+          "15",
+          "ambient"
+        ],
+        "name": "Dinner",
+        "note": null
+      },
+      {
+        "start": "18:00",
+        "end": "18:30",
+        "choice": [
+          "dinner",
+          "13",
+          "ambient"
+        ],
+        "name": "Couch gaming",
+        "note": null
+      },
+      {
+        "start": "18:30",
+        "end": "19:00",
+        "choice": [
+          "dinner",
+          "14",
+          "ambient"
+        ],
+        "name": "Watch TV",
+        "note": null
+      },
+      {
+        "start": "19:00",
+        "end": "19:30",
+        "choice": [
+          "dinner",
+          "15",
+          "ambient"
+        ],
+        "name": "Dinner",
+        "note": null
+      },
+      {
+        "start": "19:30",
+        "end": "20:00",
+        "choice": [
+          "afterwork",
+          "16",
+          "ambient"
+        ],
+        "name": "Read",
+        "note": null
+      },
+      {
+        "start": "20:00",
+        "end": "20:30",
+        "choice": [
+          "afterwork",
+          "17",
+          "ambient"
+        ],
+        "name": "Exercise",
+        "note": null
+      },
+      {
+        "start": "20:30",
+        "end": "21:00",
+        "choice": [
+          "afterwork",
+          "13",
+          "ambient"
+        ],
+        "name": "Couch gaming",
+        "note": null
+      },
+      {
+        "start": "21:00",
+        "end": "21:30",
+        "choice": [
+          "afterwork",
+          "16",
+          "ambient"
+        ],
+        "name": "Read",
+        "note": null
+      },
+      {
+        "start": "21:30",
+        "end": "22:00",
+        "choice": [
+          "afterwork",
+          "14",
+          "ambient"
+        ],
+        "name": "Watch TV",
+        "note": null
+      },
+      {
+        "start": "22:00",
+        "end": "22:30",
+        "choice": [
+          "afterwork",
+          "17",
+          "ambient"
+        ],
+        "name": "Exercise",
+        "note": null
+      },
+      {
+        "start": "22:30",
+        "end": "23:00",
+        "choice": [
+          "winddown",
+          "16",
+          "ambient"
+        ],
+        "name": "Read",
+        "note": null
+      },
+      {
+        "start": "23:00",
+        "end": "23:25",
+        "choice": [
+          "winddown",
+          "14",
+          "ambient"
+        ],
+        "name": "Watch TV",
+        "note": null
+      },
+      {
+        "start": "23:25",
+        "end": "23:26",
+        "choice": [
+          "winddown",
+          "18",
+          "once"
+        ],
+        "name": "Yawn",
+        "note": "one-shot starts only if observed; 19->20 in 3.33s"
+      },
+      {
+        "start": "23:26",
+        "end": "23:30",
+        "choice": [
+          "winddown",
+          "14",
+          "ambient"
+        ],
+        "name": "Watch TV",
+        "note": null
+      },
+      {
+        "start": "23:30",
+        "end": "23:31",
+        "choice": [
+          "sleep",
+          "19",
+          "once"
+        ],
+        "name": "Fall asleep",
+        "note": "one-shot starts only if observed; 19->20 in 3.33s"
+      },
+      {
+        "start": "23:31",
+        "end": "24:00",
+        "choice": [
+          "sleep",
+          "20",
+          "continuous"
+        ],
+        "name": "Deep sleep",
+        "note": null
+      }
+    ],
+    "separate_salary_fixture": "10:00 action 10 only if actual configured accrual event"
+  },
+  "official_holiday": {
+    "date": "2027-01-01",
+    "shifts": [],
+    "coverage": [
+      "02",
+      "08",
+      "09",
+      "13",
+      "14",
+      "15",
+      "16",
+      "17",
+      "18",
+      "19",
+      "20"
+    ],
+    "intervals": [
+      {
+        "start": "00:00",
+        "end": "08:30",
+        "choice": [
+          "sleep",
+          "20",
+          "continuous"
+        ],
+        "name": "Deep sleep",
+        "note": null
+      },
+      {
+        "start": "08:30",
+        "end": "09:15",
+        "choice": [
+          "morning",
+          "02",
+          "ambient"
+        ],
+        "name": "Morning stretch",
+        "note": null
+      },
+      {
+        "start": "09:15",
+        "end": "09:30",
+        "choice": [
+          "dayoff",
+          "16",
+          "ambient"
+        ],
+        "name": "Read",
+        "note": null
+      },
+      {
+        "start": "09:30",
+        "end": "10:00",
+        "choice": [
+          "dayoff",
+          "13",
+          "ambient"
+        ],
+        "name": "Couch gaming",
+        "note": null
+      },
+      {
+        "start": "10:00",
+        "end": "10:30",
+        "choice": [
+          "dayoff",
+          "14",
+          "ambient"
+        ],
+        "name": "Watch TV",
+        "note": null
+      },
+      {
+        "start": "10:30",
+        "end": "11:00",
+        "choice": [
+          "dayoff",
+          "17",
+          "ambient"
+        ],
+        "name": "Exercise",
+        "note": null
+      },
+      {
+        "start": "11:00",
+        "end": "11:30",
+        "choice": [
+          "dayoff",
+          "16",
+          "ambient"
+        ],
+        "name": "Read",
+        "note": null
+      },
+      {
+        "start": "11:30",
+        "end": "12:15",
+        "choice": [
+          "lunch",
+          "08",
+          "ambient"
+        ],
+        "name": "Lunch meal",
+        "note": null
+      },
+      {
+        "start": "12:15",
+        "end": "13:30",
+        "choice": [
+          "nap",
+          "09",
+          "ambient"
+        ],
+        "name": "Lunch nap",
+        "note": null
+      },
+      {
+        "start": "13:30",
+        "end": "14:00",
+        "choice": [
+          "dayoff",
+          "16",
+          "ambient"
+        ],
+        "name": "Read",
+        "note": null
+      },
+      {
+        "start": "14:00",
+        "end": "14:30",
+        "choice": [
+          "dayoff",
+          "17",
+          "ambient"
+        ],
+        "name": "Exercise",
+        "note": null
+      },
+      {
+        "start": "14:30",
+        "end": "15:00",
+        "choice": [
+          "dayoff",
+          "13",
+          "ambient"
+        ],
+        "name": "Couch gaming",
+        "note": null
+      },
+      {
+        "start": "15:00",
+        "end": "15:30",
+        "choice": [
+          "dayoff",
+          "14",
+          "ambient"
+        ],
+        "name": "Watch TV",
+        "note": null
+      },
+      {
+        "start": "15:30",
+        "end": "16:00",
+        "choice": [
+          "dayoff",
+          "17",
+          "ambient"
+        ],
+        "name": "Exercise",
+        "note": null
+      },
+      {
+        "start": "16:00",
+        "end": "16:30",
+        "choice": [
+          "dayoff",
+          "16",
+          "ambient"
+        ],
+        "name": "Read",
+        "note": null
+      },
+      {
+        "start": "16:30",
+        "end": "17:00",
+        "choice": [
+          "dayoff",
+          "13",
+          "ambient"
+        ],
+        "name": "Couch gaming",
+        "note": null
+      },
+      {
+        "start": "17:00",
+        "end": "17:30",
+        "choice": [
+          "dayoff",
+          "14",
+          "ambient"
+        ],
+        "name": "Watch TV",
+        "note": null
+      },
+      {
+        "start": "17:30",
+        "end": "18:00",
+        "choice": [
+          "dinner",
+          "15",
+          "ambient"
+        ],
+        "name": "Dinner",
+        "note": null
+      },
+      {
+        "start": "18:00",
+        "end": "18:30",
+        "choice": [
+          "dinner",
+          "13",
+          "ambient"
+        ],
+        "name": "Couch gaming",
+        "note": null
+      },
+      {
+        "start": "18:30",
+        "end": "19:00",
+        "choice": [
+          "dinner",
+          "16",
+          "ambient"
+        ],
+        "name": "Read",
+        "note": null
+      },
+      {
+        "start": "19:00",
+        "end": "19:30",
+        "choice": [
+          "dinner",
+          "15",
+          "ambient"
+        ],
+        "name": "Dinner",
+        "note": null
+      },
+      {
+        "start": "19:30",
+        "end": "20:00",
+        "choice": [
+          "dayoff",
+          "17",
+          "ambient"
+        ],
+        "name": "Exercise",
+        "note": null
+      },
+      {
+        "start": "20:00",
+        "end": "20:30",
+        "choice": [
+          "dayoff",
+          "13",
+          "ambient"
+        ],
+        "name": "Couch gaming",
+        "note": null
+      },
+      {
+        "start": "20:30",
+        "end": "21:00",
+        "choice": [
+          "dayoff",
+          "16",
+          "ambient"
+        ],
+        "name": "Read",
+        "note": null
+      },
+      {
+        "start": "21:00",
+        "end": "21:30",
+        "choice": [
+          "dayoff",
+          "14",
+          "ambient"
+        ],
+        "name": "Watch TV",
+        "note": null
+      },
+      {
+        "start": "21:30",
+        "end": "22:00",
+        "choice": [
+          "dayoff",
+          "13",
+          "ambient"
+        ],
+        "name": "Couch gaming",
+        "note": null
+      },
+      {
+        "start": "22:00",
+        "end": "22:30",
+        "choice": [
+          "dayoff",
+          "16",
+          "ambient"
+        ],
+        "name": "Read",
+        "note": null
+      },
+      {
+        "start": "22:30",
+        "end": "23:00",
+        "choice": [
+          "winddown",
+          "14",
+          "ambient"
+        ],
+        "name": "Watch TV",
+        "note": null
+      },
+      {
+        "start": "23:00",
+        "end": "23:25",
+        "choice": [
+          "winddown",
+          "16",
+          "ambient"
+        ],
+        "name": "Read",
+        "note": null
+      },
+      {
+        "start": "23:25",
+        "end": "23:26",
+        "choice": [
+          "winddown",
+          "18",
+          "once"
+        ],
+        "name": "Yawn",
+        "note": "one-shot starts only if observed; 19->20 in 3.33s"
+      },
+      {
+        "start": "23:26",
+        "end": "23:30",
+        "choice": [
+          "winddown",
+          "16",
+          "ambient"
+        ],
+        "name": "Read",
+        "note": null
+      },
+      {
+        "start": "23:30",
+        "end": "23:31",
+        "choice": [
+          "sleep",
+          "19",
+          "once"
+        ],
+        "name": "Fall asleep",
+        "note": "one-shot starts only if observed; 19->20 in 3.33s"
+      },
+      {
+        "start": "23:31",
+        "end": "24:00",
+        "choice": [
+          "sleep",
+          "20",
+          "continuous"
+        ],
+        "name": "Deep sleep",
+        "note": null
+      }
+    ],
+    "separate_salary_fixture": null
+  },
+  "makeup_sunday": {
+    "date": "2027-01-31",
+    "shifts": [
+      [
+        510,
+        690
+      ],
+      [
+        810,
+        1020
+      ]
+    ],
+    "coverage": [
+      "01",
+      "02",
+      "03",
+      "04",
+      "05",
+      "06",
+      "07",
+      "08",
+      "09",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "15",
+      "16",
+      "17",
+      "18",
+      "19",
+      "20"
+    ],
+    "intervals": [
+      {
+        "start": "00:00",
+        "end": "08:00",
+        "choice": [
+          "sleep",
+          "20",
+          "continuous"
+        ],
+        "name": "Deep sleep",
+        "note": null
+      },
+      {
+        "start": "08:00",
+        "end": "08:15",
+        "choice": [
+          "prework",
+          "02",
+          "ambient"
+        ],
+        "name": "Morning stretch",
+        "note": null
+      },
+      {
+        "start": "08:15",
+        "end": "08:16",
+        "choice": [
+          "prework",
+          "01",
+          "once"
+        ],
+        "name": "Prepare desk",
+        "note": "one-shot starts only if observed; 19->20 in 3.33s"
+      },
+      {
+        "start": "08:16",
+        "end": "08:30",
+        "choice": [
+          "prework",
+          "02",
+          "ambient"
+        ],
+        "name": "Morning stretch",
+        "note": null
+      },
+      {
+        "start": "08:30",
+        "end": "09:00",
+        "choice": [
+          "work",
+          "03",
+          "ambient"
+        ],
+        "name": "Typing",
+        "note": null
+      },
+      {
+        "start": "09:00",
+        "end": "09:30",
+        "choice": [
+          "work",
+          "07",
+          "ambient"
+        ],
+        "name": "Shoulder stretch",
+        "note": null
+      },
+      {
+        "start": "09:30",
+        "end": "10:00",
+        "choice": [
+          "work",
+          "04",
+          "ambient"
+        ],
+        "name": "Read documents",
+        "note": null
+      },
+      {
+        "start": "10:00",
+        "end": "10:30",
+        "choice": [
+          "work",
+          "06",
+          "ambient"
+        ],
+        "name": "Drink water",
+        "note": null
+      },
+      {
+        "start": "10:30",
+        "end": "11:00",
+        "choice": [
+          "work",
+          "05",
+          "ambient"
+        ],
+        "name": "Sneak phone",
+        "note": null
+      },
+      {
+        "start": "11:00",
+        "end": "11:30",
+        "choice": [
+          "work",
+          "04",
+          "ambient"
+        ],
+        "name": "Read documents",
+        "note": null
+      },
+      {
+        "start": "11:30",
+        "end": "12:00",
+        "choice": [
+          "lunch",
+          "08",
+          "ambient"
+        ],
+        "name": "Lunch meal",
+        "note": null
+      },
+      {
+        "start": "12:00",
+        "end": "13:30",
+        "choice": [
+          "nap",
+          "09",
+          "ambient"
+        ],
+        "name": "Lunch nap",
+        "note": null
+      },
+      {
+        "start": "13:30",
+        "end": "14:00",
+        "choice": [
+          "work",
+          "04",
+          "ambient"
+        ],
+        "name": "Read documents",
+        "note": null
+      },
+      {
+        "start": "14:00",
+        "end": "14:30",
+        "choice": [
+          "work",
+          "03",
+          "ambient"
+        ],
+        "name": "Typing",
+        "note": null
+      },
+      {
+        "start": "14:30",
+        "end": "15:00",
+        "choice": [
+          "work",
+          "07",
+          "ambient"
+        ],
+        "name": "Shoulder stretch",
+        "note": null
+      },
+      {
+        "start": "15:00",
+        "end": "15:30",
+        "choice": [
+          "work",
+          "04",
+          "ambient"
+        ],
+        "name": "Read documents",
+        "note": null
+      },
+      {
+        "start": "15:30",
+        "end": "16:00",
+        "choice": [
+          "work",
+          "06",
+          "ambient"
+        ],
+        "name": "Drink water",
+        "note": null
+      },
+      {
+        "start": "16:00",
+        "end": "16:30",
+        "choice": [
+          "work",
+          "03",
+          "ambient"
+        ],
+        "name": "Typing",
+        "note": null
+      },
+      {
+        "start": "16:30",
+        "end": "17:00",
+        "choice": [
+          "countdown",
+          "11",
+          "ambient"
+        ],
+        "name": "Watch clock",
+        "note": null
+      },
+      {
+        "start": "17:00",
+        "end": "17:01",
+        "choice": [
+          "afterwork",
+          "12",
+          "once"
+        ],
+        "name": "Celebrate off work",
+        "note": "one-shot starts only if observed; 19->20 in 3.33s"
+      },
+      {
+        "start": "17:01",
+        "end": "17:30",
+        "choice": [
+          "afterwork",
+          "13",
+          "ambient"
+        ],
+        "name": "Couch gaming",
+        "note": null
+      },
+      {
+        "start": "17:30",
+        "end": "18:00",
+        "choice": [
+          "dinner",
+          "15",
+          "ambient"
+        ],
+        "name": "Dinner",
+        "note": null
+      },
+      {
+        "start": "18:00",
+        "end": "18:30",
+        "choice": [
+          "dinner",
+          "14",
+          "ambient"
+        ],
+        "name": "Watch TV",
+        "note": null
+      },
+      {
+        "start": "18:30",
+        "end": "19:00",
+        "choice": [
+          "dinner",
+          "13",
+          "ambient"
+        ],
+        "name": "Couch gaming",
+        "note": null
+      },
+      {
+        "start": "19:00",
+        "end": "19:30",
+        "choice": [
+          "dinner",
+          "15",
+          "ambient"
+        ],
+        "name": "Dinner",
+        "note": null
+      },
+      {
+        "start": "19:30",
+        "end": "20:00",
+        "choice": [
+          "afterwork",
+          "17",
+          "ambient"
+        ],
+        "name": "Exercise",
+        "note": null
+      },
+      {
+        "start": "20:00",
+        "end": "20:30",
+        "choice": [
+          "afterwork",
+          "16",
+          "ambient"
+        ],
+        "name": "Read",
+        "note": null
+      },
+      {
+        "start": "20:30",
+        "end": "21:00",
+        "choice": [
+          "afterwork",
+          "13",
+          "ambient"
+        ],
+        "name": "Couch gaming",
+        "note": null
+      },
+      {
+        "start": "21:00",
+        "end": "21:30",
+        "choice": [
+          "afterwork",
+          "14",
+          "ambient"
+        ],
+        "name": "Watch TV",
+        "note": null
+      },
+      {
+        "start": "21:30",
+        "end": "22:00",
+        "choice": [
+          "afterwork",
+          "17",
+          "ambient"
+        ],
+        "name": "Exercise",
+        "note": null
+      },
+      {
+        "start": "22:00",
+        "end": "22:30",
+        "choice": [
+          "afterwork",
+          "13",
+          "ambient"
+        ],
+        "name": "Couch gaming",
+        "note": null
+      },
+      {
+        "start": "22:30",
+        "end": "23:00",
+        "choice": [
+          "winddown",
+          "16",
+          "ambient"
+        ],
+        "name": "Read",
+        "note": null
+      },
+      {
+        "start": "23:00",
+        "end": "23:25",
+        "choice": [
+          "winddown",
+          "14",
+          "ambient"
+        ],
+        "name": "Watch TV",
+        "note": null
+      },
+      {
+        "start": "23:25",
+        "end": "23:26",
+        "choice": [
+          "winddown",
+          "18",
+          "once"
+        ],
+        "name": "Yawn",
+        "note": "one-shot starts only if observed; 19->20 in 3.33s"
+      },
+      {
+        "start": "23:26",
+        "end": "23:30",
+        "choice": [
+          "winddown",
+          "14",
+          "ambient"
+        ],
+        "name": "Watch TV",
+        "note": null
+      },
+      {
+        "start": "23:30",
+        "end": "23:31",
+        "choice": [
+          "sleep",
+          "19",
+          "once"
+        ],
+        "name": "Fall asleep",
+        "note": "one-shot starts only if observed; 19->20 in 3.33s"
+      },
+      {
+        "start": "23:31",
+        "end": "24:00",
+        "choice": [
+          "sleep",
+          "20",
+          "continuous"
+        ],
+        "name": "Deep sleep",
+        "note": null
+      }
+    ],
+    "separate_salary_fixture": "10:00 action 10 only if actual configured accrual event"
+  },
+  "overtime": {
+    "date": "2027-01-04",
+    "shifts": [
+      [
+        510,
+        690
+      ],
+      [
+        810,
+        1020
+      ],
+      [
+        1080,
+        1200
+      ]
+    ],
+    "coverage": [
+      "01",
+      "02",
+      "03",
+      "04",
+      "05",
+      "06",
+      "07",
+      "08",
+      "09",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "15",
+      "16",
+      "17",
+      "18",
+      "19",
+      "20"
+    ],
+    "intervals": [
+      {
+        "start": "00:00",
+        "end": "08:00",
+        "choice": [
+          "sleep",
+          "20",
+          "continuous"
+        ],
+        "name": "Deep sleep",
+        "note": null
+      },
+      {
+        "start": "08:00",
+        "end": "08:15",
+        "choice": [
+          "prework",
+          "02",
+          "ambient"
+        ],
+        "name": "Morning stretch",
+        "note": null
+      },
+      {
+        "start": "08:15",
+        "end": "08:16",
+        "choice": [
+          "prework",
+          "01",
+          "once"
+        ],
+        "name": "Prepare desk",
+        "note": "one-shot starts only if observed; 19->20 in 3.33s"
+      },
+      {
+        "start": "08:16",
+        "end": "08:30",
+        "choice": [
+          "prework",
+          "02",
+          "ambient"
+        ],
+        "name": "Morning stretch",
+        "note": null
+      },
+      {
+        "start": "08:30",
+        "end": "09:00",
+        "choice": [
+          "work",
+          "03",
+          "ambient"
+        ],
+        "name": "Typing",
+        "note": null
+      },
+      {
+        "start": "09:00",
+        "end": "09:30",
+        "choice": [
+          "work",
+          "04",
+          "ambient"
+        ],
+        "name": "Read documents",
+        "note": null
+      },
+      {
+        "start": "09:30",
+        "end": "10:00",
+        "choice": [
+          "work",
+          "06",
+          "ambient"
+        ],
+        "name": "Drink water",
+        "note": null
+      },
+      {
+        "start": "10:00",
+        "end": "10:30",
+        "choice": [
+          "work",
+          "07",
+          "ambient"
+        ],
+        "name": "Shoulder stretch",
+        "note": null
+      },
+      {
+        "start": "10:30",
+        "end": "11:00",
+        "choice": [
+          "work",
+          "05",
+          "ambient"
+        ],
+        "name": "Sneak phone",
+        "note": null
+      },
+      {
+        "start": "11:00",
+        "end": "11:30",
+        "choice": [
+          "work",
+          "03",
+          "ambient"
+        ],
+        "name": "Typing",
+        "note": null
+      },
+      {
+        "start": "11:30",
+        "end": "12:00",
+        "choice": [
+          "lunch",
+          "08",
+          "ambient"
+        ],
+        "name": "Lunch meal",
+        "note": null
+      },
+      {
+        "start": "12:00",
+        "end": "13:30",
+        "choice": [
+          "nap",
+          "09",
+          "ambient"
+        ],
+        "name": "Lunch nap",
+        "note": null
+      },
+      {
+        "start": "13:30",
+        "end": "14:00",
+        "choice": [
+          "work",
+          "03",
+          "ambient"
+        ],
+        "name": "Typing",
+        "note": null
+      },
+      {
+        "start": "14:00",
+        "end": "14:30",
+        "choice": [
+          "work",
+          "04",
+          "ambient"
+        ],
+        "name": "Read documents",
+        "note": null
+      },
+      {
+        "start": "14:30",
+        "end": "15:00",
+        "choice": [
+          "work",
+          "07",
+          "ambient"
+        ],
+        "name": "Shoulder stretch",
+        "note": null
+      },
+      {
+        "start": "15:00",
+        "end": "15:30",
+        "choice": [
+          "work",
+          "03",
+          "ambient"
+        ],
+        "name": "Typing",
+        "note": null
+      },
+      {
+        "start": "15:30",
+        "end": "16:00",
+        "choice": [
+          "work",
+          "04",
+          "ambient"
+        ],
+        "name": "Read documents",
+        "note": null
+      },
+      {
+        "start": "16:00",
+        "end": "16:30",
+        "choice": [
+          "work",
+          "05",
+          "ambient"
+        ],
+        "name": "Sneak phone",
+        "note": null
+      },
+      {
+        "start": "16:30",
+        "end": "17:00",
+        "choice": [
+          "work",
+          "06",
+          "ambient"
+        ],
+        "name": "Drink water",
+        "note": null
+      },
+      {
+        "start": "17:00",
+        "end": "17:30",
+        "choice": [
+          "awaitingWork",
+          "07",
+          "ambient"
+        ],
+        "name": "Shoulder stretch",
+        "note": null
+      },
+      {
+        "start": "17:30",
+        "end": "18:00",
+        "choice": [
+          "awaitingWork",
+          "04",
+          "ambient"
+        ],
+        "name": "Read documents",
+        "note": null
+      },
+      {
+        "start": "18:00",
+        "end": "18:30",
+        "choice": [
+          "work",
+          "03",
+          "ambient"
+        ],
+        "name": "Typing",
+        "note": null
+      },
+      {
+        "start": "18:30",
+        "end": "19:00",
+        "choice": [
+          "work",
+          "07",
+          "ambient"
+        ],
+        "name": "Shoulder stretch",
+        "note": null
+      },
+      {
+        "start": "19:00",
+        "end": "19:30",
+        "choice": [
+          "work",
+          "04",
+          "ambient"
+        ],
+        "name": "Read documents",
+        "note": null
+      },
+      {
+        "start": "19:30",
+        "end": "20:00",
+        "choice": [
+          "countdown",
+          "11",
+          "ambient"
+        ],
+        "name": "Watch clock",
+        "note": null
+      },
+      {
+        "start": "20:00",
+        "end": "20:01",
+        "choice": [
+          "afterwork",
+          "12",
+          "once"
+        ],
+        "name": "Celebrate off work",
+        "note": "one-shot starts only if observed; 19->20 in 3.33s"
+      },
+      {
+        "start": "20:01",
+        "end": "20:30",
+        "choice": [
+          "dinner",
+          "15",
+          "ambient"
+        ],
+        "name": "Dinner",
+        "note": null
+      },
+      {
+        "start": "20:30",
+        "end": "21:00",
+        "choice": [
+          "afterwork",
+          "14",
+          "ambient"
+        ],
+        "name": "Watch TV",
+        "note": null
+      },
+      {
+        "start": "21:00",
+        "end": "21:30",
+        "choice": [
+          "afterwork",
+          "16",
+          "ambient"
+        ],
+        "name": "Read",
+        "note": null
+      },
+      {
+        "start": "21:30",
+        "end": "22:00",
+        "choice": [
+          "afterwork",
+          "13",
+          "ambient"
+        ],
+        "name": "Couch gaming",
+        "note": null
+      },
+      {
+        "start": "22:00",
+        "end": "22:30",
+        "choice": [
+          "afterwork",
+          "17",
+          "ambient"
+        ],
+        "name": "Exercise",
+        "note": null
+      },
+      {
+        "start": "22:30",
+        "end": "23:00",
+        "choice": [
+          "winddown",
+          "16",
+          "ambient"
+        ],
+        "name": "Read",
+        "note": null
+      },
+      {
+        "start": "23:00",
+        "end": "23:25",
+        "choice": [
+          "winddown",
+          "14",
+          "ambient"
+        ],
+        "name": "Watch TV",
+        "note": null
+      },
+      {
+        "start": "23:25",
+        "end": "23:26",
+        "choice": [
+          "winddown",
+          "18",
+          "once"
+        ],
+        "name": "Yawn",
+        "note": "one-shot starts only if observed; 19->20 in 3.33s"
+      },
+      {
+        "start": "23:26",
+        "end": "23:30",
+        "choice": [
+          "winddown",
+          "14",
+          "ambient"
+        ],
+        "name": "Watch TV",
+        "note": null
+      },
+      {
+        "start": "23:30",
+        "end": "23:31",
+        "choice": [
+          "sleep",
+          "19",
+          "once"
+        ],
+        "name": "Fall asleep",
+        "note": "one-shot starts only if observed; 19->20 in 3.33s"
+      },
+      {
+        "start": "23:31",
+        "end": "24:00",
+        "choice": [
+          "sleep",
+          "20",
+          "continuous"
+        ],
+        "name": "Deep sleep",
+        "note": null
+      }
+    ],
+    "separate_salary_fixture": "10:00 action 10 only if actual configured accrual event"
+  }
+}

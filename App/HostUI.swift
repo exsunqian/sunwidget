@@ -275,6 +275,7 @@ private struct PackageThumb: View {
                 // the same scale, so a small preview cannot clip its layout.
                 if plan.kind == .composition || plan.weatherStation != nil || NativePetSpecies.legacyPoster(plan.poster) != nil {
                     HostCompositionSample(plan:thumbnailPlan(plan),logicalSize:hostSampleSize(wide:wide),forceStill:true)
+                        .environment(\.desktopGPTDayDraftPreview,true)
                         .frame(width:size)
                 } else {
                 let preference=PersonalGlassPolicy.ordinaryPreference(explicit:nil,component:plan.appearance?.material,
@@ -282,6 +283,7 @@ private struct PackageThumb: View {
                 let color=DesktopSurfacePolicy.ordinaryColor(material:.ordinary,preference:preference,
                     customColor:plan.appearance?.background,fullColor:true,dark:colorScheme == .dark)
                 NativeRenderView(plan:thumbnailPlan(plan).withDesktopBackground(color),mode:.appPreview)
+                    .environment(\.desktopGPTDayDraftPreview,true)
                     .environment(\.desktopCustomSurface,color != nil)
                     .environment(\.desktopVisualMotionAllowed,false)
                     .frame(width:wide ? 316:158,height:158)
@@ -2010,6 +2012,7 @@ private struct LibraryBareArtwork:View{
         let art=Group{
             if let plan{
                 HostCompositionSample(plan:plan,logicalSize:logical,forceStill:true,refreshWeather:refreshWeather)
+                    .environment(\.desktopGPTDayDraftPreview,true)
                     .frame(width:logical.width,height:logical.height)
                     .scaleEffect(scale)
                     .frame(width:viewSize.width,height:viewSize.height)
@@ -2079,7 +2082,20 @@ private enum CuratedPetPalette:String,CaseIterable,Identifiable,Hashable{
 enum AICompanionAppCatalog {
     static let characters:[AICompanionCharacter] = [.gptDragon,.claudeLady,.grok,.deepseekFish,.gemini,.glm,.qwen,.kimi,.minimax,.doubao]
     static let scenes:[AICompanionScene] = [.work,.gaming,.rest,.sleep,.rain,.idle]
+    static let gptDayIDs = (1...20).map{String(format:"%02d",$0)}
+    static func gptDayReadyIDs()->Set<String> {
+        GPTDaySceneAssets.available().intersection(Set(gptDayIDs))
+    }
+    static func gptDayTitle(_ id:String)->String {
+        guard let clip=GPTDaySceneAssets.clip(id) else{return "动作 "+id+" · 待导入"}
+        return id+" · "+clip.title+(clip.hasTimeline ? "":" · 仅静帧")
+    }
     static func readiness(_ character:AICompanionCharacter)->String {
+        if character == .gptDragon {
+            let ready=gptDayReadyIDs()
+            let animations=ready.filter{GPTDaySceneAssets.clip($0)?.hasTimeline == true}.count
+            return ready.isEmpty ? "0/20 动作素材待导入":"\(ready.count)/20 动作可预览 · \(animations) 段动画"
+        }
         let count=scenes.filter{AICompanionAssetCatalog.status(character:character,scene:$0) == .ready}.count
         return count == 0 ? "素材待导入":"\(count)/\(scenes.count) 场景已就绪"
     }
@@ -2116,6 +2132,7 @@ private struct CuratedThemeCard:View{
         VStack(alignment:.leading,spacing:9){
             if let plan{
                 HostCompositionSample(plan:plan,logicalSize:hostSampleSize(wide:false))
+                    .environment(\.desktopGPTDayDraftPreview,true)
                     .frame(maxWidth:.infinity).accessibilityHidden(true)
             }else{
                 RoundedRectangle(cornerRadius:20).fill(ThemeColor.color(theme.palette.colors.background))
@@ -2198,6 +2215,7 @@ private struct CuratedPetWizard:View{
         VStack(spacing:10){
             if let plan{
                 HostCompositionSample(plan:plan,logicalSize:hostSampleSize(wide:false))
+                    .environment(\.desktopGPTDayDraftPreview,true)
                     .frame(maxWidth:.infinity).accessibilityLabel("小号桌面尺寸预览")
             }else if message==nil{ProgressView().frame(width:158,height:158)}
             else{ContentUnavailableView("预览不可用",systemImage:"exclamationmark.triangle").frame(minHeight:158)}
@@ -3245,6 +3263,7 @@ struct AppEditorPreview:View {
                 if let plan{
                     HostCompositionSample(plan:plan,logicalSize:logical,material:material,
                         customSurface:plan.appearance?.background != nil,forceStill:reduced || !animate,refreshWeather:false)
+                        .environment(\.desktopGPTDayDraftPreview,true)
                         .frame(width:logical.width*factor,height:logical.height*factor)
                         .accessibilityLabel(label)
                 }else{
@@ -3705,6 +3724,7 @@ private struct ComponentAppearanceSheet:View{
     @State private var issue:String?
     @State private var saving=false
     @State private var previewMaterial:DesktopMaterial = .ordinary
+    @State private var gptPreviewAction:String?
     @State private var previewSize:AppEditorPreviewSize
     @State private var sheetDetent:PresentationDetent = .large
     private enum OpenSelector {case character,motion}
@@ -3726,6 +3746,10 @@ private struct ComponentAppearanceSheet:View{
         return p.withDesktopBackground(draft.background)
     }
     private var shownMaterial:DesktopMaterial{PersonalGlassDeployment.isThreeKindBuild ? previewMaterial:.ordinary}
+    private func canPreviewGPTDayActions(_ plan:RenderPlan?)->Bool{
+        guard value.character == .gptDragon,let composition=plan?.composition else{return false}
+        return AICompanionSceneEligibility.work(composition,explicit:true)
+    }
     private var previewCaption:String{
         if useColor,DesktopMaterial.rgb(custom)==nil{return "颜色尚未通过校验 · 仅已保存颜色示意"}
         if PersonalGlassDeployment.isThreeKindBuild,previewMaterial != .ordinary{return "仅前景示意 · 真实壁纸效果由 iOS 桌面渲染"}
@@ -3751,7 +3775,7 @@ private struct ComponentAppearanceSheet:View{
     }
     private func pickCharacter(_ option:AICompanionCharacter){
         guard value.character != option || !value.hasExplicitAICharacter else{return}
-        value.character=option;AppMotion.feedback(reduced)
+        value.character=option;gptPreviewAction=nil;AppMotion.feedback(reduced)
     }
     private func pickMotion(_ option:ComponentMotionPreference){
         guard value.motion != option else{return}
@@ -3805,12 +3829,18 @@ private struct ComponentAppearanceSheet:View{
     var body:some View{
         NavigationStack{
             GeometryReader{g in
+                let previewPlan=draftPreviewPlan
+                let canPreviewGPT=canPreviewGPTDayActions(previewPlan)
+                let ready=canPreviewGPT ? AICompanionAppCatalog.gptDayReadyIDs():Set<String>()
+                let selectedAction=gptPreviewAction.flatMap{ready.contains($0) ? $0:nil}
                 VStack(spacing:0){
                     VStack(spacing:6){
                         AppEditorSizePicker(size:$previewSize)
-                        AppEditorPreview(plan:draftPreviewPlan,size:previewSize,availableWidth:max(1,g.size.width-32),
+                        AppEditorPreview(plan:previewPlan,size:previewSize,availableWidth:max(1,g.size.width-32),
                             height:max(86,min(160,g.size.height*0.30)),material:shownMaterial,
                             animate:value.motion != .still,caption:previewCaption)
+                            .environment(\.desktopGPTDayAction,selectedAction)
+                            .id(selectedAction)
                     }.padding(.horizontal,16).padding(.top,4).padding(.bottom,8)
                     Divider()
                     Form{
@@ -3867,10 +3897,17 @@ private struct ComponentAppearanceSheet:View{
                                 }.padding(.vertical,4).transition(reduced ? .identity:.opacity)
                                 Text("角色选择会保存；未导入的场景不会借用旧动物或其他角色素材。现有自定义图像与数据保留。")
                                     .font(.caption).foregroundStyle(.secondary)
-                                ForEach(AICompanionAppCatalog.scenes,id:\.self){scene in
-                                    HStack{Text(scene.title).font(.caption);Spacer()
-                                        Text(AICompanionAssetCatalog.status(character:value.character,scene:scene).title)
-                                            .font(.caption).foregroundStyle(.secondary)}
+                                if value.character == .gptDragon{
+                                    Text(AICompanionAppCatalog.readiness(value.character)).font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    Text("工作与生活目录包含 20 个动作，先校验目录与静帧，动画各帧在播放时校验；仅静帧素材不会冒充动画。")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }else{
+                                    ForEach(AICompanionAppCatalog.scenes,id:\.self){scene in
+                                        HStack{Text(scene.title).font(.caption);Spacer()
+                                            Text(AICompanionAssetCatalog.status(character:value.character,scene:scene).title)
+                                                .font(.caption).foregroundStyle(.secondary)}
+                                    }
                                 }
                             }
                             selectorRow("动画",current:value.motion.title,type:.motion)
@@ -3878,6 +3915,22 @@ private struct ComponentAppearanceSheet:View{
                                 LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:7),count:2),spacing:7){
                                     ForEach([ComponentMotionPreference.automatic,.still,.workPreview,.gamingPreview]){motionTile($0)}
                                 }.padding(.vertical,4).transition(reduced ? .identity:.opacity)
+                            }
+                            if canPreviewGPT{
+                                if !ready.isEmpty{
+                                    Picker("仅预览指定动作",selection:$gptPreviewAction){
+                                        Text("自动（实际班表）").tag(Optional<String>.none)
+                                        ForEach(AICompanionAppCatalog.gptDayIDs.filter{ready.contains($0)},id:\.self){id in
+                                            Text(AICompanionAppCatalog.gptDayTitle(id)).tag(Optional(id))
+                                        }
+                                    }.pickerStyle(.menu).accessibilityIdentifier("appearance.gptDayActionPreview")
+                                        .onChange(of:gptPreviewAction){_,_ in AppMotion.feedback(reduced)}
+                                    Text("只改变上方草稿预览，不保存为指定动作，也不会触发真实工资或工作事件。静止模式仅显示海报。")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }else{
+                                    Text("20 动作包尚未通过校验，暂无指定动作预览。")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                             Text("仅播放所选 AI 角色已验收的真实对应场景。素材待导入时不播放其他角色或旧动物动作；工资、班表及天气数据不受影响。").font(.caption).foregroundStyle(.secondary)
                         }

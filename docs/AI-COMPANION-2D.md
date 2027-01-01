@@ -41,3 +41,12 @@ An optional native-widget color glyph carrier accepts only a separately approved
 ## Verification
 
 `python3 -B Tests/AICompanionPackChecks.py` checks authorization, malformed metadata, source path safety, canvas, preserved file hashes, scene isolation, overwrite prevention, tamper detection and optional native carrier bitmaps using only temporary synthetic fixtures. On macOS with the required SDK run `Scripts/check.sh` and the actual widget/device acceptance path. Neither static source parse nor pack verification substitutes for a signed application build, the expected material behavior or a real-device animation test.
+
+
+## GPT daily motion test candidate
+
+The 20-action policy reuses the validated WorkReadout work intervals, including overtime and explicit calendar exceptions. Daily slot selection is stable per component/role, guarantees applicable episode coverage in ordinary full workdays, and only claims one-shot events when actually played. A salary coin animation is an estimated positive-accrual cue, not a payment notification. The sleep entry leads to the continuous sleeping action without a fade or star effect. The 30-minute story bucket is not an OS refresh guarantee.
+
+The existing coarse six-scene pack stays supported for other roles. GPT daily resource paths are separate, owner-local directories: `App/Resources/GPTDayScenesPrivate` (full unique alpha frames with ordered indices and posters) and `Widget/Resources/GPTDayScenesPrivate` (poster-only projection). Both are ignored except the placeholder README and bundled **only** in their respective targets. No owner archive, third-party art, or credentials may be committed. The static Widget fallback selects the corresponding verified visible poster; full native animation needs a later real-device proof and cannot be claimed based on the App preview or the asset frame rate.
+
+Use the executable Python reference, tests and synthetic fixture workflow in `Prototypes/AICompanionDaySchedule`. A real Apple SDK build, simulator integration, and actual signed device behavior are separate acceptance results.

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — GPT day-scene scheduling candidate
+
+- Add an owner-local 20-episode GPT daily motion resolver with the existing effective work calendar, actual current pay-segment eligibility, last-shift countdown, weighted coverage and stable one-shot/sleep handoff. Normal complete workdays with eligible pay and observed boundary events can cover all 20 episodes; unavailable or inapplicable episodes are not forced.
+- Keep full App episode PNG/timing pack and Widget poster-only projection in separate target-specific private resources. The approved source archive is not bundled or committed. Preserve glass material and work/pay business state. Native Widget multi-frame playback remains a separate device-acceptance gate.
+- Python reference and exhaustive independent day simulations are validated; Apple toolchain builds and physical-device behavior remain pending until verified. See [daily motion schedule](Prototypes/AICompanionDaySchedule/README.md).
+
 ## Unreleased — Owner-local 2D AI companion foundation
 
 - Replace the stock animal selector with ten AI-role identifiers, work/gaming and other separately approved scene packs, while retaining workday calculations, desktop identity, legacy saved settings and materials. Add local pack validation and import without bundling unapproved character art. See [AI companion local assets](docs/AI-COMPANION-2D.md). Native iOS build/device and final animation acceptance remain separate.

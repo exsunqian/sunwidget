@@ -876,6 +876,231 @@ private struct AICompanionSceneView:View {
     }
 }
 
+
+// App-local preview override. Never persisted or used by a real WidgetKit entry.
+private struct GPTDayActionKey:EnvironmentKey {static let defaultValue:String?=nil}
+private struct GPTDayDraftKey:EnvironmentKey {static let defaultValue=false}
+extension EnvironmentValues {
+    var desktopGPTDayAction:String?{get{self[GPTDayActionKey.self]}set{self[GPTDayActionKey.self]=newValue}}
+    var desktopGPTDayDraftPreview:Bool{get{self[GPTDayDraftKey.self]}set{self[GPTDayDraftKey.self]=newValue}}
+}
+private enum GPTDaySceneImages {
+    private static let cache:NSCache<NSString,UIImage>={
+        let c=NSCache<NSString,UIImage>();c.countLimit=12;c.totalCostLimit=9*1_048_576;return c
+    }()
+    static func image(_ clip:GPTDaySceneClip,index:Int?=nil)->UIImage?{
+        let file:GPTDaySceneFile?
+        if let index {file=clip.file(at:index)}else{file=clip.posterFile}
+        guard let file else{return nil};let key=file.sha256 as NSString
+        if let old=cache.object(forKey:key){return old}
+        let data:Data?
+        if let index {data=clip.imageData(at:index)}else{data=clip.posterData()}
+        guard let bytes=data,let image=UIImage(data:bytes),let cg=image.cgImage else{return nil}
+        cache.setObject(image,forKey:key,cost:cg.bytesPerRow*cg.height);return image
+    }
+}
+private struct GPTDayRequest:Equatable {
+    let id:String,key:String,once:Bool,nextID:String?,explicit:Bool
+}
+private enum GPTDaySelection {
+    static func choice(readout:WorkReadout?,date:Date,instance:UUID,kind:ModuleKind,
+                       explicitID:String?,motion:DesktopPetMotion,staticOnly:Bool,
+                       consumed:Set<String> = [],salaryEvent:String?=nil,observedSleep:Bool=false)->(GPTDayRequest?,String?) {
+        let available=GPTDaySceneAssets.available()
+        if explicitID==nil && motion == .attentionPreview {return (nil,nil)}
+        let demo=explicitID ?? (motion == .workPreview ? "03" : (motion == .gamingPreview ? "13":nil))
+        if let demo {
+            guard available.contains(demo),let clip=GPTDaySceneAssets.clip(demo) else{return (nil,nil)}
+            return (.init(id:demo,key:"preview:"+demo,once:clip.action.playback=="onceThenStill",nextID:demo=="19" && available.contains("20") ? "20":nil,explicit:true),nil)
+        }
+        // Salary shares ordinary life stories, but not the countdown-only cue.
+        let lifeAvailable=kind == .earnedToday ? available.subtracting(["11"]):available
+        guard let (policy,second)=try? AICompanionDayPolicy.from(readout:readout,now:date,componentID:instance,
+                role:"gptDragon",available:lifeAvailable) else{return (nil,nil)}
+        let spans=policy.spans()
+        guard let base=spans.first(where:{$0.start<=second && second<$0.end})?.choice else{return (nil,nil)}
+        var chosen=base
+        if !staticOnly && motion != .preview {
+            let domain:AICompanionDayPolicy.Domain=kind == .earnedToday ? .salary:.countdown
+            let special=policy.choose(second:second,spans:spans,domain:domain,consumed:consumed,
+                                      salaryEvent:salaryEvent,actualAccrual:salaryEvent != nil)
+            chosen=special.action != nil ? special:policy.choose(second:second,spans:spans,domain:.life,
+                                                                  consumed:consumed,observedSleepBoundary:observedSleep)
+        }
+        guard let id=chosen.action,let key=chosen.key,let clip=GPTDaySceneAssets.clip(id) else{return (nil,base.phase)}
+        return (.init(id:id,key:motion == .preview ? "preview:"+id:key,once:chosen.mode=="once" || clip.action.playback=="onceThenStill",nextID:chosen.nextAction,explicit:motion == .preview),base.phase)
+    }
+}
+// Bounded local presentation ledger: only the visibly starting App animation
+// consumes a stable one-shot key. The Widget never writes or plays it, and
+// explicit previews do not mark actual events. No money is stored here.
+private enum GPTDayEventLedger {
+    private static let defaultsKey="GPTDailySceneConsumed.v1"
+    private static let lock=NSLock()
+    private static func prefix(_ component:UUID,_ kind:ModuleKind)->String {component.uuidString.lowercased()+"|"+kind.rawValue+"|"}
+    static func consumed(_ component:UUID,_ kind:ModuleKind)->Set<String>{
+        lock.lock();defer{lock.unlock()}
+        let p=prefix(component,kind)
+        return Set((UserDefaults.standard.stringArray(forKey:defaultsKey) ?? []).filter{$0.hasPrefix(p)}.map{String($0.dropFirst(p.count))})
+    }
+    static func consume(_ key:String,component:UUID,kind:ModuleKind)->Bool{
+        lock.lock();defer{lock.unlock()}
+        let identifier=prefix(component,kind)+key
+        var rows=UserDefaults.standard.stringArray(forKey:defaultsKey) ?? []
+        guard !rows.contains(identifier) else{return false}
+        rows.append(identifier);UserDefaults.standard.set(Array(rows.suffix(2048)),forKey:defaultsKey);return true
+    }
+}
+// App player: stable start, entry once, core loop, exit only on episode change.
+// The existing 30s schedule refresh is independent of this foreground clock.
+private final class GPTDayPlayer:ObservableObject {
+    struct Playing {
+        var request:GPTDayRequest;var clip:GPTDaySceneClip;var start:Date
+        var exitStart:Date?;var pending:GPTDayRequest?
+    }
+    struct Sample {let clip:GPTDaySceneClip,index:Int,advance:Bool}
+    private struct PayObservation{let day:String,segment:String,allocation:String,revision:UUID,estimate:Decimal,date:Date}
+    @Published private(set) var playing:Playing?
+    @Published private(set) var evaluated=false
+    private var previousPhase:String?,previousScheduleDate:Date?
+    private var previousPay:PayObservation?
+    private var latest:(WorkReadout?,Date,UUID,UUID,ModuleKind,String?,DesktopPetMotion)?
+    private var draftScope=false
+    private var draftConsumed=Set<String>()
+    private func consumed(_ id:UUID,_ kind:ModuleKind)->Set<String>{draftScope ? draftConsumed:GPTDayEventLedger.consumed(id,kind)}
+    private func consume(_ key:String,_ id:UUID,_ kind:ModuleKind)->Bool{
+        if draftScope{return draftConsumed.insert(key).inserted}
+        return GPTDayEventLedger.consume(key,component:id,kind:kind)
+    }
+    private func payEvent(_ readout:WorkReadout?,_ now:Date,revision:UUID)->String?{
+        guard let readout,readout.salaryEnabled,let reading=readout.reading(at:now),reading.phase == .working,
+              let estimate=reading.amount,let row=readout.days.first(where:{$0.date==reading.day.description}),
+              row.estimateUnavailable != true,let pay=row.paySegments?.first(where:{
+                  let t=now.timeIntervalSince(reading.day.midnight);return Double($0.start*60)<=t && t<Double($0.end*60)
+              }),let rate=WorkReadout.number(pay.amount),rate>0 else{previousPay=nil;return nil}
+        let segment="\(pay.start)-\(pay.end)",prior=previousPay
+        let allocation=(row.paySegments ?? []).map{"\($0.start)-\($0.end):\($0.amount):\($0.isOvertime)"}.joined(separator:"|")
+        previousPay=PayObservation(day:row.date,segment:segment,allocation:allocation,revision:revision,estimate:estimate,date:now)
+        // Fictional coin cue on a verified positive-rate estimate update; do
+        // not infer a payment from amount, or play on a cold-start balance.
+        guard let prior,prior.day==row.date,prior.segment==segment,prior.allocation==allocation,prior.revision==revision,now>prior.date,estimate>prior.estimate else{return nil}
+        return segment+":"+String(Int(now.timeIntervalSince(reading.day.midnight))/900)
+    }
+    func update(readout:WorkReadout?,date:Date,instance:UUID,revision:UUID,kind:ModuleKind,explicitID:String?,motion:DesktopPetMotion,draft:Bool=false,visualNow:Date=Date(),observe:Bool=true){
+        if draftScope != draft {draftScope=draft;draftConsumed.removeAll();playing=nil;previousPhase=nil;previousScheduleDate=nil;previousPay=nil}
+        latest=(readout,date,instance,revision,kind,explicitID,motion)
+        let initial=GPTDaySelection.choice(readout:readout,date:date,instance:instance,kind:kind,explicitID:explicitID,motion:motion,staticOnly:true)
+        let observedSleep=observe && !draftScope && previousPhase != nil && previousPhase != "sleep" && initial.1=="sleep" &&
+            (previousScheduleDate.map{date.timeIntervalSince($0)>0 && date.timeIntervalSince($0)<=120} ?? false)
+        let event=observe && !draftScope && kind == .earnedToday && explicitID==nil && motion == .automatic ? payEvent(readout,date,revision:revision):nil
+        if observe {previousPhase=initial.1;previousScheduleDate=date}
+        let chosen=GPTDaySelection.choice(readout:readout,date:date,instance:instance,kind:kind,explicitID:explicitID,motion:motion,staticOnly:false,
+                                         consumed:consumed(instance,kind),salaryEvent:event,observedSleep:observedSleep).0
+        request(chosen,at:visualNow);evaluated=true
+    }
+    private func begin(_ desired:GPTDayRequest?,at time:Date){
+        guard let desired,let clip=GPTDaySceneAssets.clip(desired.id),clip.posterData() != nil else {playing=nil;return}
+        if desired.once && !desired.explicit,let (_,_,instance,_,kind,_,_)=latest,
+           !consume(desired.key,instance,kind){playing=nil;return}
+        playing=Playing(request:desired,clip:clip,start:time,exitStart:nil,pending:nil)
+        if let next=desired.nextID,let nextClip=GPTDaySceneAssets.clip(next),nextClip.posterData() != nil {
+            // No generated fade, blank or return to sitting between 19 and 20.
+            let key=desired.key.hasSuffix(":entry") ? String(desired.key.dropLast(6)):desired.key+":sleep"
+            request(.init(id:next,key:key,once:false,nextID:nil,explicit:desired.explicit),at:time)
+        }else if desired.once && !desired.explicit,let (readout,date,instance,_,kind,explicit,motion)=latest {
+            let next=GPTDaySelection.choice(readout:readout,date:date,instance:instance,kind:kind,explicitID:explicit,motion:motion,staticOnly:false,
+                                            consumed:consumed(instance,kind)).0
+            if next != desired {request(next,at:time)}
+        }
+    }
+    private func request(_ desired:GPTDayRequest?,at time:Date){
+        guard var old=playing else{begin(desired,at:time);return}
+        if old.request==desired{return}
+        if let next=old.request.nextID,next==desired?.id,old.pending?.id==desired?.id{return}
+        if old.exitStart != nil {
+            if old.pending != desired {old.pending=desired;playing=old};return
+        }
+        let elapsed=max(0,time.timeIntervalSince(old.start)),clip=old.clip
+        let lead=Double(clip.entryFrames)/Double(clip.fps),core=Double(clip.coreFrames)/Double(clip.fps)
+        let endCore=old.request.once ? max(elapsed,lead+core):lead+max(1,ceil(max(0,elapsed-lead)/core))*core
+        old.exitStart=old.start.addingTimeInterval(endCore);old.pending=desired;playing=old
+    }
+    func sample(at date:Date)->Sample?{
+        guard let p=playing else{return nil}
+        let clip=p.clip,elapsed=max(0,date.timeIntervalSince(p.start))
+        if let exiting=p.exitStart,date>=exiting {
+            let seconds=max(0,date.timeIntervalSince(exiting)),slot=Int(min(Double(Int.max/2),seconds*Double(clip.fps)))
+            if slot<clip.exitFrames{return .init(clip:clip,index:clip.entryFrames+clip.coreFrames+slot,advance:false)}
+            if let next=p.pending,let n=GPTDaySceneAssets.clip(next.id) {
+                return .init(clip:n,index:n.coreIndex(elapsedSeconds:max(0,seconds-Double(clip.exitFrames)/Double(clip.fps)),once:next.once),advance:true)
+            }
+            return .init(clip:clip,index:clip.terminalCoreIndex,advance:true)
+        }
+        return .init(clip:clip,index:clip.coreIndex(elapsedSeconds:elapsed,once:p.request.once),advance:false)
+    }
+    func advance(at date:Date){
+        guard let p=playing,let exit=p.exitStart else{return}
+        let start=exit.addingTimeInterval(Double(p.clip.exitFrames)/Double(p.clip.fps));guard date>=start else{return}
+        // On return from suspension, never catch up a missed historical entry,
+        // celebration or salary event. Resolve the current trusted day again.
+        if date.timeIntervalSince(start)>0.5,let (readout,_,id,revision,kind,explicit,motion)=latest {
+            playing=nil
+            update(readout:readout,date:date,instance:id,revision:revision,kind:kind,explicitID:explicit,motion:motion,draft:draftScope,visualNow:date,observe:false)
+            return
+        }
+        begin(p.pending,at:start)
+        if playing==nil,p.pending != nil,let (readout,now,id,revision,kind,explicit,motion)=latest {
+            update(readout:readout,date:now,instance:id,revision:revision,kind:kind,explicitID:explicit,motion:motion,draft:draftScope,visualNow:date,observe:false)
+        }
+    }
+}
+private struct GPTDayView:View {
+    let instance:UUID,revision:UUID,kind:ModuleKind,readout:WorkReadout?,mode:RenderMode
+    let width:CGFloat,height:CGFloat,ink:Color,date:Date
+    @Environment(\.desktopCompanionFramePreview) private var hostFramePreview
+    @Environment(\.desktopVisualMotionAllowed) private var allowed
+    @Environment(\.desktopPetMotion) private var motion
+    @Environment(\.desktopGPTDayAction) private var overrideAction
+    @Environment(\.desktopGPTDayDraftPreview) private var draft
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private var app:Bool{mode == .appPreview || hostFramePreview}
+    private var active:Bool{app && GPTDaySceneAssets.catalog().values.contains(where:{$0.hasTimeline}) && VisualMotionPermission.permits(allowed:allowed,available:motion != .still,reduced:reduced,lowPower:ProcessInfo.processInfo.isLowPowerModeEnabled,appPreview:true)}
+    private var preview:String?{app ? overrideAction:nil}
+    @StateObject private var player=GPTDayPlayer()
+    private struct UpdateKey:Hashable{let date:Date,revision:UUID,id:String?,motion:DesktopPetMotion,active:Bool,draft:Bool}
+    private var key:UpdateKey{.init(date:date,revision:revision,id:preview,motion:motion,active:active,draft:draft)}
+    private func art(_ image:UIImage)->some View{
+        Image(uiImage:image).renderingMode(.original).resizable().widgetAccentedRenderingMode(.fullColor)
+            .scaledToFit().frame(width:width,height:height)
+    }
+    private var missing:some View {
+        VStack(spacing:3){Text(AICompanionCharacter.gptDragon.title).font(.system(size:11,weight:.semibold));Text("当前时段素材待导入").font(.system(size:9)).multilineTextAlignment(.center)}
+            .foregroundStyle(ink.opacity(0.76)).frame(width:width,height:height)
+    }
+    @ViewBuilder private var still:some View{
+        let chosen=GPTDaySelection.choice(readout:readout,date:date,instance:instance,kind:kind,explicitID:preview,motion:motion,staticOnly:true).0
+        if let id=chosen?.id,let clip=GPTDaySceneAssets.clip(id),let poster=GPTDaySceneImages.image(clip){art(poster)}else{missing}
+    }
+    var body:some View {
+        Group {
+            if active {
+                TimelineView(.animation(minimumInterval:1/24.0)){context in
+                    let sample=player.sample(at:context.date)
+                    Group {
+                        if let sample,let image=GPTDaySceneImages.image(sample.clip,index:sample.index) ?? GPTDaySceneImages.image(sample.clip){art(image)}
+                        else if player.evaluated {still}
+                        else {Color.clear.frame(width:width,height:height)}
+                    }.onChange(of:sample?.advance == true,initial:true){_,due in if due {player.advance(at:context.date)}}
+                }.task(id:key){player.update(readout:readout,date:date,instance:instance,revision:revision,kind:kind,explicitID:preview,motion:motion,draft:draft)}
+            }else{
+                // Real WidgetKit uses only a matching validated visible poster.
+                still
+            }
+        }.frame(width:width,height:height).clipped().accessibilityElement(children:.ignore)
+            .accessibilityLabel(Text(verbatim:AICompanionCharacter.gptDragon.title))
+    }
+}
+
 private struct DesktopPetSelectionKey:EnvironmentKey{
     static let defaultValue:ComponentAnimalPreference = .inherit
 }
@@ -938,9 +1163,14 @@ private struct CompositionNativeView:View {
                 let state=AICompanionScene.selected(phase:reading?.phase,motion:petMotion)
                 ZStack(alignment:.topLeading){
                     if useAI {
-                        AICompanionSceneView(character:role,scene:state,mode:mode,width:art.width,height:art.height,
-                            ink:ink(work),date:renderedAt)
-                            .offset(x:art.x,y:art.y)
+                        if role == .gptDragon {
+                            GPTDayView(instance:plan.instanceID,revision:plan.publicationID,kind:work.kind,readout:composition.workReadout,mode:mode,
+                                       width:art.width,height:art.height,ink:ink(work),date:renderedAt)
+                                .id(plan.instanceID.uuidString+"|"+work.kind.rawValue).offset(x:art.x,y:art.y)
+                        }else{
+                            AICompanionSceneView(character:role,scene:state,mode:mode,width:art.width,height:art.height,
+                                ink:ink(work),date:renderedAt).offset(x:art.x,y:art.y)
+                        }
                     }else if let picture=composition.modules.last {
                         // Unrecognized user illustration remains intact and
                         // stationary, not silently replaced with another role.
@@ -992,6 +1222,7 @@ private struct CompositionNativeView:View {
 }
 
 struct NativeRenderView:View {
+    @Environment(\.desktopCompanionFramePreview) private var hostFramePreview
     let plan:RenderPlan
     let mode:RenderMode
     var renderedAt:Date?=nil
@@ -1310,7 +1541,8 @@ struct NativeRenderView:View {
     var body:some View{
         GeometryReader{g in
             if plan.kind == .composition,let composition=plan.composition{
-                if mode == .appPreview{
+                if mode == .appPreview || (hostFramePreview && (aiCompanion ?? plan.appearance?.character ?? .gptDragon) == .gptDragon &&
+                    AICompanionSceneEligibility.work(composition,explicit:aiCompanion != nil || plan.appearance?.hasExplicitAICharacter == true)){
                     TimelineView(.periodic(from:Date(),by:30)){context in
                         CompositionNativeView(plan:plan,composition:composition,renderedAt:context.date,mode:mode)
                     }

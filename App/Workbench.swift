@@ -615,7 +615,7 @@ enum WorkshopDraftWrite:HostFileCommand {
     private func moduleThumbnail(_ recipe:WorkshopRecipe)->some View{
         Group{
             if let p=package,let new=try? recipe.applying(to:p,photo:samplePhoto),let render=try? WorkshopCodec.preview(new){
-                NativeRenderView(plan:render,mode:.appPreview).environment(\.desktopVisualMotionAllowed,false).frame(width:148,height:148).scaleEffect(0.50).frame(width:74,height:74).clipped().allowsHitTesting(false)
+                NativeRenderView(plan:render,mode:.appPreview).environment(\.desktopGPTDayDraftPreview,true).environment(\.desktopVisualMotionAllowed,false).frame(width:148,height:148).scaleEffect(0.50).frame(width:74,height:74).clipped().allowsHitTesting(false)
             }else{
                 Image(systemName:recipe.icon).font(.title2).foregroundStyle(ThemeColor.color(recipe.colors.1)).frame(width:74,height:74).background(ThemeColor.color(recipe.colors.0),in:RoundedRectangle(cornerRadius:14))
             }
@@ -1002,6 +1002,7 @@ private struct AICompanionShelfView:View{
     var locked=false
     let select:(Data)->String?
     @State private var scene=AICompanionScene.idle
+    @State private var gptAction="01"
     @State private var pending:AICompanionCharacter?
     @State private var errorText:String?
 
@@ -1033,29 +1034,64 @@ private struct AICompanionShelfView:View{
         }footer:{
             Text(replacing ? "只有已验收的真实 2D 画面能替换当前图像，点「应用」生效。":"只有已验收的真实 2D 静帧能作为独立图像模块添加。未导入场景不使用其他角色或旧动物占位；动画由组件的 AI 角色外观管理。")
         }
+        if visible.contains(.gptDragon){
+            Section{
+                let ready=AICompanionAppCatalog.gptDayReadyIDs()
+                Text(AICompanionAppCatalog.readiness(.gptDragon)).font(.caption).foregroundStyle(.secondary)
+                if !ready.isEmpty{
+                    let selected=ready.contains(gptAction) ? gptAction:(ready.sorted().first ?? "01")
+                    Picker("选择动作",selection:Binding(get:{selected},set:{gptAction=$0})){
+                        ForEach(AICompanionAppCatalog.gptDayIDs.filter{ready.contains($0)},id:\.self){id in
+                            Text(AICompanionAppCatalog.gptDayTitle(id)).tag(id)
+                        }
+                    }.pickerStyle(.menu).accessibilityIdentifier("workshop.gptDayAction")
+                    if let clip=GPTDaySceneAssets.clip(selected),let data=clip.posterData(),let image=UIImage(data:data){
+                        HStack(spacing:12){
+                            Image(uiImage:image).resizable().scaledToFit().frame(width:72,height:72)
+                            VStack(alignment:.leading,spacing:4){
+                                Text(AICompanionAppCatalog.gptDayTitle(selected)).font(.subheadline.weight(.medium))
+                                Text("已校验的真实静帧 · 仅预览").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                        }.frame(minHeight:76)
+                            .accessibilityElement(children:.combine)
+                            .accessibilityIdentifier("workshop.gptDayAction."+selected)
+                    }else{
+                        Text("当前动作静帧不可用").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }header:{
+                Text("GPT 龙娘 · 工作与生活动作")
+            }footer:{
+                Text("仅供本人本机预览，不嵌入可分享的组件包。完整动画请在工作组件的外观内预览；自动班表不受此选择影响。")
+            }
+        }
         if visible.isEmpty{
             Section{Text("没有匹配的角色，请清除搜索试试。").font(.footnote).foregroundStyle(.secondary)}
         }else{
-            Section("角色 · "+scene.title){
-                ForEach(visible,id:\.id){character in
-                    let status=AICompanionAssetCatalog.status(character:character,scene:scene)
-                    if status == .ready,let image=AICompanionThumbnails.image(character,scene){
-                        Button{if converting{pending=character}else{apply(character)}}label:{
-                            HStack(spacing:12){
-                                Image(uiImage:image).resizable().scaledToFit().frame(width:62,height:62)
-                                VStack(alignment:.leading,spacing:4){Text(character.title).font(.subheadline.weight(.medium));Text(status.title).font(.caption).foregroundStyle(.secondary)}
-                                Spacer();Image(systemName:"plus.circle").foregroundStyle(.teal)
-                            }.frame(minHeight:66).contentShape(Rectangle())
-                        }.buttonStyle(AppEditorPressStyle()).disabled(full || locked)
-                            .accessibilityLabel(character.title+"、"+scene.title+"、"+status.title)
-                            .accessibilityHint(replacing ? "只替换当前图像":"作为图像模块添加")
-                            .accessibilityIdentifier("workshop.character."+scene.rawValue+"."+character.id)
-                    }else{
-                        HStack{
-                            VStack(alignment:.leading,spacing:4){Text(character.title).font(.subheadline.weight(.medium));Text(status == .ready ? "素材暂不可用" : status.title).font(.caption).foregroundStyle(.secondary)}
-                            Spacer();Text("不可添加").font(.caption).foregroundStyle(.secondary)
-                        }.padding(.vertical,5).accessibilityElement(children:.combine)
-                            .accessibilityIdentifier("workshop.character.pending."+scene.rawValue+"."+character.id)
+            let coarse=visible.filter{$0 != .gptDragon || AICompanionAssetCatalog.status(character:$0,scene:scene) == .ready}
+            if !coarse.isEmpty{
+                Section("角色 · "+scene.title){
+                    ForEach(coarse,id:\.id){character in
+                        let status=AICompanionAssetCatalog.status(character:character,scene:scene)
+                        if status == .ready,let image=AICompanionThumbnails.image(character,scene){
+                            Button{if converting{pending=character}else{apply(character)}}label:{
+                                HStack(spacing:12){
+                                    Image(uiImage:image).resizable().scaledToFit().frame(width:62,height:62)
+                                    VStack(alignment:.leading,spacing:4){Text(character.title).font(.subheadline.weight(.medium));Text(status.title).font(.caption).foregroundStyle(.secondary)}
+                                    Spacer();Image(systemName:"plus.circle").foregroundStyle(.teal)
+                                }.frame(minHeight:66).contentShape(Rectangle())
+                            }.buttonStyle(AppEditorPressStyle()).disabled(full || locked)
+                                .accessibilityLabel(character.title+"、"+scene.title+"、"+status.title)
+                                .accessibilityHint(replacing ? "只替换当前图像":"作为图像模块添加")
+                                .accessibilityIdentifier("workshop.character."+scene.rawValue+"."+character.id)
+                        }else{
+                            HStack{
+                                VStack(alignment:.leading,spacing:4){Text(character.title).font(.subheadline.weight(.medium));Text(status == .ready ? "素材暂不可用" : status.title).font(.caption).foregroundStyle(.secondary)}
+                                Spacer();Text("不可添加").font(.caption).foregroundStyle(.secondary)
+                            }.padding(.vertical,5).accessibilityElement(children:.combine)
+                                .accessibilityIdentifier("workshop.character.pending."+scene.rawValue+"."+character.id)
+                        }
                     }
                 }
             }

@@ -1,0 +1,1 @@
+Owner-local GPT day-scene poster projection only. Widget target only; no complete animation frames or video files. Native loop playback requires separate device verification.

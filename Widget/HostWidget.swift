@@ -1,6 +1,7 @@
 import SwiftUI
 import WidgetKit
 import OSLog
+import UIKit
 
 struct HostEntry:TimelineEntry{
     let date:Date
@@ -131,6 +132,73 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
         if let station=e.plan?.activeWeatherStation,!context.isPreview{e.weather=await WeatherService.shared.cached(station:station)}
         return e
     }
+    // Only the already validated GPT poster set may introduce day-scene
+    // refresh boundaries. WidgetKit receives dated stills, not video frames.
+    private func gptDayTimeline(current:HostEntry,composition c:ResolvedComposition,
+                                readout:WorkReadout?,kind:ModuleKind,available:Set<String>,
+                                includeAmbient:Bool)->Timeline<HostEntry>?{
+        guard let plan=current.plan,!available.isEmpty else{return nil}
+        let now=current.date,horizon=now.addingTimeInterval(36*3600)
+        let calendar=CivilDay.calendar,midnight=calendar.startOfDay(for:now)
+        // Business boundaries, known sleep/meal/phase changes and Shanghai
+        // midnight have priority over ordinary weighted 30-minute rotations.
+        var essential=Set(readout.map{NativePetTimeline.upcoming($0,after:now)} ?? []),ambient=Set<Date>()
+        let role=current.character ?? plan.appearance?.character ?? .gptDragon
+        let sceneAssets=kind == .earnedToday ? available.subtracting(["11"]):available
+        guard role == .gptDragon,!sceneAssets.isEmpty else{return nil}
+        for offset in 0...2 {
+            guard let start=calendar.date(byAdding:.day,value:offset,to:midnight),start<=horizon else{continue}
+            if start>now{essential.insert(start)}
+            let sample=max(now,start)
+            guard readout?.reading(at:sample) != nil,
+                  let (policy,second)=try? AICompanionDayPolicy.from(readout:readout,now:sample,
+                      componentID:plan.instanceID,role:role.rawValue,available:sceneAssets) else{continue}
+            let spans=policy.spans()
+            // Use the policy's own advisory boundary walk. One-shot cue
+            // windows are not needed for an immutable Widget still.
+            var cursor=second
+            for _ in 0..<1500 {
+                guard let b=policy.nextBoundary(second:cursor,spans:spans),b>cursor,b<=86400 else{break}
+                let at=start.addingTimeInterval(Double(b))
+                if at>horizon{break}
+                if b==86400 {
+                    if at>now{essential.insert(at)}
+                    break
+                }
+                if at>now,
+                   let before=spans.first(where:{$0.start<=b-1 && b-1<$0.end})?.choice,
+                   let after=spans.first(where:{$0.start<=b && b<$0.end})?.choice {
+                    if before.phase != after.phase {essential.insert(at)}
+                    else if includeAmbient && before.action != after.action {ambient.insert(at)}
+                }
+                cursor=b
+            }
+        }
+        if essential.isEmpty && ambient.isEmpty{return nil}
+        // Preserve existing financial deadlines. Never permit lower-priority
+        // art slots to consume the slots needed for actual shift boundaries.
+        let salaryRefresh=kind == .earnedToday ? CompositionClock.nextRefresh(c,after:now):nil
+        func eligible(_ date:Date)->Bool {date>now && date<=horizon && (salaryRefresh.map{date<$0} ?? true)}
+        let important=essential.filter(eligible).sorted()
+        let lower=ambient.subtracting(essential).filter(eligible).sorted()
+        let cap=11 // current entry + at most eleven future entries
+        let keepImportant=Array(important.prefix(cap))
+        let keepLower=Array(lower.prefix(max(0,cap-keepImportant.count)))
+        let chosen=Array(Set(keepImportant+keepLower)).sorted()
+        let omitted=Set(important+lower).subtracting(chosen).min()
+        // Reload no later than the earliest omitted time. Essential future
+        // entries remain precomputed as fallback if the OS delays the reload.
+        var reload=salaryRefresh
+        if let omitted, reload == nil || omitted<reload!{reload=omitted}
+        if reload == nil {
+            // The bounded plan always refreshes at/after its last known entry
+            // or the next local midnight, even when a cache row is missing.
+            reload=chosen.last ?? calendar.date(byAdding:.day,value:1,to:midnight)
+        }
+        guard let deadline=reload,deadline>now else{return nil}
+        return Timeline(entries:[current]+chosen.map{current.at($0)},policy:.after(deadline))
+    }
+
     func timeline(for configuration:HostWidgetConfiguration,in context:Context) async->Timeline<HostEntry>{
         // No polling, no private API, no unauthorized host container access.
         var current=entry(configuration,isPreview:context.isPreview)
@@ -145,6 +213,16 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
         }
         if let c=current.plan?.composition,let work=c.modules.first,
            AICompanionSceneEligibility.work(c,explicit:current.character != nil || current.plan?.appearance?.hasExplicitAICharacter == true) {
+            let role=current.character ?? current.plan?.appearance?.character ?? .gptDragon
+            if role == .gptDragon,current.petMotion == .automatic || current.petMotion == .still {
+                let assets=GPTDaySceneAssets.available()
+                if !assets.isEmpty {
+                    let reduced=await MainActor.run {UIAccessibility.isReduceMotionEnabled}
+                    let rotate=current.petMotion == .automatic && !reduced && !ProcessInfo.processInfo.isLowPowerModeEnabled
+                    if let timeline=gptDayTimeline(current:current,composition:c,readout:c.workReadout,kind:work.kind,
+                                                   available:assets,includeAmbient:rotate){return timeline}
+                }
+            }
             if let readout=c.workReadout{
                 // Preserve the actual shift boundaries and salary refresh policy.
                 // Do not request one entry per 2D frame, or schedule pretend work.

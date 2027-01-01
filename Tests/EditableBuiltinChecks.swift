@@ -13,10 +13,10 @@ import Foundation
         let defaults=try BuiltinCatalog.editableDefaults(resourceDirectory:assets)
         let root=FileManager.default.temporaryDirectory.appendingPathComponent("SunWidget-featured-check-"+UUID().uuidString,isDirectory:true)
         defer{try? FileManager.default.removeItem(at:root)}
-        let disk=HostDiskStore(root:root.appendingPathComponent("new"),featuredDefaults:defaults)
+        let disk=HostDiskStore(root:root.appendingPathComponent("new"),featuredDefaults:defaults,initializeSharedWorkDefault:true)
         let seeded=try disk.load()
         try ok("clean installation seeds exactly three durable editable components",seeded.packages.count==3 && seeded.instances.count==3 && seeded.featuredCatalogVersion==1 && seeded.singleComponentModel==true)
-        try ok("first-run never sets business data",seeded.privateMonthlyPay==nil && seeded.instanceWorkProfiles==nil && seeded.weatherStations==nil && seeded.sharedWorkProfile==nil)
+        try ok("first-run includes only requested shared hours, not private salary/weather/overrides",seeded.privateMonthlyPay==nil && seeded.instanceWorkProfiles==nil && seeded.weatherStations==nil && seeded.sharedWorkProfile == .sharedWinterSummer && seeded.sharedWorkDefaultInitialized==true)
         try ok("all three are queued for auto publication",seeded.bridgeOutbox==Set(defaults.map{$0.instance.id}))
         try ok("repeated launch no duplicates or overwrite",try disk.load()==seeded)
         // Real previous stock layout and exact old title at reserved identity.
@@ -58,7 +58,7 @@ import Foundation
             old.packages.append(p);old.instances.append(.init(id:UUID(),packageID:p.id,name:p.name,overrides:[:],customDefinitions:[],revision:j))
         }
         let pre=HostDiskStore(root:root.appendingPathComponent("upgrade"));try pre.save(old)
-        let upgrade=HostDiskStore(root:pre.root,featuredDefaults:defaults)
+        let upgrade=HostDiskStore(root:pre.root,featuredDefaults:defaults,initializeSharedWorkDefault:true)
         var s=try upgrade.load()
         try ok("capacity preserves all previous 56 and adds fixed three",s.packages.count==59 && s.instances.count==59)
         try ok("old definitions exact",old.packages.allSatisfy{s.package($0.id)==$0})
@@ -78,7 +78,7 @@ import Foundation
             try envelope.validate()
             _=try cache.commit(staged.data,expectedSHA:envelope.sha256,expectedInstance:d.instance.id,expectedRevision:plan.revision,expectedPublication:plan.publicationID)
             try ok("ordinary secure publication of former reserved desktop identity",try cache.display(instanceID:original.instance.id)?.plan==plan)
-            try ok("no fabricated pay or weather in the new default",plan.composition?.workReadout==nil && plan.weatherStation==nil)
+            try ok("no fabricated pay or weather in the new default",plan.weatherStation==nil && (index==2 ? plan.composition?.workReadout==nil:plan.composition?.workReadout?.salaryEnabled==false))
             if index==2{try ok("replacement default otter not fake observation",plan.metric=="未选择城市" && plan.subtitle=="请先设置天气")}
             else{
                 try ok("actual work module and AI scene without placeholder",plan.composition?.layout == .aiScene && plan.composition?.modules.map(\.kind)==[index==0 ? .earnedToday:.offDutyCountdown] && plan.composition?.modules.first?.image==nil)

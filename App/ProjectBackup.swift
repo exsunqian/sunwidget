@@ -141,6 +141,9 @@ struct ProjectArchive: Codable, Equatable, Sendable {
             let all=(next.userGlobals ?? []).filter{!keys.contains($0.key.lowercased())}+imported
             next.userGlobals=all.isEmpty ? nil:all
             next.sharedWorkProfile=shared.work
+            // Full private restore explicitly chooses the archived profile,
+            // including nil. A later launch must not replace that decision.
+            next.sharedWorkDefaultInitialized=true
         }
         for item in items {
             let id=item.package.id, r=item.rowID

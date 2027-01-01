@@ -621,6 +621,9 @@ struct HostState:Codable,Equatable,Sendable {
     var userGlobals:[UserGlobalParameter]?=nil
     var componentValues:[UUID:[String:ParameterValue]]=[:]
     var sharedWorkProfile:LocalWorkProfile?=nil
+    // Optional for legacy decode. A nil profile after this marker is set
+    // means the user explicitly cleared/restored it, not a missing default.
+    var sharedWorkDefaultInitialized:Bool?=nil
     var instanceWorkProfiles:[UUID:LocalWorkProfile]?=nil
     var privateMonthlyPay:[UUID:String]?=nil
     // Optional fields decode the untouched 0.6 state without data loss.
@@ -883,6 +886,20 @@ struct HostState:Codable,Equatable,Sendable {
         self=updated
         return true
     }
+    /// Seed the newly requested common schedule once. Existing shared and
+    /// per-component settings remain exact. Publish only actual inherited
+    /// work changes through the existing validated, durable outbox path.
+    @discardableResult mutating func migrateSharedWorkDefault(now:Date=Date())throws->Bool{
+        guard sharedWorkDefaultInitialized != true else{return false}
+        var updated=self
+        updated.sharedWorkDefaultInitialized=true
+        if updated.sharedWorkProfile==nil{
+            updated.sharedWorkProfile = .sharedWinterSummer
+            try updated.validateRenderableChanges(from:self,now:now)
+            updated.markBridgeChanges(from:self)
+        }else{try updated.validate()}
+        self=updated;return true
+    }
     mutating func resetFeatured(_ defaults:BuiltinExample)throws{
         guard featuredCatalogVersion==1,BuiltinCatalog.isFeaturedPackage(defaults.package.id),
               let j=packages.firstIndex(where:{$0.id==defaults.package.id}),
@@ -1095,6 +1112,9 @@ struct HostDiskStore:Sendable {
     struct Loaded { let state:HostState;let requiresReduction:Bool }
     let root:URL
     var featuredDefaults:[BuiltinExample]=[]
+    // HostRepository enables the actual App provisioning policy. Isolated
+    // fixture/import/catalog stores retain their explicit no-seed behavior.
+    var initializeSharedWorkDefault=false
     private var file:URL{root.appendingPathComponent("host-state.json")}
     // Intents must not load/seed/migrate the full repository or trigger its
     // publication queue. Read only identity/name fields from its atomic file.
@@ -1141,7 +1161,9 @@ struct HostDiskStore:Sendable {
         try AtomicFiles.directory(root)
         if !FileManager.default.fileExists(atPath:file.path){
             var initial=HostState();initial.singleComponentModel=true
-            try initial.migrateEditableFeatured(featuredDefaults);try save(initial)
+            try initial.migrateEditableFeatured(featuredDefaults)
+            if initializeSharedWorkDefault{try initial.migrateSharedWorkDefault()}
+            try save(initial)
             return .init(state:initial,requiresReduction:false)
         }
         let data=try AtomicFiles.read(file,maxBytes:HostLimits.maxHostStateBytes)
@@ -1159,7 +1181,8 @@ struct HostDiskStore:Sendable {
         let split=try state.migrateSingleComponents()
         let featured=try state.migrateEditableFeatured(featuredDefaults)
         let companionLabels=try state.migrateAICompanionLabels()
-        if migrated || split || featured || companionLabels {try save(state)}
+        let sharedDefault=initializeSharedWorkDefault ? try state.migrateSharedWorkDefault():false
+        if migrated || split || featured || companionLabels || sharedDefault {try save(state)}
         return .init(state:state,requiresReduction:false)
     }
     struct Prepared {
@@ -1318,6 +1341,9 @@ enum HostCommand:Sendable {
         case .setSharedWorkProfile(let profile):
             if let profile{_=try profile.engine()}
             s.sharedWorkProfile=profile
+            // Both an explicit custom value and a confirmed clear settle
+            // the first-run policy. Never inject it at the next launch.
+            s.sharedWorkDefaultInitialized=true
         case let .setInstanceWorkSettings(id,profile,monthlyPay):
             if let profile{_=try profile.engine()}
             if let monthlyPay{_=try MonthlyPay(cny:monthlyPay)}
@@ -1720,7 +1746,7 @@ enum HostRepository{
     private static func store()throws->HostDiskStore {
         guard ProcessIdentity.isHost else{throw HostError.unavailable("仅主应用可读取宿主数据")}
         guard let base=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first else{throw HostError.io("主应用目录")}
-        return HostDiskStore(root:base.appendingPathComponent("WidgetHostMVP",isDirectory:true),featuredDefaults:try builtinDefaults.get())
+        return HostDiskStore(root:base.appendingPathComponent("WidgetHostMVP",isDirectory:true),featuredDefaults:try builtinDefaults.get(),initializeSharedWorkDefault:true)
     }
     // The immutable read is outside the mutation queue. Atomic file replacement
     // guarantees either the old or the new snapshot; never save/sync in a query.

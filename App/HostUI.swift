@@ -2658,6 +2658,13 @@ private struct ParameterCenterPage: View {
             }
         }
     }
+    private var sharedWorkSubtitle:String {
+        guard let profile=store.sharedWorkProfile() else{return "未设置 · 已清空或尚未加载；可重新启用冬夏作息"}
+        if profile == .sharedWinterSummer {
+            return "默认继承 · 周一至周五\n冬 10/1起 08:30–11:30、13:30–17:00\n夏 5/1起 08:30–11:30、14:00–17:30"
+        }
+        return "默认继承 · 已自定义工作时间，可单列请假与补班"
+    }
     @ViewBuilder private var globalContent:some View {
         HStack{
             Text("我的全局参数").font(.headline.weight(.medium))
@@ -2686,7 +2693,7 @@ private struct ParameterCenterPage: View {
                 }
             }.hostPanel()
         }
-        WorkSettingsLink(title:"共享工作班表",subtitle:store.sharedWorkProfile() == nil ? "未设置 · 选择工作日、工作时段与午休" : "已设置 · 按年循环，可单列请假与补班",run:{workTarget = .shared})
+        WorkSettingsLink(title:"共享工作班表",subtitle:sharedWorkSubtitle,run:{workTarget = .shared})
         if globalDefinitions.isEmpty {empty("暂无可共享的通用参数")}
         else {
             HStack{Text("组件声明的共享字段").font(.headline.weight(.medium));Spacer();Text("\(store.globalValues.count) 项已设置").font(.caption).foregroundStyle(.secondary)}
@@ -4212,7 +4219,8 @@ private struct WorkSettingsSheet:View {
                 if let message{Section{Label(message,systemImage:"exclamationmark.triangle").foregroundStyle(.orange)}}
                 Section{
                     Toggle(target.instanceID == nil ? "配置共享班表":"单独设置这个组件的班表",isOn:$custom)
-                    if !custom, target.instanceID != nil{Text(store.sharedWorkProfile()==nil ? "继承通用设置：共享班表尚未设置。":"继承通用设置：已配置共享班表。").font(.footnote).foregroundStyle(.secondary)}
+                    if !custom, target.instanceID != nil{Text(store.sharedWorkProfile()==nil ? "默认继承公共参数：共享班表未设置。":"默认继承公共参数：共享工作班表已配置。").font(.footnote).foregroundStyle(.secondary)}
+                    if target.instanceID == nil{Text("所有工作组件默认继承这里的班表；单独设置的组件优先使用自己的班表。清除并保存后不会在下次启动自动填回。工资仍需单独填写。").font(.footnote).foregroundStyle(.secondary)}
                 }header:{Text("班表来源")}footer:{Text("北京时间。使用 2026–2027 年中国大陆官方节假日、补班安排；超出年份显示未收录，不猜测。")}
                 if custom{
                     Section("通常上班的星期"){
@@ -4281,11 +4289,9 @@ private struct WorkSettingsSheet:View {
             }
             .confirmationDialog("将当前编辑草稿改为冬夏作息？",isPresented:$confirmPreset,titleVisibility:.visible){
                 Button("填入预设"){
-                    weekdays=Set(1...5)
-                    seasons=[
-                        WorkSeasonDraft(.init(month:5,day:1,segments:[.init(start:510,end:690),.init(start:840,end:1050)])),
-                        WorkSeasonDraft(.init(month:10,day:1,segments:[.init(start:510,end:690),.init(start:810,end:1020)]))
-                    ]
+                    let preset=LocalWorkProfile.sharedWinterSummer
+                    weekdays=Set(preset.weekdays)
+                    seasons=preset.seasons.map(WorkSeasonDraft.init)
                 }
                 Button("取消",role:.cancel){}
             }message:{Text("仅替换当前草稿的星期和季节时段，保留已有例外、加班及金额；点击保存才生效。")}

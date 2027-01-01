@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Default shared work hours
+
+- Provision the common work schedule once for clean and eligible legacy local states. Work components inherit Monday–Friday hours, winter (October 1) 08:30–11:30 and 13:30–17:00, summer (May 1) 08:30–11:30 and 14:00–17:30; official calendar and local exception rules remain authoritative. No default wage or overtime. Preserve existing shared settings and per-component overrides, mark explicit clears and private full-restore choices as settled, and enqueue only changed dependent work components through the existing durable bridge.
+- The global parameters page identifies the shared schedule and both season intervals. 31 synthetic default/migration/publication/restore checks, 50 editable-builtin checks, 71 backup checks, and existing calendar/bridge checks passed. Build47 signed and installed under the isolated QA identity; actual first-launch UI validation is separate.
+
 ## Unreleased — GPT desktop motion and main icon integration
 
 - Activate the existing native 100 ms date-text color-glyph carrier for all fifteen eligible GPT ambient/continuous scenes, retaining the matching original poster under reduced motion, low power, unsupported color, or failed font validation. Full App playback stays 24 fps; desktop time sampling is 10 fps, not a guarantee of OS refresh cadence.

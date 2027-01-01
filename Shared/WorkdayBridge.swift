@@ -22,6 +22,12 @@ struct LocalWorkException: Codable,Equatable,Sendable {
 }
 struct LocalWorkProfile: Codable,Equatable,Sendable {
     var weekdays:[Int],seasons:[LocalWorkSeason],overrides:[LocalWorkException]=[]
+    // The common work schedule is an explicit local parameter. Reuse this
+    // exact preset in initial provisioning and in the shared/override editor.
+    // It carries no wage, personal exceptions or default overtime.
+    static let sharedWinterSummer=Self(weekdays:[1,2,3,4,5],seasons:[
+        .init(month:5,day:1,segments:[.init(start:510,end:690),.init(start:840,end:1050)]),
+        .init(month:10,day:1,segments:[.init(start:510,end:690),.init(start:810,end:1020)])])
     func engine()throws->WorkCalendarEngine {
         guard weekdays.count<=7,Set(weekdays).count==weekdays.count,(1...12).contains(seasons.count),overrides.count<=732 else{throw ScheduleInputError.invalidSeason}
         let shifts=try seasons.map{s in

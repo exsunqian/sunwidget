@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — GPT desktop motion and main icon integration
+
+- Activate the existing native 100 ms date-text color-glyph carrier for all fifteen eligible GPT ambient/continuous scenes, retaining the matching original poster under reduced motion, low power, unsupported color, or failed font validation. Full App playback stays 24 fps; desktop time sampling is 10 fps, not a guarantee of OS refresh cadence.
+- Add finite native event carriers for 01/10/12/18 and the 19→20 sleep continuation with stable timeline anchors and no replay on minute/hour rollover. Event delivery is opportunistic within WidgetKit; missed events must not fabricate new ones.
+- Wire the main branch’s existing Glass Sunrise full-bleed artwork to the actual AppIcon instead of the obsolete sail. Main backup and city timeline fixes remain inherited; no main merge or third-party artwork publication.
+- See [native GPT desktop motion](docs/GPT-DAY-DESKTOP-MOTION.md) for build, reproduction and acceptance limitations.
+
 ## Unreleased — GPT day-scene scheduling candidate
 
 - Add an owner-local 20-episode GPT daily motion resolver with the existing effective work calendar, actual current pay-segment eligibility, last-shift countdown, weighted coverage and stable one-shot/sleep handoff. Normal complete workdays with eligible pay and observed boundary events can cover all 20 episodes; unavailable or inapplicable episodes are not forced.

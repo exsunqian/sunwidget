@@ -880,9 +880,17 @@ private struct AICompanionSceneView:View {
 // App-local preview override. Never persisted or used by a real WidgetKit entry.
 private struct GPTDayActionKey:EnvironmentKey {static let defaultValue:String?=nil}
 private struct GPTDayDraftKey:EnvironmentKey {static let defaultValue=false}
+// Widget provider only: an actual, trusted event entry has a fixed logical
+// anchor. The renderer never creates an event from its own wall clock and a
+// stale entry cannot reset this anchor after an extension/system refresh.
+struct GPTDayNativeEvent:Equatable,Sendable {
+    let id:String,key:String,anchor:Date,expires:Date
+}
+private struct GPTDayNativeEventKey:EnvironmentKey{static let defaultValue:GPTDayNativeEvent?=nil}
 extension EnvironmentValues {
     var desktopGPTDayAction:String?{get{self[GPTDayActionKey.self]}set{self[GPTDayActionKey.self]=newValue}}
     var desktopGPTDayDraftPreview:Bool{get{self[GPTDayDraftKey.self]}set{self[GPTDayDraftKey.self]=newValue}}
+    var desktopGPTDayNativeEvent:GPTDayNativeEvent?{get{self[GPTDayNativeEventKey.self]}set{self[GPTDayNativeEventKey.self]=newValue}}
 }
 private enum GPTDaySceneImages {
     private static let cache:NSCache<NSString,UIImage>={
@@ -897,6 +905,139 @@ private enum GPTDaySceneImages {
         if let index {data=clip.imageData(at:index)}else{data=clip.posterData()}
         guard let bytes=data,let image=UIImage(data:bytes),let cg=image.cgImage else{return nil}
         cache.setObject(image,forKey:key,cost:cg.bytesPerRow*cg.height);return image
+    }
+}
+// Private, signed-bundle-only 10 Hz carrier. A sidecar is generated from the
+// approved scene's actual poses and checked before any font registration. The
+// native stopwatch formatter chooses the pose glyph in SpringBoard; there is
+// no 10 Hz WidgetKit TimelineProvider, video player or background timer. A
+// carrier loops the core plus its recorded hold; it cannot reliably express
+// arbitrary one-shot entrance/exit events or a 24 fps App sequence.
+private enum GPTDayNativeFonts {
+    private struct Motion:Decodable {
+        let schema:Int,id:String,file:String,sha256:String,bytes:Int,postScriptName:String
+        let fps:Int,loopFrames:Int,coreTicks:Int,holdTicks:Int
+    }
+    private static let allowed:Set<String>=["02","03","04","05","06","07","08","09","11","13","14","15","16","17","20"]
+    private struct OnceMotion:Decodable {
+        let schema:Int,id:String,file:String,sha256:String,bytes:Int,postScriptName:String
+        let fps:Int,entryTicks:Int,playTicks:Int,terminalTick:Int?,terminalGlyph:Int?,loopFrames:Int,mode:String
+    }
+    private static let onceAllowed:Set<String>=["01","10","12","18","19"]
+    private static var onceChecked=Set<String>()
+    private static var onceFaces=[String:String]()
+    private static let lock=NSLock()
+    private static var checked=Set<String>()
+    private static var faces=[String:String]()
+    private static func nonlinkDirectory(_ url:URL)->Bool {
+        guard let v=try? url.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey]) else{return false}
+        return v.isDirectory==true && v.isSymbolicLink != true
+    }
+    private static func localFile(_ url:URL,cap:Int,exact:Int?=nil)->Data? {
+        guard let v=try? url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]),
+              v.isRegularFile==true,v.isSymbolicLink != true,let size=v.fileSize,(1...cap).contains(size),
+              exact==nil || exact==size,let bytes=try? Data(contentsOf:url,options:.mappedIfSafe),bytes.count==size else{return nil}
+        return bytes
+    }
+    static func ready(_ id:String)->String? {
+        guard allowed.contains(id) else{return nil}
+        // Cache per immutable bundled action. No downloaded or user path is
+        // read, and missing or damaged action fonts keep the exact poster.
+        lock.lock();defer{lock.unlock()}
+        if checked.contains(id){return faces[id]}
+        checked.insert(id)
+        guard var folder=Bundle.main.resourceURL else{return nil}
+        for component in ["GPTDayScenesPrivate","gptDragon",id] {
+            folder=folder.appendingPathComponent(component,isDirectory:true)
+            guard nonlinkDirectory(folder) else{return nil}
+        }
+        let manifest=folder.appendingPathComponent("widget-motion.json",isDirectory:false)
+        let name="GPTDayScene"+id+"-Regular"
+        guard let bytes=localFile(manifest,cap:16_384),let m=try? JSONDecoder().decode(Motion.self,from:bytes),
+              m.schema==1,m.id==id,m.file=="widget.ttf",m.postScriptName==name,m.fps==10,
+              (10...100).contains(m.loopFrames),600 % m.loopFrames==0,
+              (1...m.loopFrames).contains(m.coreTicks),(0...m.loopFrames).contains(m.holdTicks),
+              m.coreTicks+m.holdTicks==m.loopFrames,WidgetCodec.validSHA(m.sha256) else{return nil}
+        let font=folder.appendingPathComponent("widget.ttf",isDirectory:false)
+        guard let data=localFile(font,cap:10*1_048_576,exact:m.bytes),WidgetCodec.sha256(data)==m.sha256,
+              data.count>=12,data.starts(with:[0,1,0,0]) else{return nil}
+        // The pre-existing date glyph path uses a process-scope registration;
+        // it does not install a font in the user's iOS font settings.
+        _=CTFontManagerRegisterFontsForURL(font as CFURL,.process,nil)
+        let face=CTFontCreateWithName(name as CFString,18,nil)
+        guard (CTFontCopyPostScriptName(face) as String)==name,
+              CTFontGetSymbolicTraits(face).contains(.traitColorGlyphs),
+              CTFontGetGlyphCount(face)>=14+m.loopFrames else{return nil}
+        // The compiler-side audit checks every tenths-of-second mapping. A
+        // small process-start shaping probe confirms actual CoreText selected
+        // the expected GSUB frame instead of system digits or a text fallback.
+        let attributes=[NSAttributedString.Key(kCTFontAttributeName as String):face]
+        var sampled=Set<CGGlyph>()
+        for second in [0,1,4,5,58,59] {
+            for tenth in [0,9] {
+                let text=String(format:"10:59:%02d.%d",second,tenth)
+                let line=CTLineCreateWithAttributedString(NSAttributedString(string:text,attributes:attributes))
+                guard let runs=CTLineGetGlyphRuns(line) as? [CTRun],let last=runs.last,
+                      CTRunGetGlyphCount(last)>0 else{return nil}
+                var glyph=CGGlyph(0)
+                CTRunGetGlyphs(last,CFRange(location:CTRunGetGlyphCount(last)-1,length:1),&glyph)
+                guard glyph==CGGlyph(14+(second*10+tenth)%m.loopFrames) else{return nil}
+                sampled.insert(glyph)
+            }
+        }
+        guard sampled.count>1 else{return nil}
+        faces[id]=name;return name
+    }
+    // A different, separately audited finite font guards positive hour/minute
+    // fields and maps the entire short elapsed sequence once. Its later
+    // glyphs are the exact terminal pose, except 19 which continues 20.
+    static func readyOnce(_ id:String)->String? {
+        guard onceAllowed.contains(id) else{return nil}
+        lock.lock();defer{lock.unlock()}
+        if onceChecked.contains(id){return onceFaces[id]}
+        onceChecked.insert(id)
+        guard var folder=Bundle.main.resourceURL else{return nil}
+        for component in ["GPTDayScenesPrivate","gptDragon",id] {
+            folder=folder.appendingPathComponent(component,isDirectory:true)
+            guard nonlinkDirectory(folder) else{return nil}
+        }
+        let name="GPTDayOnce"+id+"-Regular"
+        guard let bytes=localFile(folder.appendingPathComponent("widget-once.json",isDirectory:false),cap:16_384),
+              let m=try? JSONDecoder().decode(OnceMotion.self,from:bytes),
+              m.schema==1,m.id==id,m.file=="widget-once.ttf",m.postScriptName==name,m.fps==10,
+              (1...100).contains(m.playTicks),m.entryTicks==m.playTicks,WidgetCodec.validSHA(m.sha256) else{return nil}
+        if id=="19" {
+            guard m.mode=="onceThenSleep",m.playTicks==34,m.loopFrames==20,m.terminalTick==nil,m.terminalGlyph==nil else{return nil}
+        }else{
+            guard m.mode=="onceThenStill",m.loopFrames==0,m.terminalTick==m.playTicks,m.terminalGlyph==14+m.playTicks else{return nil}
+        }
+        let font=folder.appendingPathComponent("widget-once.ttf",isDirectory:false)
+        guard let data=localFile(font,cap:10*1_048_576,exact:m.bytes),WidgetCodec.sha256(data)==m.sha256,
+              data.count>=12,data.starts(with:[0,1,0,0]) else{return nil}
+        _=CTFontManagerRegisterFontsForURL(font as CFURL,.process,nil)
+        let face=CTFontCreateWithName(name as CFString,18,nil)
+        let count=14+m.playTicks+(id=="19" ? m.loopFrames:1)
+        guard (CTFontCopyPostScriptName(face) as String)==name,CTFontGetSymbolicTraits(face).contains(.traitColorGlyphs),
+              CTFontGetGlyphCount(face)>=count else{return nil}
+        let attributes=[NSAttributedString.Key(kCTFontAttributeName as String):face]
+        func shaped(_ text:String)->Int? {
+            let line=CTLineCreateWithAttributedString(NSAttributedString(string:text,attributes:attributes))
+            guard let runs=CTLineGetGlyphRuns(line) as? [CTRun],let last=runs.last,CTRunGetGlyphCount(last)>0 else{return nil}
+            var glyph=CGGlyph(0);CTRunGetGlyphs(last,CFRange(location:CTRunGetGlyphCount(last)-1,length:1),&glyph)
+            return Int(glyph)
+        }
+        // Trace first/last finite frames, exact transition, minute rollover
+        // and later hours. Terminal digit aliases 3...12 have the audited
+        // identical still bitmap; the positive prefix guard uses terminalGlyph.
+        for tick in Set([0,min(1,m.playTicks-1),m.playTicks-1,m.playTicks,m.playTicks+1,599,600,609,36019]) {
+            let hours=tick/36000,minute=(tick/600)%60,second=(tick/10)%60,tenth=tick%10
+            guard let glyph=shaped(String(format:"%02d:%02d:%02d.%d",hours,minute,second,tenth)) else{return nil}
+            if tick<m.playTicks {guard glyph==14+tick else{return nil}}
+            else if id=="19" {guard glyph==14+m.playTicks+(tick-m.playTicks)%m.loopFrames else{return nil}}
+            else if tick>=600 {guard glyph==m.terminalGlyph else{return nil}}
+            else {guard glyph==m.terminalGlyph || (3...12).contains(glyph) else{return nil}}
+        }
+        onceFaces[id]=name;return name
     }
 }
 private struct GPTDayRequest:Equatable {
@@ -932,8 +1073,9 @@ private enum GPTDaySelection {
     }
 }
 // Bounded local presentation ledger: only the visibly starting App animation
-// consumes a stable one-shot key. The Widget never writes or plays it, and
-// explicit previews do not mark actual events. No money is stored here.
+// consumes a stable one-shot key. The Widget uses a separate provider event
+// anchor and does not touch the App presentation ledger; explicit previews
+// do not mark actual events. No money is stored here.
 private enum GPTDayEventLedger {
     private static let defaultsKey="GPTDailySceneConsumed.v1"
     private static let lock=NSLock()
@@ -1063,6 +1205,9 @@ private struct GPTDayView:View {
     @Environment(\.desktopGPTDayAction) private var overrideAction
     @Environment(\.desktopGPTDayDraftPreview) private var draft
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.desktopGPTDayNativeEvent) private var nativeEvent
+    @Environment(\.desktopMaterial) private var material
+    @Environment(\.widgetRenderingMode) private var renderingMode
     private var app:Bool{mode == .appPreview || hostFramePreview}
     private var active:Bool{app && GPTDaySceneAssets.catalog().values.contains(where:{$0.hasTimeline}) && VisualMotionPermission.permits(allowed:allowed,available:motion != .still,reduced:reduced,lowPower:ProcessInfo.processInfo.isLowPowerModeEnabled,appPreview:true)}
     private var preview:String?{app ? overrideAction:nil}
@@ -1081,6 +1226,77 @@ private struct GPTDayView:View {
         let chosen=GPTDaySelection.choice(readout:readout,date:date,instance:instance,kind:kind,explicitID:preview,motion:motion,staticOnly:true).0
         if let id=chosen?.id,let clip=GPTDaySceneAssets.clip(id),let poster=GPTDaySceneImages.image(clip){art(poster)}else{missing}
     }
+    private var validNativeEvent:GPTDayNativeEvent? {
+        guard !app,motion == .automatic,let e=nativeEvent,!e.key.isEmpty,e.key.utf8.count<=256,
+              e.expires>e.anchor,e.expires.timeIntervalSince(e.anchor)<=10,
+              date>=e.anchor,date<e.expires,max(date,Date())<e.expires,
+              let readout,let reading=readout.reading(at:e.anchor),
+              let row=readout.days.first(where:{$0.date==reading.day.description}) else{return nil}
+        let elapsed=e.anchor.timeIntervalSince(reading.day.midnight)
+        if e.id=="10" {
+            // Do not infer an actual accrual from lifetime or current totals.
+            // Only the provider supplies an observed-increase event; also
+            // recheck its trusted current positive-paying segment here.
+            guard kind == .earnedToday,readout.salaryEnabled,reading.phase == .working,row.estimateUnavailable != true,
+                  let segment=row.paySegments?.first(where:{Double($0.start*60)<=elapsed && elapsed<Double($0.end*60)}),
+                  let amount=WorkReadout.number(segment.amount),amount>0,
+                  e.key.hasPrefix(row.date+":salary:") else{return nil}
+        }else {
+            let available=GPTDaySceneAssets.available()
+            guard let (policy,second)=try? AICompanionDayPolicy.from(readout:readout,now:e.anchor,componentID:instance,role:"gptDragon",available:available) else{return nil}
+            let spans=policy.spans()
+            let choice=policy.choose(second:second,spans:spans,domain:.life,observedSleepBoundary:e.id=="19")
+            guard choice.action==e.id,choice.mode=="once",choice.key==e.key else{return nil}
+            let boundary:Int
+            switch e.id {
+            case "01":guard let first=row.shifts.first else{return nil};boundary=max(0,first.start-15)*60
+            case "12":guard let last=row.shifts.last else{return nil};boundary=last.end*60
+            case "18":boundary=23*3600+25*60
+            case "19":
+                // Bedtime can be delayed by an actual final overtime shift.
+                // Accept only the first true non-sleep -> sleep span after
+                // the configured bedtime, never an arbitrary later refresh.
+                guard let sleepStart=spans.first(where:{span in
+                    span.start>=policy.settings.bedtime*60 && span.choice.phase=="sleep" &&
+                    spans.contains(where:{$0.end==span.start && $0.choice.phase != "sleep"})
+                }) else{return nil}
+                boundary=sleepStart.start
+            default:return nil
+            }
+            guard abs(elapsed-Double(boundary))<0.01 else{return nil}
+        }
+        return e
+    }
+    @ViewBuilder private func nativeGlyph(_ font:String,anchor:Date)->some View {
+        let side=max(1,min(240,min(width,height)))
+        if material == .refractive {
+            NativePoseGlyph(fontName:font,start:anchor,size:side,pigment:.purple,accented:false)
+                .mask{Color.white}.frame(width:width,height:height)
+        }else{
+            NativePoseGlyph(fontName:font,start:anchor,size:side,pigment:.primary,accented:true)
+                .frame(width:width,height:height)
+        }
+    }
+    @ViewBuilder private var desktop:some View {
+        let chosen=GPTDaySelection.choice(readout:readout,date:date,instance:instance,kind:kind,explicitID:nil,motion:motion,staticOnly:true).0
+        let permits=VisualMotionPermission.permits(allowed:allowed,available:motion != .still,
+                                              reduced:reduced,lowPower:ProcessInfo.processInfo.isLowPowerModeEnabled,appPreview:false) && renderingMode == .fullColor
+        if permits,let event=validNativeEvent,GPTDaySceneAssets.clip(event.id)?.posterData() != nil,
+           let font=GPTDayNativeFonts.readyOnce(event.id) {
+            // Crucially, never use Date() as an entrance anchor. If WidgetKit
+            // delivers a precomputed event late, the native date formatter
+            // advances directly to the elapsed frame or its terminal/sleep.
+            nativeGlyph(font,anchor:event.anchor)
+        }else {
+        // Render the same chosen role, episode and alpha composition. No font
+        // is substituted for a different action. Reduce Motion, low power,
+        // restricted color rendering, static option or bad font -> poster.
+        if let id=chosen?.id,let clip=GPTDaySceneAssets.clip(id),let poster=GPTDaySceneImages.image(clip) {
+            if permits,chosen?.once != true,let font=GPTDayNativeFonts.ready(id) {nativeGlyph(font,anchor:nativePetAnchor(date))}
+            else{art(poster)}
+        }else{missing}
+        }
+    }
     var body:some View {
         Group {
             if active {
@@ -1092,10 +1308,10 @@ private struct GPTDayView:View {
                         else {Color.clear.frame(width:width,height:height)}
                     }.onChange(of:sample?.advance == true,initial:true){_,due in if due {player.advance(at:context.date)}}
                 }.task(id:key){player.update(readout:readout,date:date,instance:instance,revision:revision,kind:kind,explicitID:preview,motion:motion,draft:draft)}
-            }else{
-                // Real WidgetKit uses only a matching validated visible poster.
-                still
-            }
+            }else if !app {
+                // One native date-text view, not foreground TimelineView.
+                desktop
+            }else{still}
         }.frame(width:width,height:height).clipped().accessibilityElement(children:.ignore)
             .accessibilityLabel(Text(verbatim:AICompanionCharacter.gptDragon.title))
     }

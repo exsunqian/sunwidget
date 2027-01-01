@@ -27,10 +27,105 @@ struct HostEntry:TimelineEntry{
     var character:AICompanionCharacter?=nil
     var weather:WeatherReadout?=nil
     var materialPreference:ComponentMaterialPreference = .ordinary
+    // Dated one-shot art belongs to this specific entry only. at(_:) never
+    // copies it to a later business/ambient entry. Snapshot/cold start = nil.
+    var nativeEvent:GPTDayNativeEvent?=nil
     var plan:RenderPlan? {state?.plan ?? builtin}
     func at(_ newDate:Date)->Self{
         var copy=Self(date:newDate,id:id,componentID:componentID,state:state,builtin:builtin,message:message,canSync:canSync)
         copy.ordinaryColor=ordinaryColor;copy.petMotion=petMotion;copy.animal=animal;copy.character=character;copy.weather=weather;copy.materialPreference=materialPreference;copy.selectionReason=selectionReason;copy.deliveryReason=deliveryReason;return copy
+    }
+}
+// Widget-only dated event decisions. These functions do not create a salary
+// update, infer a payment, request reloads or read user preferences.
+private enum GPTWidgetEventSchedule {
+    static let seconds:[String:TimeInterval]=["01":4,"10":5,"12":4,"18":5,"19":3.4]
+    static func event(_ id:String,key:String,anchor:Date)->GPTDayNativeEvent?{
+        guard let duration=seconds[id],!key.isEmpty else{return nil}
+        return GPTDayNativeEvent(id:id,key:key,anchor:anchor,expires:anchor.addingTimeInterval(duration))
+    }
+    static func planned(policy:AICompanionDayPolicy,spans:[AICompanionDayPolicy.Span],
+                        start:Date,after now:Date,horizon:Date)->[GPTDayNativeEvent] {
+        guard let shifts=policy.shifts else{return []}
+        var cues:[(String,Int)]=[("18",(policy.settings.bedtime-5)*60)]
+        // Actual overtime may postpone sleep: schedule the first known
+        // non-sleep -> sleep boundary on/after bedtime, not pretend rest.
+        if let sleep=spans.first(where:{span in
+            span.start>=policy.settings.bedtime*60 && span.start>0 &&
+            span.choice.phase=="sleep" && span.choice.action=="20" &&
+            spans.first(where:{$0.start<=span.start-1 && span.start-1<$0.end})?.choice.phase != "sleep"
+        }) {cues.append(("19",sleep.start))}
+        if let first=shifts.first,let last=shifts.last {
+            cues += [("01",max(0,first.start*60-policy.settings.prepare*60)),("12",last.end*60)]
+        }
+        return cues.compactMap{id,second in
+            guard (0..<86400).contains(second),policy.available.contains(id) else{return nil}
+            let anchor=start.addingTimeInterval(Double(second))
+            guard anchor>now,anchor<=horizon else{return nil} // Never cold-start/catch up a past cue.
+            var observedSleep=false
+            if id=="19" {
+                guard second>0,policy.available.contains("20"),
+                      let before=spans.first(where:{$0.start<=second-1 && second-1<$0.end}),
+                      let after=spans.first(where:{$0.start<=second && second<$0.end}),
+                      before.choice.phase != "sleep",after.choice.phase=="sleep",
+                      after.choice.action=="20",after.start==second else{return nil}
+                observedSleep=true
+            }
+            let choice=policy.choose(second:second,spans:spans,domain:.life,observedSleepBoundary:observedSleep)
+            guard choice.action==id,choice.mode=="once",let key=choice.key else{return nil}
+            return event(id,key:key,anchor:anchor)
+        }
+    }
+
+    // Separate bounded day/segment/bucket de-duplication survives a cleared
+    // observation or a new plan revision. Never evict a fresh emitted event
+    // merely to make room: if the bounded ledger is full, this cue is skipped.
+    static func reserveSalary(_ cue:GPTDayNativeEvent,component:UUID,now:Date,
+                              previouslyEmitted:[String:Date])->[String:Date]? {
+        guard cue.id=="10",cue.anchor==now,now<cue.expires else{return nil}
+        var recent=previouslyEmitted.filter{now.timeIntervalSince($0.value)<=48*3600}
+        let key=component.uuidString.lowercased()+"|"+cue.key
+        guard recent[key]==nil,recent.count<4096 else{return nil}
+        recent[key]=now
+        return recent
+    }
+    // Only a timestamp and verified publication identity are retained. No
+    // amount, rate, salary profile, or allocation details are persisted.
+    struct SalaryObservation:Codable,Equatable {
+        let day:String,start:Int,end:Int,publication:UUID,revision:Int,receiptSHA:String
+        let observed:Date
+        var lastEventBucket:Int?
+    }
+    static func salary(readout:WorkReadout?,now:Date,publication:UUID,revision:Int,
+                       receiptSHA:String,previous:SalaryObservation?)->(SalaryObservation?,GPTDayNativeEvent?) {
+        guard let readout,readout.salaryEnabled,WidgetCodec.validSHA(receiptSHA),
+              let reading=readout.reading(at:now),reading.phase == .working,let amount=reading.amount,
+              let row=readout.days.first(where:{$0.date==reading.day.description}),row.estimateUnavailable != true,
+              let allocated=row.paySegments,let pay=allocated.first(where:{
+                  let elapsed=now.timeIntervalSince(reading.day.midnight)
+                  return Double($0.start*60)<=elapsed && elapsed<Double($0.end*60)
+              }),let allocation=WorkReadout.number(pay.amount),allocation>0,
+              row.shifts.contains(where:{$0.start==pay.start && $0.end==pay.end}) else{return (nil,nil)}
+        let same=previous.map{$0.day==row.date && $0.start==pay.start && $0.end==pay.end &&
+            $0.publication==publication && $0.revision==revision && $0.receiptSHA==receiptSHA} ?? false
+        // A backwards/stale invocation must not erase a newer baseline or
+        // the already-emitted bucket. Account for crossing a segment/revision
+        // only at a genuinely later observation.
+        if let previous,now<=previous.observed{return (previous,nil)}
+        var next=SalaryObservation(day:row.date,start:pay.start,end:pay.end,publication:publication,
+            revision:revision,receiptSHA:receiptSHA,observed:now,lastEventBucket:same ? previous?.lastEventBucket:nil)
+        guard let previous,same,
+              (1.0...1200.0).contains(now.timeIntervalSince(previous.observed)),
+              let priorReading=readout.reading(at:previous.observed),priorReading.phase == .working,
+              priorReading.day.description==row.date,
+              previous.observed.timeIntervalSince(reading.day.midnight)>=Double(pay.start*60),
+              previous.observed.timeIntervalSince(reading.day.midnight)<Double(pay.end*60),
+              let priorAmount=priorReading.amount,amount>priorAmount else{return (next,nil)}
+        let bucket=Int(now.timeIntervalSince(reading.day.midnight))/900
+        guard next.lastEventBucket != bucket else{return (next,nil)}
+        let key=row.date+":salary:"+String(pay.start)+"-"+String(pay.end)+":"+String(bucket)
+        next.lastEventBucket=bucket
+        return (next,event("10",key:key,anchor:now))
     }
 }
 struct HostTimelineProvider:AppIntentTimelineProvider {
@@ -132,71 +227,160 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
         if let station=e.plan?.activeWeatherStation,!context.isPreview{e.weather=await WeatherService.shared.cached(station:station)}
         return e
     }
-    // Only the already validated GPT poster set may introduce day-scene
-    // refresh boundaries. WidgetKit receives dated stills, not video frames.
+    // Private extension-local, bounded presentation observations; not a
+    // transaction ledger. A real observed baseline can survive an extension
+    // process restart, but an unobserved first invocation cannot emit 10.
+    private static let salaryObservationsKey="GPTWidgetEstimateObservation.v1"
+    private static let salaryEmittedKey="GPTWidgetEstimateEmittedBuckets.v1"
+    private static let salaryLock=NSLock()
+    private func salaryEvent(current:HostEntry,readout:WorkReadout?,eligible:Bool)->GPTDayNativeEvent? {
+        guard let component=current.plan?.instanceID ?? current.id else{return nil}
+        let key=component.uuidString.lowercased()+"|"+String(material.rawValue)
+        Self.salaryLock.lock();defer{Self.salaryLock.unlock()}
+        let defaults=UserDefaults.standard
+        typealias Observation=GPTWidgetEventSchedule.SalaryObservation
+        let existing=defaults.data(forKey:Self.salaryObservationsKey)
+        var rows=(existing.flatMap{$0.count<=64*1024 ? try? JSONDecoder().decode([String:Observation].self,from:$0):nil}) ?? [:]
+        // Remove long-expired baselines and cap the number of component rows.
+        // Future-clock values cannot manufacture an accrual event.
+        rows=rows.filter{abs(current.date.timeIntervalSince($0.value.observed))<=20*60}
+        let result:(Observation?,GPTDayNativeEvent?)
+        if eligible,let plan=current.plan,let state=current.state,!state.isFallback,
+           state.plan.publicationID==plan.publicationID,
+           state.receipt.publicationID==plan.publicationID,state.receipt.revision==plan.revision {
+            result=GPTWidgetEventSchedule.salary(readout:readout,now:current.date,publication:plan.publicationID,
+                revision:plan.revision,receiptSHA:state.receipt.sha256,previous:rows[key])
+        }else {result=(nil,nil)}
+        rows[key]=result.0
+        if rows.count>64 {
+            for stale in rows.sorted(by:{$0.value.observed<$1.value.observed}).prefix(rows.count-64) {
+                rows.removeValue(forKey:stale.key)
+            }
+        }
+        if let data=try? JSONEncoder().encode(rows),data.count<=64*1024 {
+            if data != existing {defaults.set(data,forKey:Self.salaryObservationsKey)}
+        }else {return nil} // A cue without its stable local observation record is unsafe.
+        guard let event=result.1 else{return nil}
+        // Do not erase this ledger when a motion setting, role, segment or
+        // publication changes; the same component and real event key must
+        // never replay in the same day/segment/15-minute bucket.
+        let saved=defaults.data(forKey:Self.salaryEmittedKey)
+        let emitted:[String:Date]
+        if let saved {
+            guard saved.count<=1_048_576,
+                  let decoded=try? JSONDecoder().decode([String:Date].self,from:saved),
+                  decoded.count<=4096 else{return nil}
+            emitted=decoded
+        }else{emitted=[:]}
+        guard let reserved=GPTWidgetEventSchedule.reserveSalary(event,component:component,now:current.date,
+                    previouslyEmitted:emitted),
+              let encoded=try? JSONEncoder().encode(reserved),encoded.count<=1_048_576 else{return nil}
+        defaults.set(encoded,forKey:Self.salaryEmittedKey)
+        guard defaults.data(forKey:Self.salaryEmittedKey)==encoded else{return nil}
+        Self.log.notice("GPT salary estimate cue: verified observed increase")
+        return event
+    }
+    // WidgetKit gets only bounded dated entries at genuine scene and business
+    // boundaries. Native font animation handles frames; no 24/10 Hz reloads.
     private func gptDayTimeline(current:HostEntry,composition c:ResolvedComposition,
                                 readout:WorkReadout?,kind:ModuleKind,available:Set<String>,
-                                includeAmbient:Bool)->Timeline<HostEntry>?{
+                                includeAmbient:Bool,includeEvents:Bool,observeSalary:Bool)->Timeline<HostEntry>?{
         guard let plan=current.plan,!available.isEmpty else{return nil}
         let now=current.date,horizon=now.addingTimeInterval(36*3600)
         let calendar=CivilDay.calendar,midnight=calendar.startOfDay(for:now)
-        // Business boundaries, known sleep/meal/phase changes and Shanghai
-        // midnight have priority over ordinary weighted 30-minute rotations.
-        var essential=Set(readout.map{NativePetTimeline.upcoming($0,after:now)} ?? []),ambient=Set<Date>()
+        // Preserve real shift boundaries before art cues/phase rotations. An
+        // event coincident with a business boundary shares its dated entry.
+        var business=Set(readout.map{NativePetTimeline.upcoming($0,after:now)} ?? []),phase=Set<Date>(),ambient=Set<Date>()
+        var events=[Date:GPTDayNativeEvent]()
         let role=current.character ?? plan.appearance?.character ?? .gptDragon
         let sceneAssets=kind == .earnedToday ? available.subtracting(["11"]):available
         guard role == .gptDragon,!sceneAssets.isEmpty else{return nil}
+        let realReadout:Bool
+        if let readout,(try? readout.validate(needsPay:kind == .earnedToday)) != nil,
+           current.state?.isFallback==false {realReadout=true}else{realReadout=false}
+        var observed=current
+        if kind == .earnedToday && observeSalary {
+            observed.nativeEvent=salaryEvent(current:current,readout:readout,
+                eligible:includeEvents && realReadout && sceneAssets.contains("10"))
+        }
         for offset in 0...2 {
             guard let start=calendar.date(byAdding:.day,value:offset,to:midnight),start<=horizon else{continue}
-            if start>now{essential.insert(start)}
+            if start>now{business.insert(start)}
             let sample=max(now,start)
             guard readout?.reading(at:sample) != nil,
                   let (policy,second)=try? AICompanionDayPolicy.from(readout:readout,now:sample,
                       componentID:plan.instanceID,role:role.rawValue,available:sceneAssets) else{continue}
             let spans=policy.spans()
-            // Use the policy's own advisory boundary walk. One-shot cue
-            // windows are not needed for an immutable Widget still.
+            if includeEvents && realReadout {
+                for event in GPTWidgetEventSchedule.planned(policy:policy,spans:spans,start:start,after:now,horizon:horizon) {
+                    // Native events are anchored to real known dates, not the
+                    // provider invocation time or a future estimated salary.
+                    events[event.anchor]=event
+                }
+                // A finite offwork font may hold its last celebration pose.
+                // At the real two-minute grace end return to ordinary leisure
+                // even when base phase/action on both sides is identical.
+                // Include it for a post-shift refresh too; never extend a cue
+                // or replace the actual salary reload/shift boundary.
+                if let last=policy.shifts?.last,policy.available.contains("12") {
+                    let end=last.end*60,back=end+policy.settings.offworkGrace*60
+                    if end<86400,back<86400,
+                       policy.choose(second:end,spans:spans,domain:.life).action=="12" {
+                        let at=start.addingTimeInterval(Double(back))
+                        if at>now,at<=horizon {phase.insert(at)}
+                    }
+                }
+            }
             var cursor=second
             for _ in 0..<1500 {
                 guard let b=policy.nextBoundary(second:cursor,spans:spans),b>cursor,b<=86400 else{break}
                 let at=start.addingTimeInterval(Double(b))
                 if at>horizon{break}
                 if b==86400 {
-                    if at>now{essential.insert(at)}
+                    if at>now{business.insert(at)}
                     break
                 }
                 if at>now,
                    let before=spans.first(where:{$0.start<=b-1 && b-1<$0.end})?.choice,
                    let after=spans.first(where:{$0.start<=b && b<$0.end})?.choice {
-                    if before.phase != after.phase {essential.insert(at)}
+                    if before.phase != after.phase {phase.insert(at)}
                     else if includeAmbient && before.action != after.action {ambient.insert(at)}
                 }
                 cursor=b
             }
         }
-        if essential.isEmpty && ambient.isEmpty{return nil}
-        // Preserve existing financial deadlines. Never permit lower-priority
-        // art slots to consume the slots needed for actual shift boundaries.
+        if business.isEmpty && phase.isEmpty && ambient.isEmpty && events.isEmpty{return nil}
         let salaryRefresh=kind == .earnedToday ? CompositionClock.nextRefresh(c,after:now):nil
-        func eligible(_ date:Date)->Bool {date>now && date<=horizon && (salaryRefresh.map{date<$0} ?? true)}
-        let important=essential.filter(eligible).sorted()
-        let lower=ambient.subtracting(essential).filter(eligible).sorted()
-        let cap=11 // current entry + at most eleven future entries
-        let keepImportant=Array(important.prefix(cap))
-        let keepLower=Array(lower.prefix(max(0,cap-keepImportant.count)))
-        let chosen=Array(Set(keepImportant+keepLower)).sorted()
-        let omitted=Set(important+lower).subtracting(chosen).min()
-        // Reload no later than the earliest omitted time. Essential future
-        // entries remain precomputed as fallback if the OS delays the reload.
-        var reload=salaryRefresh
-        if let omitted, reload == nil || omitted<reload!{reload=omitted}
-        if reload == nil {
-            // The bounded plan always refreshes at/after its last known entry
-            // or the next local midnight, even when a cache row is missing.
-            reload=chosen.last ?? calendar.date(byAdding:.day,value:1,to:midnight)
+        // A cue exactly on a salary refresh is a fallback dated entry from
+        // the verified readout; it never postpones the actual reload deadline.
+        func eligible(_ date:Date)->Bool {
+            date>now && date<=horizon && (salaryRefresh.map{date<$0 || (date==$0 && events[date] != nil)} ?? true)
         }
+        let actual=business.filter(eligible).sorted()
+        let cue=Set(events.keys).subtracting(business).filter(eligible).sorted()
+        let changes=phase.subtracting(business).subtracting(events.keys).filter(eligible).sorted()
+        let lower=ambient.subtracting(business).subtracting(phase).subtracting(events.keys).filter(eligible).sorted()
+        let cap=11 // current entry + at most eleven future entries
+        let keepActual=Array(actual.prefix(cap))
+        let keepCue=Array(cue.prefix(max(0,cap-keepActual.count)))
+        let keepChanges=Array(changes.prefix(max(0,cap-keepActual.count-keepCue.count)))
+        let keepLower=Array(lower.prefix(max(0,cap-keepActual.count-keepCue.count-keepChanges.count)))
+        let chosen=Array(Set(keepActual+keepCue+keepChanges+keepLower)).sorted()
+        let omitted=Set(actual+cue+changes+lower).subtracting(chosen).min()
+        var reload=salaryRefresh
+        if let omitted,reload == nil || omitted<reload!{reload=omitted}
+        if reload == nil {reload=chosen.last ?? calendar.date(byAdding:.day,value:1,to:midnight)}
         guard let deadline=reload,deadline>now else{return nil}
-        return Timeline(entries:[current]+chosen.map{current.at($0)},policy:.after(deadline))
+        let entries=chosen.map{date -> HostEntry in
+            var entry=current.at(date)
+            // No one-shot event is copied into a later entry.
+            entry.nativeEvent=events[date]
+            return entry
+        }
+        if entries.contains(where:{$0.nativeEvent != nil}) {
+            Self.log.notice("GPT native one-shot cues scheduled with fixed dates")
+        }
+        return Timeline(entries:[observed]+entries,policy:.after(deadline))
     }
 
     func timeline(for configuration:HostWidgetConfiguration,in context:Context) async->Timeline<HostEntry>{
@@ -204,9 +388,11 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
         var current=entry(configuration,isPreview:context.isPreview)
         report("timeline",current)
         if let next=recoveryDate(current,family:context.family,isPreview:context.isPreview){
+            if !context.isPreview {_ = salaryEvent(current:current,readout:nil,eligible:false)}
             return Timeline(entries:[current],policy:.after(next))
         }
         if let station=current.plan?.activeWeatherStation {
+            if !context.isPreview {_ = salaryEvent(current:current,readout:nil,eligible:false)}
             current.weather=await WeatherService.shared.read(station:station)
             let next=current.weather?.recommendedRefresh(at:current.date) ?? current.date.addingTimeInterval(15*60)
             return Timeline(entries:[current],policy:.after(next))
@@ -220,9 +406,12 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
                     let reduced=await MainActor.run {UIAccessibility.isReduceMotionEnabled}
                     let rotate=current.petMotion == .automatic && !reduced && !ProcessInfo.processInfo.isLowPowerModeEnabled
                     if let timeline=gptDayTimeline(current:current,composition:c,readout:c.workReadout,kind:work.kind,
-                                                   available:assets,includeAmbient:rotate){return timeline}
+                                                   available:assets,includeAmbient:rotate,
+                                                   includeEvents:rotate && !context.isPreview,
+                                                   observeSalary:!context.isPreview){return timeline}
                 }
             }
+            if !context.isPreview {_ = salaryEvent(current:current,readout:nil,eligible:false)}
             if let readout=c.workReadout{
                 // Preserve the actual shift boundaries and salary refresh policy.
                 // Do not request one entry per 2D frame, or schedule pretend work.
@@ -240,6 +429,7 @@ struct HostTimelineProvider:AppIntentTimelineProvider {
                 }
             }
         }
+        if !context.isPreview {_ = salaryEvent(current:current,readout:nil,eligible:false)}
         if let c=current.plan?.composition,let refresh=CompositionClock.nextRefresh(c,after:current.date){
             // A public request, not an entitlement to exact-time reloads.
             return Timeline(entries:[current],policy:.after(refresh))
@@ -273,6 +463,7 @@ struct HostEntryView:View {
             .environment(\.desktopCustomSurface,color != nil)
             .environment(\.desktopPetMotion,entry.petMotion)
             .environment(\.desktopAICompanion,entry.character)
+            .environment(\.desktopGPTDayNativeEvent,entry.nativeEvent)
             .environment(\.desktopWeather,entry.weather)
             .environment(\.desktopArtworkFooterInset,usesNativeCanvas ? canvasFooter:0)
             .environment(\.desktopNativeCanvas,usesNativeCanvas)

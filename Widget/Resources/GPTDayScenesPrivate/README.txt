@@ -1,1 +1,1 @@
-Owner-local GPT day-scene poster projection only. Widget target only; no complete animation frames or video files. Native loop playback requires separate device verification.
+Owner-local GPT day-scene poster projection and signed-bundle native motion font companions only. Widget target only; no source video or complete PNG sequence. Native time glyphs are bounded, validated and require physical-device acceptance. All artwork-derived font files and sidecars remain ignored.

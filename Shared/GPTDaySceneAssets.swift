@@ -30,9 +30,58 @@ private struct GPTDaySceneManifest: Decodable {
     let role: String
     let actions: [GPTDaySceneAction]
 }
+// Fit the whole authored scene, not its transparent square canvas. Bounds
+// are the union of *all* nonzero-alpha pixels across the approved cels,
+// including entry/exit stars. 19 and 20 deliberately share the same transform
+// so the bed cannot jump when the finite carrier continues into sleep.
+// Unknown/new packs use the full canvas until their bounds are measured.
+struct GPTDayArtworkGeometry: Equatable, Sendable {
+    struct Bounds: Equatable, Sendable {
+        let left: Double, top: Double, right: Double, bottom: Double
+        static let full = Self(left:0, top:0, right:320, bottom:320)
+        init(left:Double,top:Double,right:Double,bottom:Double) {
+            self.left=left; self.top=top; self.right=right; self.bottom=bottom
+        }
+        init(_ l:Double,_ t:Double,_ r:Double,_ b:Double){self.init(left:l,top:t,right:r,bottom:b)}
+    }
+    // Approved full host catalog and its exact poster-only Widget projection.
+    static let approvedCatalogs:Set<String> = [
+        "6e1116fa178c51df2d79c6209a92a3fe2f19fb33f9d48707a4d52faaa7469afc",
+        "4003e13c6ceed0e6e7cac94b9f3c5c4bc4a76f9c2cbbb8d5a696bb09bff039e9"
+    ]
+    static let approvedBounds:[String:Bounds] = [
+        "01":.init(14,13,315,318), "02":.init(17,24,303,300),
+        "03":.init(6,15,318,318), "04":.init(10,20,320,307),
+        "05":.init(12,4,317,309), "06":.init(1,9,317,309),
+        "07":.init(17,31,303,300), "08":.init(6,13,317,309),
+        "09":.init(17,31,303,300), "10":.init(0,6,320,320),
+        "11":.init(6,10,317,309), "12":.init(0,0,320,320),
+        "13":.init(10,21,320,320), "14":.init(0,31,320,300),
+        "15":.init(14,31,315,300), "16":.init(0,20,320,320),
+        "17":.init(0,3,320,312), "18":.init(19,21,307,300),
+        "19":.init(42,101,280,320), "20":.init(42,101,280,320)
+    ]
+    static func bounds(id:String,catalogSHA:String)->Bounds {
+        guard approvedCatalogs.contains(catalogSHA) else{return .full}
+        return approvedBounds[id] ?? .full
+    }
+    let side:Double,offsetX:Double,offsetY:Double
+    static func fit(_ bounds:Bounds,width:Double,height:Double,topInset:Double=2)->Self {
+        let w=max(1,width), h=max(1,height)
+        let p=min(2,min(w,h)*0.025), t=min(max(p,topInset),max(p,h*0.25))
+        let usableW=max(1,w-2*p), usableH=max(1,h-t-p)
+        let side=max(1,min(usableW*320/(bounds.right-bounds.left),usableH*320/(bounds.bottom-bounds.top)))
+        // Outer fixed-size slot centers the square; translate its content center.
+        // No per-frame offsets, nonuniform stretch, or asset re-encoding.
+        return .init(side:side,offsetX:(160-(bounds.left+bounds.right)/2)*side/320,
+                     offsetY:(t-p)/2+(160-(bounds.top+bounds.bottom)/2)*side/320)
+    }
+}
+
 struct GPTDaySceneClip: Sendable {
     let action: GPTDaySceneAction
     fileprivate let root: URL
+    let artworkBounds:GPTDayArtworkGeometry.Bounds
     var id: String { action.id }
     var fps: Int { action.fps }
     var entryFrames: Int { action.entryFrames }
@@ -113,6 +162,7 @@ enum GPTDaySceneAssets {
         guard directory(root),let bytes=regular(root.appendingPathComponent("catalog.json"),limit:maxCatalogBytes),
               let m=try? JSONDecoder().decode(GPTDaySceneManifest.self,from:bytes),m.schema==1,m.role=="gptDragon",
               (1...20).contains(m.actions.count),Set(m.actions.map(\.id)).count==m.actions.count else{return [:]}
+        let catalogSHA=SHA256.hash(data:bytes).map{String(format:"%02x",$0)}.joined()
         var out=[String:GPTDaySceneClip](), paths=[String:GPTDaySceneFile](),total=0
         for a in m.actions {
             guard validIDs.contains(a.id),a.fps==24,[320,384].contains(a.width),a.width==a.height,
@@ -133,7 +183,7 @@ enum GPTDaySceneAssets {
                     guard paths.count<=2000,total<=maxTotalBytes else{return [:]}
                 }
             }
-            out[a.id]=GPTDaySceneClip(action:a,root:root)
+            out[a.id]=GPTDaySceneClip(action:a,root:root,artworkBounds:GPTDayArtworkGeometry.bounds(id:a.id,catalogSHA:catalogSHA))
         }
         // A shared file (normally the identical transparent endpoint) must
         // also be declared by the owning action with exactly the same digest

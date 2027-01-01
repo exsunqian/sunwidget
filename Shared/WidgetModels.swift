@@ -1148,7 +1148,7 @@ enum CompositionValidator {
 struct PetSceneGeometry:Equatable {
     struct Slot:Equatable{let x:Double,y:Double,width:Double,height:Double}
     let wide:Bool,data:Slot,illustration:Slot
-    static func fit(width w:Double,height h:Double,nativeMotion:Bool=false)->Self?{
+    static func fit(width w:Double,height h:Double,nativeMotion:Bool=false,compactCompanionHeader:Bool=false)->Self?{
         guard w.isFinite,h.isFinite,(82...10_000).contains(w),(75...10_000).contains(h) else{return nil}
         let wide=w>=h*1.38
         let inset=min(21,max(6,min(w,h)*0.077))
@@ -1157,8 +1157,14 @@ struct PetSceneGeometry:Equatable {
             return .init(wide:true,data:.init(x:inset,y:inset,width:split-1.35*inset,height:h-2*inset),
                          illustration:.init(x:split,y:0,width:w-split,height:h))
         }
-        let split=nativeMotion ? min(h*0.40,max(44,min(h*0.30,76))):min(h*0.47,max(47,min(h*0.40,106)))
-        return .init(wide:false,data:.init(x:inset,y:inset*0.76,width:w-2*inset,height:split-inset*0.76),
+        let originalSplit=nativeMotion ? min(h*0.40,max(44,min(h*0.30,76))):min(h*0.47,max(47,min(h*0.40,106)))
+        // Only the small role-independent salary card uses the compact two-line
+        // header. Recover its wasted vertical whitespace for complete scenes;
+        // never apply this to countdowns, legacy animals or wide layouts.
+        let compact=compactCompanionHeader && w<=230 && h>=125
+        let split=compact ? min(originalSplit,max(40,h*0.238)):originalSplit
+        let dataY=compact ? 4:inset*0.76
+        return .init(wide:false,data:.init(x:inset,y:dataY,width:w-2*inset,height:split-dataY),
                      illustration:.init(x:0,y:split,width:w,height:h-split))
     }
 }
@@ -1688,7 +1694,7 @@ enum FeaturedComponent:String,CaseIterable,Identifiable{
     case pig,penguin,otter
     var id:Self{self}
     var title:String{switch self{
-        case .pig:return "GPT 龙娘 · 今日工资"
+        case .pig:return "上班的一天"
         case .penguin:return "GPT 龙娘 · 下班倒计时"
         case .otter:return "GPT 龙娘 · 天气"
     }}
@@ -1757,7 +1763,7 @@ enum BuiltinCatalog {
             // a declaration, and independent copies still have fresh package IDs.
             let prefix=item == .pig ? "B7200000-0000-4000-8000-0000000002":"B7200000-0000-4000-8000-0000000003"
             let work=ModuleSpec(id:UUID(uuidString:prefix+"01")!,kind:kind,scale:.large)
-            let template=RenderTemplate(kind:.composition,title:.init(parameterID:nil,fallback:.string("GPT 龙娘")),
+            let template=RenderTemplate(kind:.composition,title:.init(parameterID:nil,fallback:.string(item == .pig ? item.title:"GPT 龙娘")),
                 metric:empty,subtitle:empty,footer:empty,accent:.init(parameterID:ink.id,fallback:ink.defaultValue),
                 background:.init(parameterID:paper.id,fallback:paper.defaultValue),intensity:.init(parameterID:nil,fallback:.choice("medium")),
                 animated:.init(parameterID:nil,fallback:.flag(false)),

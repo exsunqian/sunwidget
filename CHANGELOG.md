@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Role-independent day card and scene framing
+
+- Rename the reserved salary component to 上班的一天 and migrate exact legacy default aliases in place; keep role choice independent, existing identifiers, private work/pay configuration and other custom names unchanged.
+- Fit all 20 approved illustrations to their measured complete alpha bounds using an aspect-preserving transform shared by App raster, Widget poster and native clock glyph. The compact small salary header frees additional artwork room; entry/exit particles stay inside the slot, and bedtime 19/20 use identical framing. Unknown catalogs safely use their entire canvas.
+- Recheck 300 complete daily schedules including weekend and holiday, actual makeup and late shifts, and 35 native event boundaries/deduplication. Scene archives and material bridges stay unchanged.
+
 ## Unreleased — Default shared work hours
 
 - Provision the common work schedule once for clean and eligible legacy local states. Work components inherit Monday–Friday hours, winter (October 1) 08:30–11:30 and 13:30–17:00, summer (May 1) 08:30–11:30 and 14:00–17:30; official calendar and local exception rules remain authoritative. No default wage or overtime. Preserve existing shared settings and per-component overrides, mark explicit clears and private full-restore choices as settled, and enqueue only changed dependent work components through the existing durable bridge.

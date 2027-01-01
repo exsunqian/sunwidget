@@ -1214,9 +1214,15 @@ private struct GPTDayView:View {
     @StateObject private var player=GPTDayPlayer()
     private struct UpdateKey:Hashable{let date:Date,revision:UUID,id:String?,motion:DesktopPetMotion,active:Bool,draft:Bool}
     private var key:UpdateKey{.init(date:date,revision:revision,id:preview,motion:motion,active:active,draft:draft)}
-    private func art(_ image:UIImage)->some View{
-        Image(uiImage:image).renderingMode(.original).resizable().widgetAccentedRenderingMode(.fullColor)
-            .scaledToFit().frame(width:width,height:height)
+    private func artworkFit(_ clip:GPTDaySceneClip)->GPTDayArtworkGeometry{
+        GPTDayArtworkGeometry.fit(clip.artworkBounds,width:Double(width),height:Double(height),
+                                  topInset:motion.isExplicitPreview ? 12:2)
+    }
+    private func art(_ image:UIImage,clip:GPTDaySceneClip)->some View{
+        let fit=artworkFit(clip)
+        return Image(uiImage:image).renderingMode(.original).resizable().widgetAccentedRenderingMode(.fullColor)
+            .scaledToFit().frame(width:fit.side,height:fit.side)
+            .offset(x:fit.offsetX,y:fit.offsetY).frame(width:width,height:height).clipped()
     }
     private var missing:some View {
         VStack(spacing:3){Text(AICompanionCharacter.gptDragon.title).font(.system(size:11,weight:.semibold));Text("当前时段素材待导入").font(.system(size:9)).multilineTextAlignment(.center)}
@@ -1224,7 +1230,7 @@ private struct GPTDayView:View {
     }
     @ViewBuilder private var still:some View{
         let chosen=GPTDaySelection.choice(readout:readout,date:date,instance:instance,kind:kind,explicitID:preview,motion:motion,staticOnly:true).0
-        if let id=chosen?.id,let clip=GPTDaySceneAssets.clip(id),let poster=GPTDaySceneImages.image(clip){art(poster)}else{missing}
+        if let id=chosen?.id,let clip=GPTDaySceneAssets.clip(id),let poster=GPTDaySceneImages.image(clip){art(poster,clip:clip)}else{missing}
     }
     private var validNativeEvent:GPTDayNativeEvent? {
         guard !app,motion == .automatic,let e=nativeEvent,!e.key.isEmpty,e.key.utf8.count<=256,
@@ -1267,33 +1273,34 @@ private struct GPTDayView:View {
         }
         return e
     }
-    @ViewBuilder private func nativeGlyph(_ font:String,anchor:Date)->some View {
-        let side=max(1,min(240,min(width,height)))
-        if material == .refractive {
-            NativePoseGlyph(fontName:font,start:anchor,size:side,pigment:.purple,accented:false)
-                .mask{Color.white}.frame(width:width,height:height)
-        }else{
-            NativePoseGlyph(fontName:font,start:anchor,size:side,pigment:.primary,accented:true)
-                .frame(width:width,height:height)
-        }
+    @ViewBuilder private func nativeGlyph(_ font:String,anchor:Date,clip:GPTDaySceneClip)->some View {
+        let fit=artworkFit(clip)
+        Group {
+            if material == .refractive {
+                NativePoseGlyph(fontName:font,start:anchor,size:fit.side,pigment:.purple,accented:false)
+                    .mask{Color.white}
+            }else{
+                NativePoseGlyph(fontName:font,start:anchor,size:fit.side,pigment:.primary,accented:true)
+            }
+        }.offset(x:fit.offsetX,y:fit.offsetY).frame(width:width,height:height).clipped()
     }
     @ViewBuilder private var desktop:some View {
         let chosen=GPTDaySelection.choice(readout:readout,date:date,instance:instance,kind:kind,explicitID:nil,motion:motion,staticOnly:true).0
         let permits=VisualMotionPermission.permits(allowed:allowed,available:motion != .still,
                                               reduced:reduced,lowPower:ProcessInfo.processInfo.isLowPowerModeEnabled,appPreview:false) && renderingMode == .fullColor
-        if permits,let event=validNativeEvent,GPTDaySceneAssets.clip(event.id)?.posterData() != nil,
+        if permits,let event=validNativeEvent,let clip=GPTDaySceneAssets.clip(event.id),clip.posterData() != nil,
            let font=GPTDayNativeFonts.readyOnce(event.id) {
             // Crucially, never use Date() as an entrance anchor. If WidgetKit
             // delivers a precomputed event late, the native date formatter
             // advances directly to the elapsed frame or its terminal/sleep.
-            nativeGlyph(font,anchor:event.anchor)
+            nativeGlyph(font,anchor:event.anchor,clip:clip)
         }else {
         // Render the same chosen role, episode and alpha composition. No font
         // is substituted for a different action. Reduce Motion, low power,
         // restricted color rendering, static option or bad font -> poster.
         if let id=chosen?.id,let clip=GPTDaySceneAssets.clip(id),let poster=GPTDaySceneImages.image(clip) {
-            if permits,chosen?.once != true,let font=GPTDayNativeFonts.ready(id) {nativeGlyph(font,anchor:nativePetAnchor(date))}
-            else{art(poster)}
+            if permits,chosen?.once != true,let font=GPTDayNativeFonts.ready(id) {nativeGlyph(font,anchor:nativePetAnchor(date),clip:clip)}
+            else{art(poster,clip:clip)}
         }else{missing}
         }
     }
@@ -1303,7 +1310,7 @@ private struct GPTDayView:View {
                 TimelineView(.animation(minimumInterval:1/24.0)){context in
                     let sample=player.sample(at:context.date)
                     Group {
-                        if let sample,let image=GPTDaySceneImages.image(sample.clip,index:sample.index) ?? GPTDaySceneImages.image(sample.clip){art(image)}
+                        if let sample,let image=GPTDaySceneImages.image(sample.clip,index:sample.index) ?? GPTDaySceneImages.image(sample.clip){art(image,clip:sample.clip)}
                         else if player.evaluated {still}
                         else {Color.clear.frame(width:width,height:height)}
                     }.onChange(of:sample?.advance == true,initial:true){_,due in if due {player.advance(at:context.date)}}
@@ -1370,7 +1377,10 @@ private struct CompositionNativeView:View {
                (composition.layout == .aiScene ? composition.modules.count==1:composition.modules.count==2),
                let scene=PetSceneGeometry.fit(width:Double(g.size.width),
                     height:Double(max(1,g.size.height-(nativeCanvas ? footerInset:0))),
-                    nativeMotion:nativeCanvas){
+                    nativeMotion:nativeCanvas,
+                    compactCompanionHeader:first.kind == .earnedToday &&
+                        AICompanionSceneEligibility.work(composition,explicit:aiCompanion != nil || plan.appearance?.hasExplicitAICharacter == true) &&
+                        (aiCompanion ?? plan.appearance?.character ?? .gptDragon) == .gptDragon){
                 let data=scene.data,art=scene.illustration,work=first
                 let reading=composition.workReadout?.reading(at:renderedAt)
                 let explicit=aiCompanion != nil || plan.appearance?.hasExplicitAICharacter == true

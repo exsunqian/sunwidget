@@ -20,6 +20,15 @@ xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared
 "$WORK/ai-companions"
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/AICompanionDaySchedule.swift Tests/AICompanionDayScheduleChecks.swift -o "$WORK/ai-day-schedule"
 "$WORK/ai-day-schedule"
+if test -f App/Resources/GPTDayScenesPrivate/gptDragon/catalog.json && test -f Widget/Resources/GPTDayScenesPrivate/gptDragon/catalog.json; then
+    xcrun swiftc -swift-version 5 Shared/GPTDaySceneAssets.swift Tests/GPTDayArtworkGeometryChecks.swift -o "$WORK/gpt-artwork-fit"
+    "$WORK/gpt-artwork-fit" "$PWD"
+    if python3 -c 'from PIL import Image' >/dev/null 2>&1; then
+        python3 Scripts/check-gpt-artwork-fit.py
+    fi
+else
+    echo "Private approved GPT pack absent; local artwork alpha verification skipped."
+fi
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift Shared/WidgetCache.swift App/ProjectBackup.swift Tests/ProjectBackupChecks.swift -o "$WORK/backup"
 "$WORK/backup"
 xcrun swiftc -swift-version 5 Prototypes/WorkdayDomain/WorkCalendar.swift Shared/WorkdayBridge.swift Shared/WeatherReadout.swift Shared/PetStateMotion.swift Shared/WidgetModels.swift Shared/HostPersistence.swift Shared/WidgetCache.swift App/ProjectBackup.swift Tests/SharedWorkDefaultsChecks.swift -o "$WORK/shared-work-defaults"

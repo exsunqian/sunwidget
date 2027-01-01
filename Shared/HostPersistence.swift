@@ -855,25 +855,49 @@ struct HostState:Codable,Equatable,Sendable {
             case .penguin:oldName="小企鹅回家"
             case .otter:oldName="水獭天气日记"
             }
-            guard let p=updated.packages.firstIndex(where:{$0.id==pid && $0.version==1 && $0.name==oldName}),
-                  let i=updated.instances.firstIndex(where:{$0.id==iid && $0.packageID==pid && $0.name==oldName && $0.revision<999_999}) else{continue}
+            // The workday card is role-independent. Its former stock name may
+            // include the generated " · 内置" collision suffix, and the
+            // previous AI default also existed on both new and upgraded hosts.
+            // Only the reserved salary identity and these exact names qualify;
+            // edits to the art/appearance do not make a default name custom.
+            let workdayAliases:Set<String>=[oldName,oldName+" · 内置",
+                "GPT 龙娘 · 今日工资","GPT 龙娘 · 今日工资 · 内置"]
+            guard let p=updated.packages.firstIndex(where:{row in
+                row.id==pid && (item == .pig
+                    ? row.version<999_999 && workdayAliases.contains(row.name)
+                    : row.version==1 && row.name==oldName)
+            }),let i=updated.instances.firstIndex(where:{
+                $0.id==iid && $0.packageID==pid && $0.name==updated.packages[p].name && $0.revision<999_999
+            }) else{continue}
             let original=updated.packages[p]
-            if item == .otter{
+            if item == .pig{
+                guard let composition=original.template.composition,
+                      [.petScene,.aiScene].contains(composition.layout),
+                      composition.modules.first?.kind == .earnedToday else{continue}
+            }else if item == .otter{
                 guard NativePetSpecies.legacyPoster(original.poster) == .otter else{continue}
             }else{
-                let species:NativePetSpecies=item == .pig ? .pig:.penguin
                 guard original.template.composition?.layout == .petScene,
-                      NativePetSpecies.curatedImage(original.template.composition?.modules.last?.image)==species else{continue}
+                      NativePetSpecies.curatedImage(original.template.composition?.modules.last?.image)==NativePetSpecies.penguin else{continue}
             }
-            let next=updated.availableName(item.title,except:pid)
-            updated.packages[p].name=next;updated.packages[p].version=2
+            let next:String
+            if item == .pig,updated.availableName(item.title,except:pid) != item.title{
+                // Match clean-seed collision handling; never rename a user's own card.
+                next=updated.availableName(item.title+" · 内置",except:pid)
+            }else{next=updated.availableName(item.title,except:pid)}
+            updated.packages[p].name=next;updated.packages[p].version=original.version+1
             updated.instances[i].name=next
             // Change an exact untouched stock heading as well, never a user override.
             let stockHeading=item == .pig ? "猪伙伴":item == .penguin ? "企鹅伙伴":oldName
-            if original.template.title.fallback == .string(stockHeading){
-                updated.packages[p].template.title.fallback = .string(item == .otter ? item.title:"GPT 龙娘")
+            let previousHeading=original.template.title.fallback
+            if previousHeading == .string(stockHeading) ||
+                (item == .pig && (previousHeading == .string("GPT 龙娘") || workdayAliases.contains(where:{previousHeading == .string($0)}))){
+                updated.packages[p].template.title.fallback = .string(item == .penguin ? "GPT 龙娘":item.title)
                 if let id=original.template.title.parameterID,
-                   let j=updated.packages[p].parameters.firstIndex(where:{$0.id==id && $0.defaultValue == .string(oldName)}){
+                   let j=updated.packages[p].parameters.firstIndex(where:{parameter in
+                       parameter.id==id && (parameter.defaultValue == .string(oldName) ||
+                           (item == .pig && workdayAliases.contains(where:{alias in parameter.defaultValue == .string(alias)})))
+                   }){
                     updated.packages[p].parameters[j].defaultValue = .string(item.title)
                 }
             }

@@ -37,6 +37,71 @@ import Foundation
         try ok("only intended row republished and historical declaration saved",previousStock.bridgeOutbox==[defaults[0].instance.id] && previousStock.versions?[defaults[0].package.id]?.first?.package==stockBefore.packages[0])
         try ok("custom name and record untouched",previousStock.packages[1]==stockBefore.packages[1] && previousStock.instances[1]==stockBefore.instances[1])
         try ok("migration idempotent",try !previousStock.migrateAICompanionLabels())
+        // The formal phone has a collision-generated legacy suffix. Upgrade
+        // that reserved row in place; never touch an ordinary user component
+        // with the same historical label. A prior AI stock name and its
+        // collision variant also need migration, independent of role choice.
+        try ok("fresh role-neutral title",defaults[0].package.name=="上班的一天" &&
+            defaults[0].instance.name=="上班的一天" &&
+            defaults[0].package.template.title.fallback == .string("上班的一天"))
+        for (oldName,version,isLegacy) in [
+            ("小猪存钱罐 · 内置",1,true),
+            ("GPT 龙娘 · 今日工资",2,false),
+            ("GPT 龙娘 · 今日工资 · 内置",3,false)
+        ] {
+            var prior=isLegacy ? stockBefore:seeded
+            let pid=defaults[0].package.id,iid=defaults[0].instance.id
+            prior.packages[0].name=oldName;prior.instances[0].name=oldName
+            prior.packages[0].version=version
+            prior.packages[0].template.title.fallback = .string(isLegacy ? "猪伙伴":"GPT 龙娘")
+            prior.appearances=[iid:.init(background:"#345678",animal:.penguin)]
+            prior.privateMonthlyPay=[iid:"1234.56"]
+            prior.sharedWorkProfile = .sharedWinterSummer
+            prior.instanceWorkProfiles=[iid:.sharedWinterSummer]
+            prior.instances[0].overrides=["pet.paper":.hexColor("#456789")]
+            var own=WidgetCompiler.example();own.id=UUID();own.name="小猪存钱罐"
+            let ownRow=InstanceRecord(id:UUID(),packageID:own.id,name:own.name,overrides:[:],customDefinitions:[],revision:3)
+            prior.packages.append(own);prior.instances.append(ownRow)
+            prior.bridgeOutbox=[]
+            let otherPending=try prior.stageAndRequest(instanceID:ownRow.id,now:Date(timeIntervalSince1970:1_798_815_600))
+            let before=prior
+            let migrationDisk=HostDiskStore(root:root.appendingPathComponent("name-"+UUID().uuidString),featuredDefaults:defaults)
+            try migrationDisk.save(prior)
+            let after=try migrationDisk.load()
+            try ok("actual disk upgrade of stock alias "+oldName,after.package(pid)?.name=="上班的一天" &&
+                after.instance(iid)?.name=="上班的一天" && after.package(pid)?.version==version+1)
+            try ok("original work, override, appearance, UUIDs and salary preserved",
+                after.package(pid)?.template.composition==before.package(pid)?.template.composition &&
+                after.instance(iid)?.overrides==before.instance(iid)?.overrides &&
+                after.instance(iid)?.revision==before.instance(iid)?.revision &&
+                after.privateMonthlyPay==before.privateMonthlyPay && after.appearances==before.appearances &&
+                after.sharedWorkProfile==before.sharedWorkProfile && after.instanceWorkProfiles==before.instanceWorkProfiles)
+            try ok("other user card definition unchanged",after.package(own.id)==own)
+            try ok("other user card record unchanged",after.instance(ownRow.id)==before.instance(ownRow.id))
+            try ok("other in-flight publication unchanged",after.pending==otherPending)
+            try ok("only renamed built-in queued",after.bridgeOutbox==[iid])
+            try ok("other default and custom cards unchanged",after.packages.filter{$0.id != pid}==before.packages.filter{$0.id != pid})
+            try ok("migration stores previous declaration",after.versions?[pid]?.first?.package==before.package(pid))
+            let chooser=BuiltinCatalog.selectableRecords(after.instances.map{
+                .init(packageID:$0.packageID,packageName:$0.name,instanceID:$0.id,instanceName:$0.name)
+            }).filter{$0.instanceID==iid}
+            try ok("new actual chooser label",chooser.count==1 && chooser.first?.instanceName=="上班的一天")
+            let bytes=try Data(contentsOf:migrationDisk.root.appendingPathComponent("host-state.json"))
+            let reopened=try migrationDisk.load()
+            try ok("migration is idempotent on disk",reopened.package(pid)==after.package(pid) &&
+                reopened.instance(iid)==after.instance(iid) && (try Data(contentsOf:migrationDisk.root.appendingPathComponent("host-state.json")))==bytes)
+        }
+        var custom=seeded
+        custom.packages[0].name="我的上班日常";custom.instances[0].name="我的上班日常"
+        try ok("reserved custom name untouched",try !custom.migrateAICompanionLabels())
+        var collision=seeded
+        collision.packages[0].name="GPT 龙娘 · 今日工资";collision.instances[0].name="GPT 龙娘 · 今日工资"
+        var already=WidgetCompiler.example();already.id=UUID();already.name="上班的一天"
+        let alreadyRow=InstanceRecord(id:UUID(),packageID:already.id,name:already.name,overrides:[:],customDefinitions:[],revision:0)
+        collision.packages.append(already);collision.instances.append(alreadyRow)
+        try ok("migration keeps occupied own canonical title",try collision.migrateAICompanionLabels() &&
+            collision.packages[0].name=="上班的一天 · 内置" && collision.instances[0].name=="上班的一天 · 内置" &&
+            collision.package(already.id)==already && collision.instance(alreadyRow.id)==alreadyRow)
         let catalog=BuiltinCatalog.selectableRecords([])
         try ok("three direct choices, no old sample labels",catalog.count==3 && catalog.allSatisfy{$0.packageName==$0.instanceName && !$0.packageName.contains("示例")})
         let legacy=try BuiltinCatalog.examples(resourceDirectory:assets)

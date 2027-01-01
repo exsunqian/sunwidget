@@ -133,6 +133,16 @@ import Foundation
                 check("pet text and artwork have separate positive, in-bounds regions",fits(t) && fits(a) && separated)
                 check("wide homescreen only puts the animal to the right",g.wide==(size.0>size.1*1.38))
             }
+            for size:(Double,Double) in [(158,158),(169,169),(172,172),(320,158),(102,102)] {
+                let old=PetSceneGeometry.fit(width:size.0,height:size.1,nativeMotion:true)!
+                let compact=PetSceneGeometry.fit(width:size.0,height:size.1,nativeMotion:true,compactCompanionHeader:true)!
+                let separated=compact.wide ? compact.data.x+compact.data.width<=compact.illustration.x+0.001 : compact.data.y+compact.data.height<=compact.illustration.y+0.001
+                check("compact GPT salary layout preserves in-bounds non-overlapping content",separated &&
+                      compact.illustration.y+compact.illustration.height<=size.1+0.001)
+                if size.0<=230 && size.1>=125 {
+                    check("compact GPT salary recovers illustration height",compact.illustration.height>old.illustration.height && compact.data.height>=35.9)
+                }else{check("wide and tiny cards retain existing geometry",compact==old)}
+            }
             check("reject non-finite or too narrow pet preview",PetSceneGeometry.fit(width:.nan,height:158)==nil && PetSceneGeometry.fit(width:60,height:60)==nil)
         }
 

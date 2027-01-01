@@ -1019,7 +1019,7 @@ private struct AICompanionShelfView:View{
         }
         do{try SchemaValidator.image(bytes);errorText=select(bytes)}catch{errorText=error.localizedDescription}
     }
-    var body:some View{
+    private var controlsSection:some View{
         Section{
             Picker("场景",selection:$scene){ForEach(AICompanionAppCatalog.scenes,id:\.self){s in Text(s.title).tag(s)}}
                 .pickerStyle(.menu)
@@ -1034,12 +1034,14 @@ private struct AICompanionShelfView:View{
         }footer:{
             Text(replacing ? "只有已验收的真实 2D 画面能替换当前图像，点「应用」生效。":"只有已验收的真实 2D 静帧能作为独立图像模块添加。未导入场景不使用其他角色或旧动物占位；动画由组件的 AI 角色外观管理。")
         }
+    }
+    @ViewBuilder private var gptSection:some View{
         if visible.contains(.gptDragon){
             Section{
-                let ready=AICompanionAppCatalog.gptDayReadyIDs()
+                let ready:Set<String> = AICompanionAppCatalog.gptDayReadyIDs()
                 Text(AICompanionAppCatalog.readiness(.gptDragon)).font(.caption).foregroundStyle(.secondary)
                 if !ready.isEmpty{
-                    let selected=ready.contains(gptAction) ? gptAction:(ready.sorted().first ?? "01")
+                    let selected:String = ready.contains(gptAction) ? gptAction:(ready.sorted().first ?? "01")
                     Picker("选择动作",selection:Binding(get:{selected},set:{gptAction=$0})){
                         ForEach(AICompanionAppCatalog.gptDayIDs.filter{ready.contains($0)},id:\.self){id in
                             Text(AICompanionAppCatalog.gptDayTitle(id)).tag(id)
@@ -1066,36 +1068,71 @@ private struct AICompanionShelfView:View{
                 Text("仅供本人本机预览，不嵌入可分享的组件包。完整动画请在工作组件的外观内预览；自动班表不受此选择影响。")
             }
         }
+    }
+    private var coarseCharacters:[AICompanionCharacter]{
+        visible.filter{character in
+            character != .gptDragon || AICompanionAssetCatalog.status(character:character,scene:scene) == .ready
+        }
+    }
+    private func readyCoarseRow(_ character:AICompanionCharacter,status:AICompanionAssetStatus,image:UIImage)->some View{
+        let label=character.title+"、"+scene.title+"、"+status.title
+        let hint=replacing ? "只替换当前图像":"作为图像模块添加"
+        let identifier="workshop.character."+scene.rawValue+"."+character.id
+        let row=HStack(spacing:12){
+            Image(uiImage:image).resizable().scaledToFit().frame(width:62,height:62)
+            VStack(alignment:.leading,spacing:4){
+                Text(character.title).font(.subheadline.weight(.medium))
+                Text(status.title).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Image(systemName:"plus.circle").foregroundStyle(.teal)
+        }.frame(minHeight:66).contentShape(Rectangle())
+        return Button(action:{
+            if converting{pending=character}else{apply(character)}
+        },label:{row})
+            .buttonStyle(AppEditorPressStyle())
+            .disabled(full || locked)
+            .accessibilityLabel(label)
+            .accessibilityHint(hint)
+            .accessibilityIdentifier(identifier)
+    }
+    private func pendingCoarseRow(_ character:AICompanionCharacter,status:AICompanionAssetStatus)->some View{
+        let identifier="workshop.character.pending."+scene.rawValue+"."+character.id
+        let detail=status == .ready ? "素材暂不可用":status.title
+        return HStack{
+            VStack(alignment:.leading,spacing:4){
+                Text(character.title).font(.subheadline.weight(.medium))
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text("不可添加").font(.caption).foregroundStyle(.secondary)
+        }.padding(.vertical,5)
+            .accessibilityElement(children:.combine)
+            .accessibilityIdentifier(identifier)
+    }
+    @ViewBuilder private func coarseRow(_ character:AICompanionCharacter)->some View{
+        let status=AICompanionAssetCatalog.status(character:character,scene:scene)
+        if status == .ready,let image=AICompanionThumbnails.image(character,scene){
+            readyCoarseRow(character,status:status,image:image)
+        }else{
+            pendingCoarseRow(character,status:status)
+        }
+    }
+    @ViewBuilder private var coarseSection:some View{
         if visible.isEmpty{
             Section{Text("没有匹配的角色，请清除搜索试试。").font(.footnote).foregroundStyle(.secondary)}
-        }else{
-            let coarse=visible.filter{$0 != .gptDragon || AICompanionAssetCatalog.status(character:$0,scene:scene) == .ready}
-            if !coarse.isEmpty{
-                Section("角色 · "+scene.title){
-                    ForEach(coarse,id:\.id){character in
-                        let status=AICompanionAssetCatalog.status(character:character,scene:scene)
-                        if status == .ready,let image=AICompanionThumbnails.image(character,scene){
-                            Button{if converting{pending=character}else{apply(character)}}label:{
-                                HStack(spacing:12){
-                                    Image(uiImage:image).resizable().scaledToFit().frame(width:62,height:62)
-                                    VStack(alignment:.leading,spacing:4){Text(character.title).font(.subheadline.weight(.medium));Text(status.title).font(.caption).foregroundStyle(.secondary)}
-                                    Spacer();Image(systemName:"plus.circle").foregroundStyle(.teal)
-                                }.frame(minHeight:66).contentShape(Rectangle())
-                            }.buttonStyle(AppEditorPressStyle()).disabled(full || locked)
-                                .accessibilityLabel(character.title+"、"+scene.title+"、"+status.title)
-                                .accessibilityHint(replacing ? "只替换当前图像":"作为图像模块添加")
-                                .accessibilityIdentifier("workshop.character."+scene.rawValue+"."+character.id)
-                        }else{
-                            HStack{
-                                VStack(alignment:.leading,spacing:4){Text(character.title).font(.subheadline.weight(.medium));Text(status == .ready ? "素材暂不可用" : status.title).font(.caption).foregroundStyle(.secondary)}
-                                Spacer();Text("不可添加").font(.caption).foregroundStyle(.secondary)
-                            }.padding(.vertical,5).accessibilityElement(children:.combine)
-                                .accessibilityIdentifier("workshop.character.pending."+scene.rawValue+"."+character.id)
-                        }
-                    }
+        }else if !coarseCharacters.isEmpty{
+            Section("角色 · "+scene.title){
+                ForEach(coarseCharacters,id:\.id){character in
+                    coarseRow(character)
                 }
             }
         }
+    }
+    var body:some View{
+        controlsSection
+        gptSection
+        coarseSection
     }
 }
 
